@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+**Playback**
+- Plays files that plugins such as TorBoxfin and Protonfin relay through the server, in original quality and without conversion. "Analyze & Optimize Server" recognizes them
+- Equalizer with ten bands, preamp, protection against distortion, 14 presets and your own. It replaces bass and treble, whose settings are carried over
+- The second subtitle track also works with external files and stays on for the next episode
+- Interlaced broadcasts are deinterlaced to their full frame rate
+- Live TV says when a tuner delivers no picture, and a failure no longer hides in the mini player
+
+**New**
+- German, French and Spanish interface. New installations follow Windows
+- PDF books and CBR comics
+- Edit collections: add and remove titles, name, description, order and picture
+- Names for watch-together groups can be chosen and changed
+- Playback progress on the taskbar button
+
+**Fixed**
+- The player stayed open after the last title of a watch-together group
+- Creating a watch-together group emptied the queue, so there was nothing to share
+
 ## 0.3.0
 
 **Playback**

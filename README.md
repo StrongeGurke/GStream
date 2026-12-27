@@ -35,27 +35,30 @@ download with `SHA256SUMS.txt` in the release.
 
 **Video**
 - Plays the original file and decodes it on your PC, even if your server has transcoding and remuxing switched off
+- Plays what plugins such as TorBoxfin and Protonfin relay through the server
 - **Playback recovery** finds out why something doesn't play, tries what this PC can do about it and tells you what helped
 - **Analyze & Optimize Server** checks what your account may do and picks matching settings, without administrator rights
 - GPU decoding through D3D11VA, NVDEC or Vulkan, with software decoding as fallback
 - **Detect & Optimize** asks the graphics driver what it can decode and picks a profile: Power Efficient, Balanced or Quality
 - HDR output, high-quality scaling, optional NVIDIA and Intel driver upscaling
 - Audio and subtitle tracks, two subtitles at once, style and delay, playback speed, chapters, versions, sleep timer
+- Ten band equalizer with presets
 - Timeline previews, skip intro and credits, next episode
 - Picture-in-picture, mini-player, playback statistics
 
 **Library**
 - Movies, shows, music, collections, playlists, people, genres, favorites
-- Reader for books (EPUB) and comics (CBZ), audiobooks, photos with slideshow
+- Reader for books (EPUB, PDF) and comics (CBZ, CBR), audiobooks, photos with slideshow
 - Recommendations, watch history, statistics
-- Search, sorting and filters, resume, watched state, playlist editing
+- Search, sorting and filters, resume, watched state, editing of playlists and collections
 - Music queue with shuffle, repeat and lyrics
 - Live TV with guide and recordings
 
 **Together and everywhere**
 - SyncPlay groups
 - Control other Jellyfin apps, or let them control GStream
-- Windows media keys and media overlay
+- Windows media keys, media overlay and taskbar progress
+- English, German, French and Spanish
 - Several servers and accounts
 
 **Light on your PC**
@@ -73,7 +76,7 @@ card. Everything can be changed under **Settings → Video & GPU**.
 - GStream decodes video but converts nothing. A lower quality for slow connections needs a server that may transcode.
 
 The full list is in [docs/FEATURES.md](docs/FEATURES.md). GStream is developed by StrongeGurke. It was built on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
-not been tested yet, and neither have HDR displays or Live TV with a real tuner. Reports are welcome.
+not been tested yet, and neither have HDR displays. Live TV was tested with an emulated tuner only. Reports are welcome.
 
 ## Shortcuts
 
