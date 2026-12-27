@@ -754,12 +754,12 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
 }
 
 pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
-    ui.set_width(236.0);
+    ui.set_width(250.0);
     ui.spacing_mut().item_spacing.y = 1.0;
     let data = cx.data_of(item);
     let container = !item.is_playable();
     if playable(item.kind) {
-        ui.set_width(236.0);
+        ui.set_width(250.0);
         let resume = data.playback_position_ticks > 0 && !data.played;
         if entry(
             ui,

@@ -159,8 +159,9 @@ impl Sync {
             .ok()
             .and_then(|i| self.queue.playlist.get(i));
         let index = playing.and_then(|e| items.iter().position(|i| i.id == e.item_id));
-        pb.queue = items;
+        // A new group has nothing to play yet, what runs here can still be shared with it.
         let Some(index) = index else { return };
+        pb.queue = items;
         if pb.playlist_item.as_deref() == Some(entry.as_str()) && pb.current.is_some() {
             pb.index = index;
             return;

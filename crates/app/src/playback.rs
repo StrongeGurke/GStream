@@ -831,8 +831,9 @@ impl Playback {
         if duration > 0.0 {
             self.state.position = duration;
         }
-        // In a SyncPlay group the server decides what comes next.
-        if self.playlist_item.is_some() {
+        // In a SyncPlay group the server decides what comes next, but it stays silent after the
+        // last title.
+        if self.playlist_item.is_some() && self.has_next() {
             self.report_stop(client);
             self.notices.push(Notice::Ended);
             return;
