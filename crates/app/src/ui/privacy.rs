@@ -136,7 +136,7 @@ impl Data {
         row(
             ui,
             &format!("Settings  ·  {}", size(|u| u.settings)),
-            "Your choices in this app, and which servers and accounts you use.",
+            "Your choices in this app and the list of accounts. A reset keeps the accounts.",
             |ui| {
                 if pill(ui, icon::ARROW_COUNTER_CLOCKWISE, "Reset", false).clicked() {
                     cx.cfg.reset_choices();

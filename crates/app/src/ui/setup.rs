@@ -1,0 +1,472 @@
+//! First-run setup. Can be left at any point and reopened from the settings; it only ever adds an
+//! account or changes the settings somebody touches.
+
+use eframe::egui::{
+    self, Color32, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use gstream_api::Client;
+use gstream_api::models::User;
+
+use super::dashboard::rise;
+use super::hardware::Optimizer;
+use super::login::{Done, Login};
+use super::settings::{self, LANGUAGES, SKIP_MODES, SUBTITLE_MODES, preference, select, switch};
+use super::video::qualities;
+use super::widgets::{self as w, pill};
+use crate::config::{Account, Config};
+use crate::hardware::Profile;
+use crate::secrets;
+use crate::task::{Load, Rt};
+use crate::theme::{self, FAINT, GREEN, MUTED, Spring, TEXT, display, regular, semibold};
+
+const STEPS: [&str; 6] = [
+    "Welcome",
+    "Your server",
+    "Your hardware",
+    "Playback",
+    "Look & privacy",
+    "All set",
+];
+const SERVER: u8 = 1;
+const HARDWARE: u8 = 2;
+const LAST: u8 = STEPS.len() as u8 - 1;
+
+pub struct Setup {
+    login: Login,
+    optimizer: Optimizer,
+    /// Profile of the signed-in user, for the language preferences.
+    user: Load<User>,
+    client: Option<Client>,
+    saving: Load<()>,
+    since: f64,
+    shown: Option<u8>,
+    /// Which way the pages slide.
+    forward: bool,
+    width: Spring,
+    /// Adding an account although there is one.
+    another: bool,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            login: Login::default(),
+            optimizer: Optimizer::default(),
+            user: Load::Idle,
+            client: None,
+            saving: Load::Idle,
+            since: 0.0,
+            shown: None,
+            forward: true,
+            width: Spring::at(120.0),
+            another: false,
+        }
+    }
+}
+
+/// The account that will be used, with a client for it.
+fn active(cfg: &Config) -> Option<(&Account, Client)> {
+    let a = cfg.accounts.get(cfg.active?)?;
+    let token = secrets::load(&a.key())?;
+    let c = Client::new(&a.server, cfg.device()).ok()?;
+    Some((a, c.with_session(&token, &a.user_id)))
+}
+
+impl Setup {
+    /// Returns true when the setup is over.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        rt: &Rt,
+        cfg: &mut Config,
+        logo: &egui::TextureHandle,
+    ) -> bool {
+        let now = ui.input(|i| i.time);
+        let step = cfg.setup.unwrap_or(0).min(LAST);
+        if self.shown != Some(step) {
+            self.forward = self.shown.is_none_or(|s| s <= step);
+            self.shown = Some(step);
+            self.since = now;
+            if step == HARDWARE {
+                self.optimizer.start(rt);
+            }
+        }
+        let t = if cfg.reduce_motion {
+            f32::MAX
+        } else {
+            (now - self.since) as f32
+        };
+        self.progress(ui, cfg, step);
+
+        let mut go: Option<u8> = None;
+        let mut over = false;
+        let full = ui.max_rect();
+        let footer = 76.0;
+        let area = Rect::from_min_max(
+            pos2(full.left(), full.top() + 82.0),
+            pos2(full.right(), full.bottom() - footer),
+        );
+        let width = 640.0_f32.min(area.width() - 48.0);
+        let slide = (1.0 - theme::ease_out(t / 0.3)) * if self.forward { 26.0 } else { -26.0 };
+        let mut body = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("setup", step))
+                .max_rect(area.translate(vec2(slide, 0.0))),
+        );
+        egui::ScrollArea::vertical()
+            .id_salt(("setup-scroll", step))
+            .auto_shrink(false)
+            .show(&mut body, |ui| {
+                let left = (ui.available_width() - width) / 2.0;
+                let min = pos2(ui.max_rect().left() + left, ui.cursor().top());
+                let column = Rect::from_min_size(min, vec2(width, f32::INFINITY));
+                let mut col = ui.new_child(UiBuilder::new().id_salt("column").max_rect(column));
+                col.set_width(width);
+                col.spacing_mut().item_spacing.y = 10.0;
+                self.page(&mut col, rt, cfg, logo, step, t, &mut go);
+                ui.allocate_space(vec2(1.0, col.min_rect().height() + 24.0));
+            });
+
+        // --- Buttons ---
+        let bar = Rect::from_min_max(pos2(area.left(), full.bottom() - footer), full.max);
+        let bar = Rect::from_center_size(bar.center(), vec2(width, 42.0));
+        let mut ui = ui.new_child(UiBuilder::new().id_salt("setup-buttons").max_rect(bar));
+        ui.horizontal(|ui| {
+            if step > 0 {
+                let back = pill(ui, icon::ARROW_LEFT, "Back", false).clicked();
+                if back || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    go = Some(step - 1);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let signed_in = cfg.active.is_some();
+                let label = match step {
+                    0 => "Get started",
+                    LAST => "Start watching",
+                    _ => "Continue",
+                };
+                // Signing in has its own button; without an account there is nothing to continue.
+                let ready = step != SERVER || (signed_in && !self.another);
+                if ready && pill(ui, icon::ARROW_RIGHT, label, true).clicked() {
+                    if step == LAST {
+                        over = true;
+                    } else {
+                        go = Some(step + 1);
+                    }
+                }
+                if step != LAST {
+                    if ready {
+                        ui.add_space(12.0);
+                    }
+                    let skip = RichText::new("Skip setup").color(MUTED);
+                    if ui
+                        .link(skip)
+                        .on_hover_text("You can run it again from the settings.")
+                        .clicked()
+                    {
+                        over = true;
+                    }
+                }
+            });
+        });
+        if let Some(s) = go {
+            self.another = false;
+            cfg.setup = Some(s);
+            ui.ctx().request_repaint();
+        }
+        if over {
+            cfg.setup = None;
+        }
+        over
+    }
+
+    /// The island during setup: where we are, as a row of dots.
+    fn progress(&mut self, ui: &mut Ui, cfg: &Config, step: u8) {
+        let p = ui.painter().clone();
+        let title = STEPS[usize::from(step)];
+        let g = w::layout(&p, title, semibold(13.5), TEXT, 200.0, 1);
+        let target = g.size().x + 62.0 + STEPS.len() as f32 * 12.0 + 14.0;
+        if cfg.reduce_motion {
+            self.width = Spring::at(target);
+        } else {
+            let dt = ui.input(|i| i.stable_dt);
+            if self.width.step(target, dt) {
+                ui.ctx().request_repaint();
+            }
+        }
+        let top = ui.max_rect().center_top() + vec2(0.0, 14.0);
+        let rect = Rect::from_min_size(
+            top - vec2(self.width.pos / 2.0, 0.0),
+            vec2(self.width.pos, 42.0),
+        );
+        p.rect(
+            rect,
+            21.0,
+            Color32::from_rgb(10, 10, 12),
+            Stroke::new(1.0, Color32::from_white_alpha(30)),
+            StrokeKind::Inside,
+        );
+        let clip = p.with_clip_rect(rect);
+        let text = pos2(rect.left() + 22.0, rect.center().y - g.size().y / 2.0);
+        clip.galley(text, g, TEXT);
+        for i in 0..STEPS.len() {
+            let x = rect.right() - 22.0 - (STEPS.len() - 1 - i) as f32 * 14.0;
+            let done = i <= usize::from(step);
+            let id = ui.scope_id().with(("dot", i));
+            let k = ui.ctx().animate_bool_with_time(id, done, 0.25);
+            let color = Color32::from_white_alpha(50).lerp_to_gamma(Color32::WHITE, k);
+            clip.circle_filled(pos2(x, rect.center().y), 2.5 + k, color);
+        }
+        let label = format!("Step {} of {}: {title}", step + 1, STEPS.len());
+        ui.interact(rect, ui.scope_id().with("progress"), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
+    }
+
+    fn page(
+        &mut self,
+        ui: &mut Ui,
+        rt: &Rt,
+        cfg: &mut Config,
+        logo: &egui::TextureHandle,
+        step: u8,
+        t: f32,
+        go: &mut Option<u8>,
+    ) {
+        let intro = |ui: &mut Ui, title: &str, text: &str| {
+            rise(ui, t, 0, |ui| {
+                ui.label(RichText::new(title).font(display(30.0)));
+                w::wrapped(ui, text, regular(14.5), MUTED);
+                ui.add_space(8.0);
+            });
+        };
+        match step {
+            0 => welcome(ui, logo, t),
+            SERVER => {
+                let known = active(cfg).filter(|_| !self.another);
+                if let Some((a, _)) = known {
+                    let text =
+                        format!("You are signed in as {} on {}.", a.user_name, a.server_name);
+                    intro(ui, "You're connected", &text);
+                    rise(ui, t, 1, |ui| {
+                        if pill(ui, icon::USER_PLUS, "Use another account", false).clicked() {
+                            self.another = true;
+                        }
+                    });
+                    return;
+                }
+                intro(
+                    ui,
+                    "Connect to Jellyfin",
+                    "Enter your server's address. GStream tests the connection right away.",
+                );
+                let width = ui.available_width();
+                self.login.untitled = true;
+                let done = rise(ui, t, 1, |ui| self.login.form(ui, rt, cfg, width));
+                match done {
+                    Some(Done::SignedIn { account, token }) => {
+                        if !secrets::store(&account.key(), &token) {
+                            log::warn!("the credential store refused the token");
+                        }
+                        cfg.remember(account);
+                        self.signed_in(go);
+                    }
+                    Some(Done::Resume(i)) => {
+                        cfg.active = Some(i);
+                        self.signed_in(go);
+                    }
+                    None => {}
+                }
+            }
+            HARDWARE => {
+                intro(
+                    ui,
+                    "Made for this PC",
+                    "GStream asks your graphics driver which formats it can decode and picks a profile.",
+                );
+                rise(ui, t, 1, |ui| self.optimizer.show(ui, rt, cfg));
+            }
+            3 => {
+                intro(
+                    ui,
+                    "How do you like to watch?",
+                    "All of this can be changed later.",
+                );
+                rise(ui, t, 1, |ui| self.languages(ui, rt, cfg));
+                rise(ui, t, 2, |ui| {
+                    select(
+                        ui,
+                        "Streaming quality",
+                        "“Original” plays files untouched. Lower limits help on slow connections.",
+                        &mut cfg.max_bitrate,
+                        qualities(),
+                    );
+                    select(ui, "Skip intros", "", &mut cfg.skip_intro, &SKIP_MODES);
+                    let next = "Play next episode automatically";
+                    switch(ui, next, "", &mut cfg.autoplay_next);
+                    let full = "Start videos in full screen";
+                    switch(ui, full, "", &mut cfg.start_fullscreen);
+                });
+            }
+            4 => {
+                intro(
+                    ui,
+                    "Yours, and private",
+                    "GStream talks to your server only. The one exception is up to you.",
+                );
+                rise(ui, t, 1, |ui| {
+                    settings::scale(ui, cfg);
+                    let motion = "Less movement, for comfort or on slow PCs.";
+                    switch(ui, "Reduce motion", motion, &mut cfg.reduce_motion);
+                });
+                rise(ui, t, 2, |ui| {
+                    let github = "Asks GitHub for the latest version number, once per start.";
+                    switch(ui, "Check for updates", github, &mut cfg.check_updates);
+                    let titles = "Lets the lock screen and volume overlay show what is playing.";
+                    switch(ui, "Show titles in Windows", titles, &mut cfg.show_titles);
+                });
+            }
+            _ => summary(ui, cfg, t, go),
+        }
+    }
+
+    fn signed_in(&mut self, go: &mut Option<u8>) {
+        self.login = Login::default();
+        self.user = Load::Idle;
+        *go = Some(SERVER + 1);
+    }
+
+    fn languages(&mut self, ui: &mut Ui, rt: &Rt, cfg: &Config) {
+        if self.user.is_idle() {
+            let Some((_, client)) = active(cfg) else {
+                return;
+            };
+            self.client = Some(client.clone());
+            self.user = rt.load(async move { client.me().await });
+        }
+        self.user.poll();
+        self.saving.poll();
+        let Load::Ready(user) = &mut self.user else {
+            return;
+        };
+        let mut change = None;
+        for (title, hint, key, options) in [
+            (
+                "Audio language",
+                "Saved in your Jellyfin profile.",
+                "AudioLanguagePreference",
+                &LANGUAGES[..],
+            ),
+            (
+                "Subtitle language",
+                "",
+                "SubtitleLanguagePreference",
+                &LANGUAGES[..],
+            ),
+            ("Show subtitles", "", "SubtitleMode", &SUBTITLE_MODES[..]),
+        ] {
+            change = preference(ui, &user.configuration, title, hint, key, options).or(change);
+        }
+        if let (Some(c), Some(client)) = (change, self.client.clone()) {
+            user.configuration.clone_from(&c);
+            self.saving = rt.load(async move { client.set_configuration(&c).await });
+        }
+        if let Load::Failed(e) = &self.saving {
+            w::wrapped(ui, &e.to_string(), regular(13.0), theme::RED);
+        }
+    }
+}
+
+fn welcome(ui: &mut Ui, logo: &egui::TextureHandle, t: f32) {
+    let height = (ui.ctx().content_rect().height() * 0.3).clamp(130.0, 260.0);
+    ui.vertical_centered(|ui| {
+        ui.add_space(height * 0.12);
+        rise(ui, t, 0, |ui| {
+            let [lw, lh] = logo.resolution();
+            let size = vec2(height * lw as f32 / lh as f32, height);
+            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            ui.painter().image(logo.id(), r, uv, Color32::WHITE);
+        });
+        ui.add_space(12.0);
+        rise(ui, t, 2, |ui| {
+            ui.label(RichText::new("Welcome to GStream").font(display(34.0)));
+        });
+        rise(ui, t, 3, |ui| {
+            ui.label(
+                RichText::new("Your Jellyfin library, as it should feel on Windows.")
+                    .size(15.5)
+                    .color(MUTED),
+            );
+        });
+        ui.add_space(18.0);
+        rise(ui, t, 5, |ui| {
+            ui.label(
+                RichText::new("Connect  ·  Optimize for this PC  ·  Make it yours")
+                    .size(13.5)
+                    .color(FAINT),
+            );
+        });
+    });
+}
+
+fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
+    rise(ui, t, 0, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(icon::CHECK_CIRCLE)
+                    .font(theme::filled(30.0))
+                    .color(GREEN),
+            );
+            ui.label(RichText::new("All set").font(display(30.0)));
+        });
+        let text = "This is what you chose. The setup stays available in the settings.";
+        w::wrapped(ui, text, regular(14.5), MUTED);
+        ui.add_space(8.0);
+    });
+    let account = cfg.active.and_then(|i| cfg.accounts.get(i)).map_or_else(
+        || "Not signed in yet".into(),
+        |a| format!("{} on {}", a.user_name, a.server_name),
+    );
+    let quality = qualities()
+        .iter()
+        .find(|(_, v)| *v == cfg.max_bitrate)
+        .map_or("Custom", |(n, _)| n);
+    let on = |b: bool| if b { "on" } else { "off" };
+    let rows = [
+        ("Account", account, SERVER),
+        (
+            "Performance profile",
+            Profile::current(cfg)
+                .map_or("Custom", Profile::name)
+                .to_owned(),
+            HARDWARE,
+        ),
+        (
+            "Playback",
+            format!("{quality}, next episode {}", on(cfg.autoplay_next)),
+            3,
+        ),
+        (
+            "Look & privacy",
+            format!(
+                "Size {:.0}%, reduced motion {}, update check {}",
+                cfg.ui_scale * 100.0,
+                on(cfg.reduce_motion),
+                on(cfg.check_updates)
+            ),
+            4,
+        ),
+    ];
+    for (i, (title, value, step)) in rows.iter().enumerate() {
+        rise(ui, t, i + 1, |ui| {
+            ui.push_id(i, |ui| {
+                settings::row(ui, title, value, |ui| {
+                    if pill(ui, icon::PENCIL_SIMPLE, "Change", false).clicked() {
+                        *go = Some(*step);
+                    }
+                });
+            });
+        });
+    }
+}

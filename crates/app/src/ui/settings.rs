@@ -95,7 +95,7 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.set_min_height(34.0);
-                let text_width = ui.available_width() * 0.5;
+                let text_width = ui.available_width() * 0.62;
                 ui.allocate_ui(egui::vec2(text_width, 34.0), |ui| {
                     ui.set_width(text_width);
                     ui.vertical(|ui| {
@@ -164,11 +164,7 @@ fn playback(ui: &mut Ui, cfg: &mut Config) {
         "",
         &mut cfg.autoplay_next,
     );
-    let modes = [
-        ("Off", SkipMode::Off),
-        ("Show button", SkipMode::Button),
-        ("Skip automatically", SkipMode::Auto),
-    ];
+    let modes = SKIP_MODES;
     select(
         ui,
         "Intros, recaps and ads",
@@ -299,7 +295,7 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
     );
 }
 
-const LANGUAGES: [(&str, &str); 25] = [
+pub const LANGUAGES: [(&str, &str); 25] = [
     ("Any", ""),
     ("Arabic", "ara"),
     ("Chinese", "chi"),
@@ -327,36 +323,56 @@ const LANGUAGES: [(&str, &str); 25] = [
     ("Ukrainian", "ukr"),
 ];
 
-/// A preference that lives in the user's Jellyfin profile.
-fn preference(
+/// A preference that lives in the user's Jellyfin profile. Returns the profile after a change.
+pub fn preference(
     ui: &mut Ui,
-    cx: &mut Cx,
+    all: &serde_json::Map<String, serde_json::Value>,
     title: &str,
     hint: &str,
     key: &str,
     options: &[(&str, &'static str)],
-) {
-    let text = cx.me.configuration.get(key).and_then(|v| v.as_str());
-    let text = text.unwrap_or_default();
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let text = all.get(key).and_then(|v| v.as_str()).unwrap_or_default();
+    // Values we don't offer show up as "Custom" and stay until something else is picked.
     let known = options.iter().map(|(_, v)| *v).find(|v| *v == text);
-    let mut value = known.unwrap_or("?");
+    let before = known.unwrap_or("?");
+    let mut value = before;
     select(ui, title, hint, &mut value, options);
-    if value != known.unwrap_or("?") {
-        let mut all = cx.me.configuration.clone();
+    (value != before).then(|| {
+        let mut all = all.clone();
         all.insert(key.into(), value.into());
-        cx.act(Action::Configure(all));
-    }
+        all
+    })
 }
 
+pub const SUBTITLE_MODES: [(&str, &str); 5] = [
+    ("Default and forced tracks", "Default"),
+    ("When the audio is foreign", "Smart"),
+    ("Always", "Always"),
+    ("Only forced", "OnlyForced"),
+    ("Never", "None"),
+];
+
+pub const SKIP_MODES: [(&str, SkipMode); 3] = [
+    ("Off", SkipMode::Off),
+    ("Show button", SkipMode::Button),
+    ("Skip automatically", SkipMode::Auto),
+];
+
+const PROFILE_HINT: &str =
+    "Saved in your Jellyfin profile, so it also applies to your other devices.";
+
 fn audio(ui: &mut Ui, cx: &mut Cx) {
-    preference(
+    if let Some(c) = preference(
         ui,
-        cx,
+        &cx.me.configuration,
         "Preferred language",
-        "Saved in your Jellyfin profile, so it also applies to your other devices.",
+        PROFILE_HINT,
         "AudioLanguagePreference",
         &LANGUAGES,
-    );
+    ) {
+        cx.act(Action::Configure(c));
+    }
     let cfg = &mut *cx.cfg;
     switch(
         ui,
@@ -374,28 +390,26 @@ fn audio(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn subtitles(ui: &mut Ui, cx: &mut Cx) {
-    preference(
+    let profile = &cx.me.configuration;
+    let mode = preference(
         ui,
-        cx,
+        profile,
         "Show subtitles",
-        "Saved in your Jellyfin profile, so it also applies to your other devices.",
+        PROFILE_HINT,
         "SubtitleMode",
-        &[
-            ("Default and forced tracks", "Default"),
-            ("When the audio is foreign", "Smart"),
-            ("Always", "Always"),
-            ("Only forced", "OnlyForced"),
-            ("Never", "None"),
-        ],
+        &SUBTITLE_MODES,
     );
-    preference(
+    let language = preference(
         ui,
-        cx,
+        profile,
         "Preferred language",
         "",
         "SubtitleLanguagePreference",
         &LANGUAGES,
     );
+    if let Some(c) = mode.or(language) {
+        cx.act(Action::Configure(c));
+    }
     let p = &mut cx.cfg.player;
     row(ui, "Size", "", |ui| {
         ui.add(
@@ -433,12 +447,12 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
     );
 }
 
-fn interface(ui: &mut Ui, cx: &mut Cx) {
+pub fn scale(ui: &mut Ui, cfg: &mut Config) {
     select(
         ui,
         "Interface size",
         "",
-        &mut cx.cfg.ui_scale,
+        &mut cfg.ui_scale,
         &[
             ("80%", 0.8),
             ("90%", 0.9),
@@ -449,11 +463,25 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
             ("175%", 1.75),
         ],
     );
+}
+
+fn interface(ui: &mut Ui, cx: &mut Cx) {
+    scale(ui, cx.cfg);
     switch(
         ui,
         "Reduce motion",
         "Turns off page transitions, springs and the rotating spotlight.",
         &mut cx.cfg.reduce_motion,
+    );
+    row(
+        ui,
+        "Setup",
+        "Goes through the first steps again. Accounts and settings stay as they are.",
+        |ui| {
+            if pill(ui, icon::MAGIC_WAND, "Open", false).clicked() {
+                cx.act(Action::Setup);
+            }
+        },
     );
     row(ui, "Keyboard shortcuts", "", |ui| {
         if pill(ui, icon::KEYBOARD, "Show", false).clicked() {

@@ -191,3 +191,29 @@ pub fn wait_for_exit(pid: u32) -> bool {
         rc != WAIT_TIMEOUT
     }
 }
+
+/// Whether animations are switched on in the accessibility settings of Windows.
+pub fn animations() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut on = 1i32;
+    // SAFETY: this query writes one BOOL.
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    on != 0
+}
+
+/// Whether Windows animates opening, closing and minimizing our window.
+pub fn animate_window(hwnd: *mut c_void, on: bool) {
+    const TRANSITIONS_FORCEDISABLED: u32 = 3;
+    let off = i32::from(!on);
+    // SAFETY: valid window handle; the attribute is a BOOL.
+    unsafe { DwmSetWindowAttribute(hwnd, TRANSITIONS_FORCEDISABLED, (&raw const off).cast(), 4) };
+}
+
+/// Hides the window with Windows' own closing animation.
+pub fn hide_window(hwnd: *mut c_void) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+    // SAFETY: our own window, called on its thread.
+    unsafe { ShowWindow(hwnd, SW_HIDE) };
+}

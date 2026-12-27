@@ -11,5 +11,6 @@ pub mod now_playing;
 pub mod privacy;
 pub mod search;
 pub mod settings;
+pub mod setup;
 pub mod video;
 pub mod widgets;

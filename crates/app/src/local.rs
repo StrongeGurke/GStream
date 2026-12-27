@@ -249,16 +249,14 @@ mod tests {
 
     #[test]
     fn reports_hide_everything_personal() {
-        let cfg = Config {
-            accounts: vec![Account {
-                server: "https://media.example.org:8920/jf".into(),
-                server_name: "Family TV".into(),
-                user_id: "0123456789abcdef0123456789abcdef".into(),
-                user_name: "Mia".into(),
-                image_tag: None,
-            }],
-            ..Config::default()
-        };
+        let mut cfg = Config::default();
+        cfg.accounts.push(Account {
+            server: "https://media.example.org:8920/jf".into(),
+            server_name: "Family TV".into(),
+            user_id: "0123456789abcdef0123456789abcdef".into(),
+            user_name: "Mia".into(),
+            image_tag: None,
+        });
         let private = private_words(&cfg);
         for line in [
             "GET https://media.example.org:8920/jf/Items?api_key=abc failed",

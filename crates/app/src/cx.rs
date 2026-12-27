@@ -73,6 +73,8 @@ pub enum Action {
     ApplyPlayer,
     SwitchAccount(usize),
     AddAccount,
+    /// Open the first-run setup again.
+    Setup,
     SignOut,
     /// Save the user's preferences on the server.
     Configure(serde_json::Map<String, serde_json::Value>),

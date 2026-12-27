@@ -52,8 +52,8 @@ pub struct Config {
     /// Tell Windows what is playing.
     pub show_titles: bool,
     pub share_device_name: bool,
-    /// The first-run setup was finished or skipped.
-    pub setup_done: bool,
+    /// Page of the first-run setup, `None` once it was finished or skipped.
+    pub setup: Option<u8>,
     /// Chosen order per library and tab.
     pub sorting: BTreeMap<String, (SortBy, bool)>,
 }
@@ -88,7 +88,7 @@ impl Default for Config {
             artwork_mb: 400,
             show_titles: true,
             share_device_name: true,
-            setup_done: false,
+            setup: None,
             sorting: BTreeMap::new(),
         }
     }
@@ -116,16 +116,19 @@ impl Config {
     }
 
     pub fn load() -> Self {
-        let mut cfg: Self = std::fs::read(Self::path())
-            .ok()
+        let file = std::fs::read(Self::path()).ok();
+        let first_run = file.is_none();
+        let mut cfg: Self = file
             .and_then(|b| {
                 serde_json::from_slice(&b)
                     .map_err(|e| log::warn!("config is invalid, using defaults: {e}"))
                     .ok()
             })
             .unwrap_or_default();
-        // Installations from before the setup existed don't need it.
-        cfg.setup_done |= !cfg.accounts.is_empty();
+        if first_run {
+            cfg.setup = Some(0);
+            cfg.reduce_motion = !crate::system::animations();
+        }
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
         cfg.volume = cfg.volume.clamp(0.0, 150.0);
         cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
@@ -189,7 +192,6 @@ impl Config {
             device_id: std::mem::take(&mut self.device_id),
             accounts: std::mem::take(&mut self.accounts),
             active: self.active,
-            setup_done: self.setup_done,
             ..Self::default()
         };
     }

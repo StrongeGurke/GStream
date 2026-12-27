@@ -28,6 +28,8 @@ pub struct Login {
     pub error: Option<String>,
     /// Server to go to right away, e.g. after a session has expired.
     pub server_hint: Option<String>,
+    /// The page around the form has a title already.
+    pub untitled: bool,
 }
 
 struct Server {
@@ -56,11 +58,6 @@ impl Login {
     ) -> Option<Done> {
         let rect = ui.max_rect();
         let width = 400.0f32.min(rect.width() - 40.0);
-        if let Some(address) = self.server_hint.take() {
-            let why = self.error.take();
-            self.connect(rt, cfg, address);
-            self.error = why;
-        }
         let mut done = None;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
@@ -81,19 +78,30 @@ impl Login {
                     ui.allocate_ui(vec2(width, 0.0), |ui| {
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing.y = 10.0;
-                        done = if self.server.is_some() {
-                            self.sign_in(ui, rt, width)
-                        } else {
-                            self.pick_server(ui, rt, cfg, width)
-                        };
-                        if let Some(e) = &self.error {
-                            ui.add_space(6.0);
-                            w::wrapped(ui, e, regular(13.5), RED);
-                        }
+                        done = self.form(ui, rt, cfg, width);
                     });
                     ui.add_space(40.0);
                 });
             });
+        done
+    }
+
+    /// Address, sign-in and errors, without the page around them.
+    pub fn form(&mut self, ui: &mut Ui, rt: &Rt, cfg: &Config, width: f32) -> Option<Done> {
+        if let Some(address) = self.server_hint.take() {
+            let why = self.error.take();
+            self.connect(rt, cfg, address);
+            self.error = why;
+        }
+        let done = if self.server.is_some() {
+            self.sign_in(ui, rt, width)
+        } else {
+            self.pick_server(ui, rt, cfg, width)
+        };
+        if let Some(e) = &self.error {
+            ui.add_space(6.0);
+            w::wrapped(ui, e, regular(13.5), RED);
+        }
         done
     }
 
@@ -113,7 +121,7 @@ impl Login {
             }
             ui.add_space(8.0);
             ui.label(RichText::new("Or connect to another server").color(MUTED));
-        } else {
+        } else if !self.untitled {
             ui.label(RichText::new("Connect to your server").font(display(24.0)));
         }
 
@@ -225,18 +233,23 @@ impl Login {
                 s.quick = None;
             }
         } else {
+            let mut picked = false;
             if let Some(users) = s.users.ready().filter(|u| !u.is_empty()) {
                 ui.horizontal_wrapped(|ui| {
                     for u in users {
                         if chip(ui, &u.name, u.name == s.name).clicked() {
                             s.name.clone_from(&u.name);
-                            ui.memory_mut(|m| m.request_focus(egui::Id::unique("password")));
+                            picked = true;
                         }
                     }
                 });
             }
             let a = input(ui, "username", &mut s.name, "Username", false, width);
             let b = input(ui, "password", &mut s.password, "Password", true, width);
+            if picked {
+                // Not earlier: the field drops its focus when a click lands outside of it.
+                b.request_focus();
+            }
             let enter =
                 (a.lost_focus() || b.lost_focus()) && ui.input(|i| i.key_pressed(Key::Enter));
             if s.auth.is_pending() {

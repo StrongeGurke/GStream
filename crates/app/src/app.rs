@@ -29,6 +29,7 @@ use crate::ui::dialogs::{DialogState, Step};
 use crate::ui::island::{Island, Place as Where};
 use crate::ui::login::{Done, Login};
 use crate::ui::settings::auto_quality;
+use crate::ui::setup::Setup;
 use crate::ui::video::{Place, VideoUi};
 use crate::ui::widgets::{self as w, labels};
 use crate::{secrets, system};
@@ -37,6 +38,7 @@ const REPO: &str = "StrongeGurke/GStream";
 
 #[allow(clippy::large_enum_variant)] // exists once
 enum Gate {
+    Setup(Box<Setup>),
     Login(Box<Login>),
     Connecting {
         client: Client,
@@ -70,6 +72,9 @@ pub struct App {
     media_shown: (String, bool, i64),
     update: Load<Option<(String, String)>>,
     update_asked: bool,
+    hwnd: *mut c_void,
+    /// When the first page appeared; the logo makes way for it.
+    opened: Option<f64>,
     /// Since when nobody can see the window.
     hidden_since: Option<Instant>,
     /// The app removes itself, so nothing may be written on exit.
@@ -154,18 +159,30 @@ impl App {
             update,
             update_asked: false,
             hidden_since: None,
+            hwnd,
+            opened: None,
             asleep: false,
             leaving: false,
             #[cfg(debug_assertions)]
             driver: crate::drive::Driver::new(&ctx),
         };
-        if let Some(i) = app.cfg.active {
-            app.resume(i);
+        if app.cfg.setup.is_some() {
+            app.gate = Gate::Setup(Box::default());
+        } else {
+            app.start();
         }
         Ok(app)
     }
 
     // --- Signing in ---
+
+    /// Signs in with the last account, or asks for one.
+    fn start(&mut self) {
+        match self.cfg.active {
+            Some(i) => self.resume(i),
+            None => self.ask_login(None),
+        }
+    }
 
     fn resume(&mut self, index: usize) {
         let Some(account) = self.cfg.accounts.get(index).cloned() else {
@@ -258,19 +275,52 @@ impl App {
                 }
             }
             _ => {
+                self.splash(ui.painter(), 1.0, 1.0);
                 let c = ui.max_rect().center();
-                let [lw, lh] = self.logo.resolution();
-                let size = vec2(200.0 * lw as f32 / lh as f32, 200.0);
-                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                ui.painter().image(
-                    self.logo.id(),
-                    Rect::from_center_size(c - vec2(0.0, 40.0), size),
-                    uv,
-                    Color32::WHITE,
-                );
-                w::spin(ui.painter(), c + vec2(0.0, 110.0), 14.0, theme::MUTED);
+                // Fast servers answer before a spinner would be anything but a flicker.
+                let id = ui.scope_id().with("connecting");
+                let now = ui.input(|i| i.time);
+                let since = ui.data_mut(|d| *d.get_temp_mut_or(id, now));
+                let left = since + 0.6 - now;
+                if left > 0.0 {
+                    ui.ctx()
+                        .request_repaint_after(Duration::from_secs_f64(left));
+                } else {
+                    w::spin(ui.painter(), c + vec2(0.0, 110.0), 14.0, theme::MUTED);
+                }
             }
         }
+    }
+
+    fn splash(&self, p: &egui::Painter, scale: f32, opacity: f32) {
+        let [lw, lh] = self.logo.resolution();
+        let size = vec2(200.0 * lw as f32 / lh as f32, 200.0) * scale;
+        let c = p.clip_rect().center() - vec2(0.0, 40.0);
+        p.image(
+            self.logo.id(),
+            Rect::from_center_size(c, size),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE.gamma_multiply(opacity),
+        );
+    }
+
+    /// The first page is already there and working; the start screen fades away above it.
+    fn opening(&mut self, ctx: &egui::Context) {
+        const TIME: f64 = 0.38;
+        let now = ctx.input(|i| i.time);
+        let since = *self.opened.get_or_insert(now);
+        let t = ((now - since) / TIME) as f32;
+        if t >= 1.0 || self.cfg.reduce_motion {
+            return;
+        }
+        let k = theme::ease_out(t);
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::unique("opening"),
+        ));
+        p.rect_filled(p.clip_rect(), 0.0, theme::alpha(theme::BG, 1.0 - k));
+        self.splash(&p, 1.0 + 0.12 * k, 1.0 - (t * 1.8).min(1.0));
+        ctx.request_repaint();
     }
 
     // --- Window ---
@@ -436,6 +486,7 @@ impl App {
                 Action::Go(_)
                     | Action::SwitchAccount(_)
                     | Action::AddAccount
+                    | Action::Setup
                     | Action::SignOut
                     | Action::Dialog(_)
             ) {
@@ -503,6 +554,11 @@ impl App {
                     self.cfg.active = None;
                     self.pb.stop(&session.client);
                     self.ask_login(None);
+                }
+                Action::Setup => {
+                    self.pb.stop(&session.client);
+                    self.cfg.setup = Some(0);
+                    self.gate = Gate::Setup(Box::default());
                 }
                 Action::SignOut => {
                     self.pb.stop(&session.client);
@@ -576,7 +632,8 @@ impl App {
                 self.cfg = Config::load();
                 self.images.set_limit(self.cfg.artwork_mb);
                 self.island = Island::default();
-                self.ask_login(None);
+                self.dialog = None;
+                self.gate = Gate::Setup(Box::default());
             }
             Erase::App => ctx.send_viewport_cmd(ViewportCommand::Close),
             Erase::Everything => {
@@ -819,6 +876,7 @@ impl App {
             }
         }
         self.run(&ctx, session);
+        self.opening(&ctx);
     }
 
     /// Gives back what isn't needed right now. Uses real time, egui's clock stops while hidden.
@@ -967,6 +1025,14 @@ impl eframe::App for App {
                     self.gate = gate;
                 }
             }
+            Gate::Setup(setup) => {
+                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+                if setup.show(ui, &self.rt, &mut self.cfg, &self.logo) {
+                    self.start();
+                } else {
+                    self.gate = gate;
+                }
+            }
             Gate::Login(login) => {
                 ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
                 match login.show(ui, &self.rt, &self.cfg, &self.logo) {
@@ -994,6 +1060,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        // The window goes first, the last requests may take a moment.
+        system::animate_window(self.hwnd, !self.cfg.reduce_motion);
+        system::hide_window(self.hwnd);
         if !self.leaving {
             self.save();
         }

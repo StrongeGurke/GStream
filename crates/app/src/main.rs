@@ -86,6 +86,7 @@ fn main() -> eframe::Result {
             };
             let hwnd = w.hwnd.get() as *mut std::ffi::c_void;
             system::black_frame(hwnd);
+            system::animate_window(hwnd, !cfg.reduce_motion);
             Ok(Box::new(app::App::new(cc, hwnd, cfg)?))
         }),
     );
