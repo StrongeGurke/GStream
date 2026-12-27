@@ -411,7 +411,7 @@ impl Library {
         } else {
             icon::SORT_ASCENDING
         };
-        motion::menu(&chip(ui, &format!("{arrow}  {current}"), false)).show(|ui| {
+        motion::menu(&w::chip_with(ui, arrow, current, "", false)).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             let kinds = self.query.kinds;
             for (sort, name) in SortBy::MENU.into_iter().filter(|(s, _)| s.fits(kinds)) {
@@ -458,15 +458,11 @@ impl Library {
             + usize::from(q.subtitles)
             + usize::from(!q.language.is_empty());
         let label = if active > 0 {
-            format!(
-                "{}  {}",
-                icon::FUNNEL,
-                tr_with("Filters · {active}", &[("active", &active)])
-            )
+            tr_with("Filters · {active}", &[("active", &active)])
         } else {
-            format!("{}  {}", icon::FUNNEL, tr("Filters"))
+            tr("Filters").to_owned()
         };
-        let button = chip(ui, &label, active > 0);
+        let button = w::chip_with(ui, icon::FUNNEL, &label, "", active > 0);
         if button.clicked() && self.filters.is_idle() {
             let (client, parent, kinds) = (
                 cx.client.clone(),
@@ -493,7 +489,7 @@ impl Library {
                     });
             });
         if active > 0
-            && chip(ui, icon::X, false)
+            && w::chip_with(ui, icon::X, "", "", false)
                 .on_hover_text(tr("Clear filters"))
                 .clicked()
         {
@@ -513,12 +509,7 @@ impl Library {
             ..Default::default()
         };
         if (self.has_photos() || kinds == "Photo")
-            && chip(
-                ui,
-                &format!("{}  {}", icon::SLIDESHOW, tr("Slideshow")),
-                false,
-            )
-            .clicked()
+            && w::chip_with(ui, icon::SLIDESHOW, tr("Slideshow"), "", false).clicked()
         {
             cx.act(Action::Photos {
                 from: parent,

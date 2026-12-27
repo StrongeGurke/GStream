@@ -12,6 +12,7 @@ use gstream_api::models::Item;
 
 use super::dashboard::{PAD, face};
 use super::dialogs::DialogState;
+use super::symbol;
 use super::widgets::{self as w, layout, line, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::playback::Playback;
@@ -644,9 +645,9 @@ impl Island {
         };
         let r = ui.max_rect();
         let p = ui.painter();
-        p.text(
+        symbol::paint(
+            p,
             pos2(r.left() + 28.0, r.center().y),
-            egui::Align2::CENTER_CENTER,
             glyph,
             regular(20.0),
             TEXT,

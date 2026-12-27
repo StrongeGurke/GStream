@@ -5,6 +5,7 @@ use eframe::egui::{self, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 
 use super::settings::{row, switch};
+use super::symbol;
 use super::widgets::{self as w, pill};
 use crate::analyzer::{Facts, Finding, Level, Tuning, collect};
 use crate::cx::{Action, Cx};
@@ -197,7 +198,7 @@ fn list(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 
 fn mark(ui: &mut Ui, glyph: &str, color: egui::Color32, text: &str) {
     ui.horizontal_top(|ui| {
-        ui.label(RichText::new(glyph).size(13.0).color(color));
+        symbol::label(ui, glyph, regular(13.0), color, regular(12.5));
         w::wrapped(ui, text, regular(12.5), MUTED);
     });
 }
@@ -222,7 +223,7 @@ fn finding(ui: &mut Ui, f: &Finding) {
     };
     card(ui, |ui| {
         ui.horizontal_top(|ui| {
-            ui.label(RichText::new(glyph).font(regular(20.0)).color(color));
+            symbol::label(ui, glyph, regular(20.0), color, semibold(14.5));
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;

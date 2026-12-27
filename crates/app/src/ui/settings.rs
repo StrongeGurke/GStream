@@ -178,7 +178,7 @@ pub fn select<T: PartialEq + Copy>(
             .iter()
             .find(|(_, v)| v == value)
             .map_or(tr("Custom"), |(n, _)| tr(n));
-        let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
+        let r = w::chip_with(ui, "", current, icon::CARET_DOWN, false);
         super::motion::menu(&r).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (name, v) in options {
@@ -351,7 +351,7 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
                 } else {
                     &cfg.player.adapter
                 };
-                let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
+                let r = w::chip_with(ui, "", current, icon::CARET_DOWN, false);
                 super::motion::menu(&r).show(|ui| {
                     if w::choice(ui, "", tr("System default"), cfg.player.adapter.is_empty()) {
                         cfg.player.adapter.clear();
@@ -470,7 +470,7 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
             None if outputs.is_pending() => "…",
             None => tr("Not connected"),
         };
-        let r = chip(ui, &format!("{name}   {}", icon::CARET_DOWN), false);
+        let r = w::chip_with(ui, "", name, icon::CARET_DOWN, false);
         motion::menu(&r).width(340.0).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             if w::choice(ui, "", tr("Windows default"), p.audio_device == "auto") {
@@ -522,7 +522,7 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
         tr("Equalizer"),
         tr("Ten bands, preamp and presets. Not available with passthrough."),
         |ui| {
-            let r = chip(ui, &format!("{summary}   {}", icon::CARET_RIGHT), false);
+            let r = w::chip_with(ui, "", &summary, icon::CARET_RIGHT, false);
             open = r.clicked();
         },
     );
@@ -605,7 +605,7 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
         } else {
             &p.sub_font
         };
-        let r = chip(ui, &format!("{name}   {}", icon::CARET_DOWN), false);
+        let r = w::chip_with(ui, "", name, icon::CARET_DOWN, false);
         motion::menu(&r).show(|ui| {
             if w::choice(ui, "", tr("Default"), p.sub_font.is_empty()) {
                 p.sub_font.clear();

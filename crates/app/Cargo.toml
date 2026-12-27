@@ -26,6 +26,8 @@ env_logger = { version = "0.11", default-features = false, features = ["humantim
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 rar-reader = "0.1"
+# Already part of egui, which reads fonts with it.
+skrifa = { version = "0.49", default-features = false, features = ["std"] }
 raw-window-handle = "0.6"
 souvlaki = { version = "0.9", default-features = false }
 windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Com", "Win32_UI_Shell"] }

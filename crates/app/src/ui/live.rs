@@ -9,6 +9,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, Timer};
 
 use super::motion;
+use super::symbol;
 use super::widgets::{
     self as w, Art, chip, empty, failed, grid, layout, line, page_title, pill, round, spinner,
 };
@@ -203,7 +204,7 @@ impl Live {
             for t in list {
                 ui.push_id(&t.id, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(icon::RECORD).color(RED).size(18.0));
+                        symbol::alone(ui, icon::RECORD, regular(18.0), RED);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(RichText::new(&t.name).font(semibold(14.5)));

@@ -271,9 +271,14 @@ impl<'a> Menu<'a> {
 }
 
 /// An entry that opens another menu beside it, whose content slides out of the entry.
-pub fn submenu(ui: &mut Ui, label: String, add: impl FnOnce(&mut Ui)) {
+pub fn submenu(ui: &mut Ui, glyph: &str, label: &str, add: impl FnOnce(&mut Ui)) {
     let ctx = ui.ctx().clone();
-    egui::containers::menu::SubMenuButton::new(label).ui(ui, |ui| {
+    let padding = ui.spacing().button_padding;
+    // Symbol and text are where the other entries have theirs.
+    ui.spacing_mut().button_padding.x = 38.0;
+    let button = egui::containers::menu::SubMenuButton::new(label);
+    let (r, _) = button.ui(ui, |ui| {
+        ui.spacing_mut().button_padding = padding;
         let id = ui.scope_id().with("opened");
         let (frame, now) = (ctx.cumulative_frame_nr(), ctx.input(|i| i.time));
         let (_, since) = ctx
@@ -299,6 +304,15 @@ pub fn submenu(ui: &mut Ui, label: String, add: impl FnOnce(&mut Ui)) {
         let moved = TSTransform::from_translation(vec2(side * 14.0 * (1.0 - t), 0.0));
         ui.with_visual_transform(moved, add);
     });
+    ui.spacing_mut().button_padding = padding;
+    let center = egui::pos2(r.rect.left() + 20.0, r.rect.center().y);
+    super::symbol::paint(
+        ui.painter(),
+        center,
+        glyph,
+        theme::regular(16.0),
+        theme::MUTED,
+    );
 }
 
 /// The corner of `r` closest to `to`.

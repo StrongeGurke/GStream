@@ -13,6 +13,7 @@ use super::dashboard::rise;
 use super::hardware::Optimizer;
 use super::login::{Done, Login};
 use super::settings::{self, LANGUAGES, SKIP_MODES, SUBTITLE_MODES, preference, select, switch};
+use super::symbol;
 use super::video::qualities;
 use super::widgets::{self as w, pill};
 use crate::config::{Account, Config};
@@ -441,11 +442,7 @@ fn welcome(ui: &mut Ui, logo: &egui::TextureHandle, t: f32) {
 fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
     rise(ui, t, 0, |ui| {
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(icon::CHECK_CIRCLE)
-                    .font(theme::filled(30.0))
-                    .color(GREEN),
-            );
+            symbol::alone(ui, icon::CHECK_CIRCLE, theme::filled(30.0), GREEN);
             ui.label(RichText::new(tr("All set")).font(display(30.0)));
         });
         let text = tr("This is what you chose. The setup stays available in the settings.");

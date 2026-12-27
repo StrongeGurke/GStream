@@ -24,6 +24,10 @@ pub const TOP: f32 = 92.0;
 /// Horizontal page margin.
 pub const MARGIN: f32 = 44.0;
 
+/// Symbols are moved down by this much of the font size, to the middle of Inter's capitals. Only
+/// matters where a symbol appears inside of text; everything else is centered by `ui::symbol`.
+pub const SYMBOL_DROP: f32 = 0.074;
+
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
 }
@@ -63,7 +67,7 @@ pub fn install(ctx: &Context) {
         ("icons-fill", egui_phosphor::Variant::Fill),
     ] {
         let data = FontData::from_static(variant.font_bytes()).tweak(egui::FontTweak {
-            y_offset_factor: 0.1,
+            y_offset_factor: SYMBOL_DROP,
             ..Default::default()
         });
         fonts.font_data.insert(name.into(), Arc::new(data));

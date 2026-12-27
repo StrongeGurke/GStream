@@ -4,6 +4,7 @@ use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, RichText, Ui, UiBuilder, vec2};
 use egui_phosphor::regular as icon;
 
+use super::symbol;
 use super::video::Outcome;
 use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx, Route};
@@ -48,7 +49,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
                 ui.label(RichText::new(tr("Already tried")).size(12.5).color(FAINT));
                 for t in &f.tried {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(icon::CHECK).size(12.5).color(GREEN));
+                        symbol::label(ui, icon::CHECK, regular(12.5), GREEN, regular(12.5));
                         ui.label(RichText::new(t).size(12.5).color(MUTED));
                     });
                 }

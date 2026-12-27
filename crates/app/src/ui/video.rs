@@ -12,6 +12,7 @@ use gstream_api::{PlayMethod, from_ticks};
 
 use super::equalizer;
 use super::now_playing::play_button;
+use super::symbol;
 use super::widgets::{self as w, bar, choice, clock, labels, line, pill, round, shadowed};
 use crate::cx::{Action, Cx, Dialog};
 use crate::i18n::{mark, tr, tr_with};
@@ -715,8 +716,8 @@ impl VideoUi {
         let second = pb.second_choices();
         if selected.is_some() && second.len() > 1 {
             let on = pb.current.as_ref().and_then(|c| c.second_sub);
-            let button = format!("{}  {}", icon::TRANSLATE, tr("Second language at the top"));
-            super::motion::submenu(ui, button, |ui| {
+            let text = tr("Second language at the top");
+            super::motion::submenu(ui, icon::TRANSLATE, text, |ui| {
                 ui.set_width(260.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
                 if choice(ui, "", tr("Off"), on.is_none()) {
@@ -797,40 +798,33 @@ impl VideoUi {
             })
             .unwrap_or_default();
         let source = c.stream.source.id.clone();
-        ui.label(
-            RichText::new(format!("{}  {}", icon::BROADCAST, tr(method.label())))
-                .size(12.0)
-                .color(MUTED),
-        );
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            symbol::alone(ui, icon::BROADCAST, regular(16.0), MUTED);
+            ui.label(RichText::new(tr(method.label())).size(12.0).color(MUTED));
+        });
         let limit = pb.bitrate.unwrap_or(cx.cfg.max_bitrate);
+        super::motion::submenu(ui, icon::MONITOR_PLAY, tr("Quality"), |ui| {
+            if !cx.me.policy.enable_video_playback_transcoding {
+                ui.set_width(250.0);
+                choice(ui, "", tr("Original"), true);
+                let text = tr(
+                    "This server doesn't convert video for your account, so everything plays in original quality.",
+                );
+                ui.label(RichText::new(text).size(12.0).color(MUTED));
+                return;
+            }
+            for (name, value) in QUALITIES {
+                if choice(ui, "", tr(name), limit == value) {
+                    pb.bitrate = Some(value);
+                    pb.reopen(cx.client, cx.cfg, None);
+                }
+            }
+        });
         super::motion::submenu(
             ui,
-            format!("{}  {}", icon::MONITOR_PLAY, tr("Quality")),
-            |ui| {
-                if !cx.me.policy.enable_video_playback_transcoding {
-                    ui.set_width(250.0);
-                    choice(ui, "", tr("Original"), true);
-                    let text = tr(
-                        "This server doesn't convert video for your account, so everything plays in original quality.",
-                    );
-                    ui.label(RichText::new(text).size(12.0).color(MUTED));
-                    return;
-                }
-                for (name, value) in QUALITIES {
-                    if choice(ui, "", tr(name), limit == value) {
-                        pb.bitrate = Some(value);
-                        pb.reopen(cx.client, cx.cfg, None);
-                    }
-                }
-            },
-        );
-        super::motion::submenu(
-            ui,
-            format!(
-                "{}  {}",
-                icon::GAUGE,
-                tr_with("Speed · {speed}×", &[("speed", &pb.speed)])
-            ),
+            icon::GAUGE,
+            &tr_with("Speed · {speed}×", &[("speed", &pb.speed)]),
             |ui| {
                 ui.set_width(200.0);
                 for s in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
@@ -842,13 +836,10 @@ impl VideoUi {
         );
         super::motion::submenu(
             ui,
-            format!(
-                "{}  {}",
-                icon::CROP,
-                tr_with(
-                    "Picture · {aspect}",
-                    &[("aspect", &tr(ASPECTS[self.aspect].0)),]
-                )
+            icon::CROP,
+            &tr_with(
+                "Picture · {aspect}",
+                &[("aspect", &tr(ASPECTS[self.aspect].0))],
             ),
             |ui| {
                 ui.set_width(200.0);
@@ -862,7 +853,7 @@ impl VideoUi {
             },
         );
         if versions.len() > 1 {
-            super::motion::submenu(ui, format!("{}  {}", icon::STACK, tr("Version")), |ui| {
+            super::motion::submenu(ui, icon::STACK, tr("Version"), |ui| {
                 for (id, name) in &versions {
                     if choice(ui, "", name, *id == source) {
                         pb.reopen(cx.client, cx.cfg, Some(id.clone()));
@@ -1026,7 +1017,7 @@ pub fn sleep_menu(ui: &mut Ui, pb: &mut Playback) {
             tr_with("Sleep timer · {n} min", &[("n", &(left.div_ceil(60)))])
         }
     };
-    super::motion::submenu(ui, format!("{}  {text}", icon::MOON), |ui| {
+    super::motion::submenu(ui, icon::MOON, &text, |ui| {
         ui.set_width(200.0);
         sleep_choices(ui, pb);
     });

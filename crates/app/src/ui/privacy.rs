@@ -5,6 +5,7 @@ use eframe::egui::{self, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 
 use super::settings::{row, select, switch};
+use super::symbol;
 use super::widgets::{self as w, pill, toggle};
 use crate::cx::{Action, Cx, Dialog};
 use crate::local::{self, Copy, Erase, Usage, bytes};
@@ -37,11 +38,7 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         tr("No telemetry, no ads, no tracking"),
         tr("GStream has no server of its own and collects nothing."),
         |ui| {
-            ui.label(
-                RichText::new(icon::SHIELD_CHECK)
-                    .font(regular(26.0))
-                    .color(GREEN),
-            );
+            symbol::alone(ui, icon::SHIELD_CHECK, regular(26.0), GREEN);
         },
     );
 
@@ -65,7 +62,7 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         } else {
             (icon::LOCK_SIMPLE_OPEN, theme::AMBER)
         };
-        ui.label(RichText::new(glyph).font(regular(24.0)).color(color));
+        symbol::alone(ui, glyph, regular(24.0), color);
     });
     switch(
         ui,
@@ -277,7 +274,7 @@ pub fn confirm(ui: &mut Ui, cx: &mut Cx, kind: Erase, sure: &mut bool) -> bool {
         ui.label(RichText::new(name).font(semibold(13.0)).color(MUTED));
         for text in list {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(glyph).size(15.0).color(color));
+                symbol::label(ui, glyph, regular(15.0), color, regular(14.0));
                 w::wrapped(ui, text, regular(14.0), TEXT);
             });
         }

@@ -7,6 +7,7 @@ use gstream_api::{ItemQuery, SortBy, from_ticks};
 
 use super::home::{facts, scrim};
 use super::motion;
+use super::symbol;
 use super::widgets::{
     self as w, Art, Row, card, carousel, chip, clock, empty, failed, focus_ring, grid, heading,
     layout, line, pill, round, runtime, shadowed, shelf, spinner,
@@ -263,11 +264,8 @@ impl Detail {
             let may = policy.is_administrator || policy.enable_collection_management;
             margin(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if may {
-                        let text = format!("{}  {}", icon::PLUS, tr("Add titles"));
-                        if chip(ui, &text, false).clicked() {
-                            cx.act(Action::Dialog(Dialog::FillCollection(item.clone())));
-                        }
+                    if may && w::chip_with(ui, icon::PLUS, tr("Add titles"), "", false).clicked() {
+                        cx.act(Action::Dialog(Dialog::FillCollection(item.clone())));
                     }
                     if may && !items.is_empty() {
                         let text = if self.editing {
@@ -275,18 +273,13 @@ impl Detail {
                         } else {
                             tr("Remove titles")
                         };
-                        let text = format!("{}  {text}", icon::MINUS);
-                        if chip(ui, &text, self.editing).clicked() {
+                        if w::chip_with(ui, icon::MINUS, text, "", self.editing).clicked() {
                             self.editing = !self.editing;
                         }
                     }
                     if (policy.is_administrator || item.can_delete)
-                        && chip(
-                            ui,
-                            &format!("{}  {}", icon::PENCIL_SIMPLE, tr("Edit collection")),
-                            false,
-                        )
-                        .clicked()
+                        && w::chip_with(ui, icon::PENCIL_SIMPLE, tr("Edit collection"), "", false)
+                            .clicked()
                     {
                         cx.act(Action::Dialog(Dialog::EditCollection(item.clone())));
                     }
@@ -567,7 +560,7 @@ impl Detail {
                 .media_sources
                 .get(self.version)
                 .map_or(tr("Version"), |s| s.name.as_str());
-            motion::menu(&chip(ui, &format!("{}  {name}", icon::STACK), false)).show(|ui| {
+            motion::menu(&w::chip_with(ui, icon::STACK, name, "", false)).show(|ui| {
                 for (i, s) in item.media_sources.iter().enumerate() {
                     if w::choice(ui, "", &s.name, i == self.version) {
                         self.version = i;
@@ -691,13 +684,7 @@ impl Detail {
                     .images
                     .paint(&p, cx.client, r, item.poster().as_ref(), 18.0)
                 {
-                    p.text(
-                        r.center(),
-                        egui::Align2::CENTER_CENTER,
-                        w::glyph_of(item.kind),
-                        regular(64.0),
-                        FAINT,
-                    );
+                    symbol::paint(&p, r.center(), w::glyph_of(item.kind), regular(64.0), FAINT);
                 }
                 ui.add_space(22.0);
                 ui.vertical(|ui| {
@@ -956,13 +943,7 @@ impl Detail {
                     .images
                     .paint(&p, cx.client, r, item.poster().as_ref(), 90.0)
                 {
-                    p.text(
-                        r.center(),
-                        egui::Align2::CENTER_CENTER,
-                        icon::USER,
-                        regular(64.0),
-                        FAINT,
-                    );
+                    symbol::paint(&p, r.center(), icon::USER, regular(64.0), FAINT);
                 }
                 ui.add_space(22.0);
                 ui.vertical(|ui| {
@@ -1080,13 +1061,7 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
     if data.played {
         let c = still.right_top() + vec2(-18.0, 18.0);
         p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
-        p.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            icon::CHECK,
-            regular(13.0),
-            Color32::WHITE,
-        );
+        symbol::paint(&p, c, icon::CHECK, regular(13.0), Color32::WHITE);
     }
     let shown = Item {
         user_data: data.clone(),
@@ -1107,9 +1082,9 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
     }
     if t > 0.0 {
         p.circle_filled(still.center(), 20.0, alpha(Color32::WHITE, t));
-        p.text(
-            still.center() + vec2(1.0, 0.0),
-            egui::Align2::CENTER_CENTER,
+        symbol::paint(
+            &p,
+            still.center(),
             icon::PLAY,
             theme::filled(18.0),
             alpha(Color32::BLACK, t),
@@ -1150,9 +1125,9 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
     let g = layout(&p, &e.overview, regular(13.5), alpha(TEXT, 0.75), width, 3);
     p.galley(pos2(x, rect.top() + 56.0), g, TEXT);
     if data.is_favorite {
-        p.text(
+        symbol::paint(
+            &p,
             pos2(rect.right() - 28.0, rect.top() + 24.0),
-            egui::Align2::CENTER_CENTER,
             icon::HEART,
             theme::filled(15.0),
             RED,
@@ -1223,9 +1198,9 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                     ));
                 }
             } else {
-                p.text(
+                symbol::paint(
+                    &p,
                     image.center(),
-                    egui::Align2::CENTER_CENTER,
                     icon::BOOKMARK_SIMPLE,
                     regular(26.0),
                     FAINT,
@@ -1345,7 +1320,7 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
                     }
                 }
                 for s in item.studios.iter().take(6) {
-                    if chip(ui, &format!("{}  {}", icon::BUILDINGS, s.name), false).clicked() {
+                    if w::chip_with(ui, icon::BUILDINGS, &s.name, "", false).clicked() {
                         cx.go(Route::Studio(s.id.clone(), s.name.clone()));
                     }
                 }
@@ -1413,9 +1388,9 @@ fn edit_row<R>(
                 } else {
                     FAINT
                 };
-                ui.painter().text(
+                symbol::paint(
+                    ui.painter(),
                     r.center(),
-                    egui::Align2::CENTER_CENTER,
                     icon::DOTS_SIX_VERTICAL,
                     regular(18.0),
                     color,

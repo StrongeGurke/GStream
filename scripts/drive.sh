@@ -25,7 +25,8 @@ do)
     sleep*) sleep "${c#* }";;
     size*) # size 800 560
       w=${c#* }; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -W "${w% *}" -H2 "${w#* }";;
-    shot*) powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -Out "$(cygpath -wa "$d/${c#* }")";;
+    shot*) powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -Out "$(cygpath -wa "$d/${c#* }")"
+      cp $d/symbols "$d/${c#* }.symbols";;
     snap*) # snap a.png CMD: capture right after CMD, for things that vanish again
       set -- $c; f=$2; shift 2
       powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -Out "$(cygpath -wa "$d/$f")" &

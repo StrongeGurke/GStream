@@ -8,6 +8,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{AuthResult, QuickConnect, ServerInfo, User};
 use gstream_api::{Client, Discovered, Error, discover, probe};
 
+use super::symbol;
 use super::widgets::{self as w, chip, input, pill, spin};
 use crate::config::{Account, Config};
 use crate::task::{Load, Rt};
@@ -344,9 +345,9 @@ fn tile(ui: &mut Ui, glyph: &str, title: &str, sub: &str, width: f32) -> bool {
     w::focus_ring(ui.painter(), &r, rect, 18.0);
     let ui = ui.new_child(UiBuilder::new().max_rect(rect));
     let p = ui.painter();
-    p.text(
+    symbol::paint(
+        p,
         pos2(rect.left() + 32.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
         glyph,
         regular(26.0),
         MUTED,

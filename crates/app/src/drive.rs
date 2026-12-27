@@ -17,6 +17,25 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
 
 static SLOW: AtomicU64 = AtomicU64::new(1);
 
+/// Every symbol on screen with the place it should be centered at, for `scripts/symbols.py`.
+/// Written to the file `symbols` whenever they change.
+static SYMBOLS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn symbol(p: &eframe::egui::Painter, glyph: &str, at: eframe::egui::Pos2, size: f32) {
+    if std::env::var_os("GSTREAM_DRIVE").is_none() || !p.clip_rect().contains(at) {
+        return;
+    }
+    let scale = p.ctx().pixels_per_point();
+    let code = glyph.chars().next().map_or(0, u32::from);
+    let line = format!(
+        "{code:x} {} {} {}",
+        at.x * scale,
+        at.y * scale,
+        size * scale
+    );
+    SYMBOLS.lock().unwrap().push(line);
+}
+
 pub struct Driver {
     events: Option<Receiver<Vec<Event>>>,
     /// Real time and slowed down time of the last frame.
@@ -66,6 +85,13 @@ impl Driver {
     /// One step per frame, like real input.
     pub fn feed(&mut self, input: &mut RawInput) {
         FRAMES.fetch_add(1, Ordering::Relaxed);
+        if let Some(path) = std::env::var_os("GSTREAM_DRIVE") {
+            let mut list = std::mem::take(&mut *SYMBOLS.lock().unwrap());
+            list.sort();
+            list.dedup();
+            let file = std::path::Path::new(&path).with_file_name("symbols");
+            let _ = std::fs::write(file, list.join("\n"));
+        }
         if let Some(events) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
             input.events.extend(events);
         }

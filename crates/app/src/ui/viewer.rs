@@ -13,6 +13,7 @@ use gstream_api::models::{Item, Kind};
 use gstream_api::{Client, Error, ItemQuery};
 
 use super::motion;
+use super::symbol;
 use super::widgets::{self as w, chip, pill, round};
 use crate::book::{self, Block, Book, Paged, Span};
 use crate::config::{Paper, Reader};
@@ -669,7 +670,7 @@ impl Reading {
             ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(rect.height() * 0.36);
-                    ui.label(RichText::new(icon::BOOK_OPEN).size(40.0).color(MUTED));
+                    symbol::alone(ui, icon::BOOK_OPEN, regular(40.0), MUTED);
                     ui.label(RichText::new(tr("Can't open this book")).font(semibold(19.0)));
                     ui.label(RichText::new(e).color(MUTED));
                     ui.add_space(12.0);

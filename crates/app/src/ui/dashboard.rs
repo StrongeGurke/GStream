@@ -10,6 +10,7 @@ use egui_phosphor::regular as icon;
 use super::dialogs::Step;
 use super::island::{Island, Panel};
 use super::now_playing::{queue, seek_bar, transport};
+use super::symbol;
 use super::widgets::{self as w, bar, chip, layout, line, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::playback::Playback;
@@ -88,9 +89,9 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, title: &str, status: &str, live: b
         0.0
     });
     p.rect_filled(body, 16.0, RAISED.lerp_to_gamma(HOVER, t));
-    p.text(
+    symbol::paint(
+        p,
         pos2(rect.left() + 27.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
         glyph,
         regular(21.0),
         if live { GREEN } else { TEXT },
@@ -305,9 +306,9 @@ impl Island {
                         .allocate_ui(size, |ui| {
                             row_button(ui, 40.0, text, |p, r, hover| {
                                 let color = MUTED.lerp_to_gamma(TEXT, hover);
-                                p.text(
+                                symbol::paint(
+                                    p,
                                     pos2(r.left() + 27.0, r.center().y),
-                                    egui::Align2::CENTER_CENTER,
                                     glyph,
                                     regular(18.0),
                                     color,
@@ -349,13 +350,7 @@ impl Island {
                     },
                 ),
             ] {
-                p.text(
-                    pos2(x, r.center().y),
-                    egui::Align2::CENTER_CENTER,
-                    glyph,
-                    regular(17.0),
-                    MUTED,
-                );
+                symbol::paint(p, pos2(x, r.center().y), glyph, regular(17.0), MUTED);
             }
             p.text(
                 pos2(r.left() + 50.0, r.center().y),
@@ -429,9 +424,9 @@ impl Island {
                 for (i, v) in views.iter().enumerate() {
                     let clicked = rise(ui, t, i.min(10), |ui| {
                         row_button(ui, 42.0, &v.name, |p, r, _| {
-                            p.text(
+                            symbol::paint(
+                                p,
                                 pos2(r.left() + 24.0, r.center().y),
-                                egui::Align2::CENTER_CENTER,
                                 w::glyph_of(v.kind),
                                 regular(18.0),
                                 MUTED,
@@ -619,9 +614,9 @@ impl Island {
             Stroke::new(1.0, Color32::from_white_alpha(30)),
             egui::StrokeKind::Inside,
         );
-        p.text(
+        symbol::paint(
+            &p,
             pos2(rect.left() + 24.0, rect.center().y),
-            egui::Align2::CENTER_CENTER,
             glyph,
             regular(18.0),
             FAINT.lerp_to_gamma(TEXT, 0.8),

@@ -6,6 +6,7 @@ use gstream_api::from_ticks;
 use gstream_api::models::{Item, Kind};
 
 use super::motion;
+use super::symbol;
 use super::widgets::{self as w, Row, bar, clock, empty, layout, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::tr;
@@ -172,9 +173,9 @@ fn player(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
             .images
             .paint(&p, cx.client, art, item.poster().as_ref(), 22.0)
         {
-            p.text(
+            symbol::paint(
+                &p,
                 art.center(),
-                egui::Align2::CENTER_CENTER,
                 icon::MUSIC_NOTES,
                 theme::regular(80.0),
                 FAINT,
@@ -313,9 +314,9 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
         } else {
             icon::PAUSE
         };
-        p.text(
+        symbol::paint(
+            p,
             rect.center(),
-            egui::Align2::CENTER_CENTER,
             glyph,
             theme::filled(size * 0.44),
             Color32::BLACK,

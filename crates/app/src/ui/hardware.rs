@@ -5,6 +5,7 @@ use eframe::egui::{self, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::Error;
 
+use super::symbol;
 use super::widgets::{self as w, pill};
 use crate::config::Config;
 use crate::hardware::{Hardware, Plan, Profile, detect};
@@ -101,9 +102,9 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
         painter.galley(at, title, TEXT);
         painter.galley(below, hint, MUTED);
         if on {
-            painter.text(
+            symbol::paint(
+                painter,
                 rect.right_top() + vec2(-22.0, 22.0),
-                egui::Align2::CENTER_CENTER,
                 icon::CHECK_CIRCLE,
                 theme::filled(18.0),
                 TEXT,
@@ -198,7 +199,7 @@ fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
     ui.add_space(4.0);
     for r in &plan.reasons {
         ui.horizontal_top(|ui| {
-            ui.label(RichText::new(icon::CHECK).size(13.0).color(GREEN));
+            symbol::label(ui, icon::CHECK, regular(13.0), GREEN, regular(12.5));
             w::wrapped(ui, r, regular(12.5), MUTED);
         });
     }

@@ -19,6 +19,7 @@ pub mod search;
 pub mod settings;
 pub mod setup;
 pub mod stats;
+pub mod symbol;
 pub mod video;
 pub mod viewer;
 pub mod widgets;

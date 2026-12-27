@@ -9,6 +9,7 @@ use super::collection;
 use super::equalizer;
 use super::motion::Sheet;
 use super::privacy;
+use super::symbol;
 use super::widgets::{self as w, chip, entry, input, labels, pill, round};
 use crate::cx::{Action, Cx, Dialog};
 use crate::i18n::{tr, tr_with};
@@ -481,7 +482,7 @@ impl DialogState {
                         for s in list {
                             ui.push_id(&s.id, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(icon::MONITOR).size(24.0).color(MUTED));
+                                    symbol::alone(ui, icon::MONITOR, regular(24.0), MUTED);
                                     ui.vertical(|ui| {
                                         ui.spacing_mut().item_spacing.y = 2.0;
                                         ui.label(

@@ -10,7 +10,7 @@ use gstream_player::equalizer::{BANDS, RANGE};
 use serde::{Deserialize, Serialize};
 
 use super::motion;
-use super::widgets::{self as w, chip, input, pill, round, toggle};
+use super::widgets::{self as w, input, pill, round, toggle};
 use crate::cx::{Action, Cx};
 use crate::i18n::{mark, tr, tr_with};
 use crate::theme::{FAINT, LINE, MUTED, TEXT, regular, semibold};
@@ -137,7 +137,7 @@ impl Panel {
     fn presets(&mut self, ui: &mut Ui, cx: &mut Cx, e: &mut Equalizer) {
         let own = &mut cx.cfg.presets;
         let current = name(e, own);
-        let button = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
+        let button = w::chip_with(ui, "", &current, icon::CARET_DOWN, false);
         let mut remove = None;
         motion::menu(&button).width(230.0).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;

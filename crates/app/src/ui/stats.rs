@@ -8,6 +8,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, ItemList};
 use gstream_api::{Client, Error, ItemQuery, SortBy};
 
+use super::symbol;
 use super::widgets::{self as w, Art, carousel, failed, heading, page_title, spinner};
 use crate::cx::{Action, Cx, Route};
 use crate::task::Load;
@@ -109,14 +110,8 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, number: &str, text: &str, sub: &st
     p.rect_filled(r, 20.0, theme::SURFACE);
     let x = r.left() + 20.0;
     let room = width - 40.0;
-    w::line(
-        p,
-        pos2(x, r.top() + 16.0),
-        glyph,
-        regular(20.0),
-        MUTED,
-        room,
-    );
+    let center = pos2(x + 10.0, r.top() + 28.0);
+    symbol::paint(p, center, glyph, regular(20.0), MUTED);
     w::line(
         p,
         pos2(x, r.top() + 42.0),

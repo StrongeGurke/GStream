@@ -11,7 +11,7 @@ use gstream_api::models::{Item, Kind, UserData};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use super::motion;
+use super::{motion, symbol};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_count, tr_with};
 use crate::theme::{
@@ -254,46 +254,14 @@ fn capsule(ui: &mut Ui, glyph: &str, text: &str, primary: bool, fills: [Color32;
     }
     let mut x = rect.left() + if text.is_empty() { 9.0 } else { 19.0 };
     if !glyph.is_empty() {
-        let f = icon_font(glyph, 18.0, primary);
-        p.text(
-            pos2(x, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            glyph,
-            f,
-            color,
-        );
+        let f = symbol::font(glyph, 18.0, primary);
+        symbol::paint(p, pos2(x + 9.0, rect.center().y), glyph, f, color);
         x += icon_w;
     }
     p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
     focus_ring(p, &r, rect, 21.0);
     info(&r, text);
     r.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-/// Transport, heart and check icons fill up when active. Line icons like arrows or a plus don't,
-/// their filled variants are boxes.
-fn icon_font(glyph: &str, size: f32, on: bool) -> FontId {
-    const SOLID: [&str; 14] = [
-        icon::PLAY,
-        icon::PAUSE,
-        icon::STOP,
-        icon::PLAY_PAUSE,
-        icon::SKIP_BACK,
-        icon::SKIP_FORWARD,
-        icon::REWIND,
-        icon::FAST_FORWARD,
-        icon::HEART,
-        icon::CHECK_CIRCLE,
-        icon::SPEAKER_HIGH,
-        icon::SPEAKER_X,
-        icon::SUBTITLES,
-        icon::BOOKMARK_SIMPLE,
-    ];
-    if on && SOLID.contains(&glyph) {
-        filled(size)
-    } else {
-        regular(size)
-    }
 }
 
 /// Round icon button with a tooltip that doubles as its accessible name.
@@ -325,26 +293,31 @@ fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bo
     } else {
         1.0
     };
-    let font = icon_font(glyph, size * scale, on);
-    p.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        font,
-        color,
-    );
+    let font = symbol::font(glyph, size * scale, on);
+    symbol::paint(p, rect.center(), glyph, font, color);
     focus_ring(p, r, rect, rect.width() / 2.0);
 }
 
 /// Small selectable capsule for tabs and filters.
 pub fn chip(ui: &mut Ui, text: &str, on: bool) -> Response {
+    chip_with(ui, "", text, "", on)
+}
+
+/// With symbols before and after the text, each may be empty.
+pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -> Response {
+    const SYMBOL: f32 = 15.0;
+    const GAP: f32 = 7.0;
     let color = if on { Color32::BLACK } else { TEXT };
     let g = ui.painter().layout_no_wrap(
         text.to_owned(),
         if on { semibold(13.0) } else { regular(13.0) },
         color,
     );
-    let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 28.0, 32.0), Sense::click());
+    let extra = |s: &str| if s.is_empty() { 0.0 } else { SYMBOL + GAP };
+    let width = extra(before) + g.size().x + extra(after) + 28.0;
+    // Nothing but a symbol gets a round one.
+    let width = if text.is_empty() { 32.0 } else { width };
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let t = ui.ctx().animate_bool(r.id, r.hovered());
     let fill = if on {
         Color32::WHITE
@@ -352,9 +325,19 @@ pub fn chip(ui: &mut Ui, text: &str, on: bool) -> Response {
         RAISED.lerp_to_gamma(HOVER, t)
     };
     ui.painter().rect_filled(rect, 16.0, fill);
-    ui.painter()
-        .galley(rect.center() - g.size() / 2.0, g, color);
-    focus_ring(ui.painter(), &r, rect, 16.0);
+    let p = ui.painter();
+    if text.is_empty() {
+        symbol::paint(p, rect.center(), before, regular(SYMBOL), color);
+    } else {
+        let y = rect.center().y;
+        let inset = 14.0 + SYMBOL / 2.0;
+        let (left, right) = (rect.left() + inset, rect.right() - inset);
+        symbol::paint(p, pos2(left, y), before, regular(SYMBOL), color);
+        symbol::paint(p, pos2(right, y), after, regular(SYMBOL), color);
+        let x = rect.left() + 14.0 + extra(before);
+        p.galley(pos2(x, y - g.size().y / 2.0), g, color);
+    }
+    focus_ring(p, &r, rect, 16.0);
     r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, text));
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -393,9 +376,9 @@ pub fn choice(ui: &mut Ui, glyph: &str, text: &str, on: bool) -> bool {
         p.rect_filled(rect, 10.0, HOVER);
     }
     let glyph = if on { icon::CHECK } else { glyph };
-    p.text(
+    symbol::paint(
+        p,
         pos2(rect.left() + 20.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
         glyph,
         regular(16.0),
         if on { TEXT } else { MUTED },
@@ -505,7 +488,7 @@ pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
 pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
-        ui.label(RichText::new(glyph).font(regular(46.0)).color(FAINT));
+        symbol::alone(ui, glyph, regular(46.0), FAINT);
         ui.label(RichText::new(title).font(semibold(19.0)));
         ui.label(RichText::new(hint).color(MUTED));
     });
@@ -560,9 +543,9 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         .images
         .paint(&p, cx.client, image_rect, image.as_ref(), radius)
     {
-        p.text(
+        symbol::paint(
+            &p,
             image_rect.center(),
-            egui::Align2::CENTER_CENTER,
             glyph_of(item.kind),
             regular(width * 0.22),
             FAINT,
@@ -593,13 +576,7 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         let hit = Rect::from_center_size(c, Vec2::splat(40.0));
         let over = ui.rect_contains_pointer(hit);
         p.circle_filled(c, if over { 20.0 } else { 18.0 }, alpha(Color32::WHITE, t));
-        p.text(
-            c + vec2(0.5, 0.0),
-            egui::Align2::CENTER_CENTER,
-            icon::PLAY,
-            filled(17.0),
-            alpha(Color32::BLACK, t),
-        );
+        symbol::paint(&p, c, icon::PLAY, filled(17.0), alpha(Color32::BLACK, t));
         play = r.clicked() && over;
     }
     let y = still.bottom() + 9.0;
@@ -707,13 +684,7 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
     if data.played && !item.is_audio() && item.kind != Kind::MusicAlbum {
         let c = corner + vec2(-10.0, 10.0);
         p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
-        p.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            icon::CHECK,
-            regular(13.0),
-            Color32::WHITE,
-        );
+        symbol::paint(p, c, icon::CHECK, regular(13.0), Color32::WHITE);
     } else if let Some(n) = data.unplayed_item_count.filter(|n| *n > 0) {
         let g = p.layout_no_wrap(n.to_string(), semibold(11.5), Color32::BLACK);
         let w = (g.size().x + 12.0).max(22.0);
@@ -724,13 +695,7 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
     if data.is_favorite {
         let c = rect.left_top() + vec2(19.0, 19.0);
         p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
-        p.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            icon::HEART,
-            filled(12.0),
-            RED,
-        );
+        symbol::paint(p, c, icon::HEART, filled(12.0), RED);
     }
     if let Some(f) = (Item {
         user_data: data.clone(),
@@ -1159,13 +1124,7 @@ impl Row<'_> {
             } else {
                 regular(13.5)
             };
-            p.text(
-                c,
-                egui::Align2::CENTER_CENTER,
-                glyph,
-                font,
-                if r.hovered() { TEXT } else { MUTED },
-            );
+            symbol::paint(&p, c, glyph, font, if r.hovered() { TEXT } else { MUTED });
         }
         x += 40.0;
         if self.art {
@@ -1188,13 +1147,7 @@ impl Row<'_> {
             MUTED,
         );
         if cx.data_of(self.item).is_favorite {
-            p.text(
-                pos2(right - 62.0, y),
-                egui::Align2::CENTER_CENTER,
-                icon::HEART,
-                filled(14.0),
-                RED,
-            );
+            symbol::paint(&p, pos2(right - 62.0, y), icon::HEART, filled(14.0), RED);
         }
         let w = right - 84.0 - x;
         if self.sub.is_empty() {
