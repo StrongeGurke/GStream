@@ -28,6 +28,7 @@ APP, MEDIA, DATA = ROOT / "app" / "jellyfin", ROOT / "media", ROOT / "data"
 MANY = "--many" in sys.argv
 if MANY:
     MEDIA, DATA = ROOT / "many", ROOT / "many-data"
+READY = None  # called once the server runs
 BASE, FILES = "http://127.0.0.1:8098", 8099
 SRT = "".join(f"{i+1}\n00:00:{i*4:02},000 --> 00:00:{i*4+3:02},500\nSubtitle line {i+1}\n\n" for i in range(15))
 
@@ -280,6 +281,8 @@ def main():
             time.sleep(0.5)
         if not info["StartupWizardCompleted"]:
             configure()
+        if READY:
+            READY()
         print("ready:", BASE, info["Version"], flush=True)
         server.wait()
     except KeyboardInterrupt:

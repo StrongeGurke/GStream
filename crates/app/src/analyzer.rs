@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use gstream_api::models::{Item, MediaSource, User};
 use gstream_api::{
-    Capabilities, Client, Conversion, Error, PlaybackRequest, Refusal, ServerSettings,
+    Capabilities, Client, Conversion, Delivery, Error, PlayMethod, PlaybackRequest, Refusal,
+    ServerSettings,
 };
 
 use crate::config::Config;
@@ -13,7 +14,7 @@ use crate::hardware::{self, Codec};
 
 /// Files looked at in the library, and how many of them are negotiated for real.
 const SAMPLE: usize = 150;
-const PROBES: usize = 3;
+const PROBES: usize = 5;
 
 #[derive(Clone, Debug, Default)]
 pub struct Facts {
@@ -39,6 +40,8 @@ pub struct Probe {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Played {
+    pub method: PlayMethod,
+    pub delivery: Delivery,
     /// The server agreed, instead of GStream knowing better.
     pub confirmed: bool,
     pub seekable: bool,
@@ -130,25 +133,49 @@ fn pick<'a>(video: &'a [Item], music: &'a [Item]) -> Vec<&'a Item> {
         let Some(s) = i.media_sources.first() else {
             continue;
         };
-        let codec = s.streams("Video").next().map_or("", |v| &v.codec);
-        let kind = (s.is_remote, s.container.clone(), codec.to_owned());
+        // Every kind of storage first, as each plugin has its own way to deliver.
+        let kind = origin(&s.path);
         if !seen.contains(&kind) {
             seen.push(kind);
             out.push(i);
         }
-        if out.len() == PROBES {
-            break;
+    }
+    let mut seen = Vec::new();
+    for i in video {
+        let Some(s) = i.media_sources.first() else {
+            continue;
+        };
+        let codec = s.streams("Video").next().map_or("", |v| &v.codec);
+        let kind = (s.container.as_str(), codec);
+        if !seen.contains(&kind) && !out.iter().any(|o| o.id == i.id) {
+            seen.push(kind);
+            out.push(i);
         }
     }
+    out.truncate(PROBES);
     out.extend(music.first());
     out
+}
+
+/// Where a file comes from: the start of a network address, nothing for files on the server.
+/// Only compared, never shown or logged.
+fn origin(path: &str) -> &str {
+    let Some((_, rest)) = path.split_once("://") else {
+        return "";
+    };
+    let end = rest.match_indices('/').nth(1).map_or(rest.len(), |x| x.0);
+    &rest[..end]
 }
 
 async fn probe(client: &Client, item: &Item, user: &User, caps: &Capabilities) -> Probe {
     let request = PlaybackRequest {
         item: item.id.clone(),
         audio: item.is_audio(),
-        conversion: Conversion::NONE,
+        // What this account can really get. Encoding video again is never needed to call it playable.
+        conversion: Conversion {
+            remux: user.policy.enable_playback_remuxing,
+            transcode: false,
+        },
         capabilities: caps.clone(),
         policy: user.policy.clone(),
         ..Default::default()
@@ -156,10 +183,14 @@ async fn probe(client: &Client, item: &Item, user: &User, caps: &Capabilities) -
     let check = async {
         let info = client.playback_info(&request, false).await?;
         let stream = client.pick_stream(&request, info).map_err(Error::Refused)?;
-        let seekable = client
-            .reach_original(&item.id, &stream.source.id, request.audio)
-            .await?;
+        // Asking for a repackaged stream would start the work, so only originals are fetched.
+        let seekable = stream.method != PlayMethod::DirectPlay
+            || client
+                .reach_original(&item.id, &stream.source.id, request.audio)
+                .await?;
         Ok(Played {
+            method: stream.method,
+            delivery: stream.delivery,
             confirmed: !stream.unconfirmed,
             seekable,
         })
@@ -283,13 +314,34 @@ impl Facts {
             .iter()
             .filter_map(|x| x.outcome.as_ref().ok().copied())
             .collect();
-        if !worked.is_empty() {
+        let direct = worked
+            .iter()
+            .filter(|w| w.method == PlayMethod::DirectPlay)
+            .count();
+        if direct > 0 {
             add(
                 Level::Good,
                 "Direct play works",
                 format!(
-                    "{} of {} test files arrived in their original form, without conversion on the server.",
-                    worked.len(),
+                    "{direct} of {} test files arrived in their original form, without conversion on the server.",
+                    self.probes.len()
+                ),
+            );
+        }
+        if worked.iter().any(|w| w.delivery == Delivery::Relay) {
+            add(
+                Level::Good,
+                "Files from a plugin play in original quality",
+                "A plugin such as TorBoxfin or Protonfin hands these files through the server unchanged. This PC decodes them.".into(),
+            );
+        }
+        if direct < worked.len() {
+            add(
+                Level::Good,
+                "Some files are repackaged",
+                format!(
+                    "{} of {} test files need a new container from the server. The picture stays untouched.",
+                    worked.len() - direct,
                     self.probes.len()
                 ),
             );
@@ -498,6 +550,8 @@ mod tests {
             probes: vec![Probe {
                 title: "A".into(),
                 outcome: Ok(Played {
+                    method: PlayMethod::DirectPlay,
+                    delivery: Delivery::File,
                     confirmed: false,
                     seekable: true,
                 }),
@@ -537,6 +591,56 @@ mod tests {
         });
         let t = f.tuning(Some(4_000_000));
         assert!(t.conversion.remux && !t.conversion.transcode && !t.drop_limit);
+    }
+
+    /// Remuxing allowed, video transcoding not: the usual setup with relaying plugins.
+    #[test]
+    fn relays_and_repackaging_are_no_problems() {
+        let mut f = facts(UserPolicy {
+            enable_audio_playback_transcoding: true,
+            enable_playback_remuxing: true,
+            ..Default::default()
+        });
+        f.sample.clear();
+        let probe = |method, delivery| Probe {
+            title: "B".into(),
+            outcome: Ok(Played {
+                method,
+                delivery,
+                confirmed: true,
+                seekable: true,
+            }),
+        };
+        f.probes = vec![
+            probe(PlayMethod::DirectPlay, Delivery::Relay),
+            probe(PlayMethod::DirectStream, Delivery::File),
+        ];
+        let all = f.findings();
+        assert!(all.iter().all(|x| x.level == Level::Good), "{all:?}");
+        assert!(all.iter().any(|x| x.title.contains("plugin")));
+        assert!(all.iter().any(|x| x.title.contains("repackaged")));
+    }
+
+    #[test]
+    fn every_storage_is_probed() {
+        let item = |id: &str, path: &str| Item {
+            id: id.into(),
+            media_sources: vec![MediaSource {
+                path: path.into(),
+                container: "mkv".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let video = [
+            item("1", "/films/a.mkv"),
+            item("2", "/films/b.mkv"),
+            item("3", "http://127.0.0.1:8096/TorBoxfin/Stream/x"),
+            item("4", "http://127.0.0.1:8096/TorBoxfin/Stream/y"),
+            item("5", "http://127.0.0.1:8765/s/z"),
+        ];
+        let ids: Vec<&str> = pick(&video, &[]).iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["1", "3", "5", "2"]);
     }
 
     #[test]

@@ -75,7 +75,7 @@ dto! {
         id: String, name: String, container: String, size: Option<i64>, bitrate: Option<i64>, run_time_ticks: i64,
         #[serde(rename = "ETag")] etag: String, supports_direct_play: bool, supports_direct_stream: bool,
         supports_transcoding: bool, transcoding_url: String, live_stream_id: String, is_infinite_stream: bool,
-        is_remote: bool, protocol: String, video_type: String,
+        is_remote: bool, protocol: String, path: String, video_type: String,
         default_audio_stream_index: Option<i32>, default_subtitle_stream_index: Option<i32>, media_streams: Vec<MediaStream>,
     }
     MediaStream {

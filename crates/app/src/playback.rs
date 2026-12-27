@@ -396,8 +396,9 @@ impl Playback {
                 .filter(|i| *i >= 0);
         }
         log::info!(
-            "playing: {}, container {}{}",
+            "playing: {}, {}, container {}{}",
             stream.method.label(),
+            stream.delivery.label(),
             stream.source.container,
             if stream.unconfirmed {
                 ", although the server has doubts"
@@ -1434,6 +1435,103 @@ mod tests {
         for (name, played) in &report {
             let broken = name.starts_with("Broken") || name.starts_with("Remote gone");
             assert_eq!(*played, !broken, "{name}");
+        }
+    }
+
+    /// TorBoxfin and Protonfin of `scripts/test_plugins.py`, for an account that may remux but not
+    /// transcode video: the original through the server, with seeking and all tracks.
+    #[test]
+    #[ignore = "needs scripts/test_plugins.py and libmpv-2.dll"]
+    fn relayed_media_plays() {
+        let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        let mut cfg = Config::default();
+        let device = gstream_api::DeviceInfo {
+            id: format!("gstream-relay-{}", std::process::id()),
+            ..cfg.device()
+        };
+        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
+        let auth = rt.finish(guest.login("relay", "test")).unwrap().unwrap();
+        let client = guest.with_session(&auth.access_token, &auth.user.id);
+        cfg.accounts.push(Default::default());
+        cfg.active = Some(0);
+        assert!(cfg.accounts[0].conversion.remux);
+        // A limit set for local files must not get in the way.
+        cfg.max_bitrate = Some(1_000_000);
+        let query = gstream_api::ItemQuery {
+            kinds: "Movie,Audio",
+            ..Default::default()
+        };
+        let items = rt.finish(client.items(&query)).unwrap().unwrap().items;
+        assert_eq!(items.len(), 7);
+        for item in items {
+            let name = item.name.clone();
+            let mut pb = Playback::new(rt.clone(), std::ptr::null_mut());
+            pb.policy = auth.user.policy.clone();
+            let start = 5.0;
+            let queue = Queue {
+                items: vec![item],
+                index: 0,
+                start,
+            };
+            pb.play(&client, &cfg, queue);
+            let begin = Instant::now();
+            let mut until = |pb: &mut Playback, what: &str, done: &dyn Fn(&Playback) -> bool| {
+                let t = Instant::now();
+                while !done(pb) {
+                    pb.tick(&client, &mut cfg);
+                    assert!(pb.failure.is_none(), "{name}: {:?}", pb.failure);
+                    assert!(t.elapsed().as_secs() < 20, "{name}: {what}");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            until(&mut pb, "start", &|p| p.state.position > start + 0.5);
+            let started = begin.elapsed().as_millis();
+            let c = pb.current.as_ref().unwrap();
+            let method = (c.stream.method, c.stream.delivery);
+            assert_eq!(
+                method,
+                (PlayMethod::DirectPlay, gstream_api::Delivery::Relay)
+            );
+            assert!(c.assistant.tried.is_empty() && !c.stream.unconfirmed);
+            let streams = c.stream.source.media_streams.clone();
+            let duration = pb.state.duration;
+
+            pb.pause_now(true);
+            until(&mut pb, "pause", &|p| p.state.paused);
+            std::thread::sleep(Duration::from_millis(300));
+            pb.tick(&client, &mut Config::default());
+            let at = pb.state.position;
+            std::thread::sleep(Duration::from_millis(300));
+            pb.tick(&client, &mut Config::default());
+            assert_eq!(pb.state.position, at, "{name} moves while paused");
+            pb.pause_now(false);
+            until(&mut pb, "resume", &|p| p.state.position > at + 0.3);
+
+            pb.seek_now(duration * 0.7);
+            until(&mut pb, "seek", &|p| {
+                p.state.position > duration * 0.7 + 0.3
+            });
+            pb.seek_now(2.0);
+            until(&mut pb, "seek back", &|p| {
+                (2.0..9.0).contains(&p.state.position)
+            });
+
+            for kind in ["Audio", "Subtitle"] {
+                for s in streams.iter().filter(|s| s.kind == kind) {
+                    if kind == "Audio" {
+                        pb.set_audio(&client, &Config::default(), s.index);
+                    } else {
+                        pb.set_subtitle(&client, &Config::default(), Some(s.index));
+                    }
+                    let at = pb.state.position;
+                    until(&mut pb, kind, &|p| p.state.position > at + 0.4);
+                }
+            }
+            println!(
+                "{name:30} {started:>5} ms  {:8} {:14} {duration:.0} s",
+                pb.state.codec, pb.state.decoder
+            );
+            pb.stop(&client);
         }
     }
 }

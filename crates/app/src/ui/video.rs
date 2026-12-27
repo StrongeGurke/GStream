@@ -1104,7 +1104,10 @@ fn tile_uv(n: u32, t: &gstream_api::models::Trickplay, [w, h]: [usize; 2]) -> Re
 
 fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
     let Some(c) = &pb.current else { return };
-    let mut rows: Vec<(String, String)> = vec![("Method".into(), c.stream.method.label().into())];
+    let mut rows: Vec<(String, String)> = vec![
+        ("Method".into(), c.stream.method.label().into()),
+        ("Delivery".into(), c.stream.delivery.label().into()),
+    ];
     if c.stream.method != PlayMethod::DirectPlay {
         rows.push(("Source".into(), c.stream.source.container.clone()));
         rows.push(("Reason".into(), c.stream.reasons.join(", ")));
