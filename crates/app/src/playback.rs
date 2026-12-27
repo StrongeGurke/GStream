@@ -482,6 +482,8 @@ impl Playback {
             audio_only: c.is_audio(),
             audio: first.map(|n| n as i64 + 1),
             paused: self.hold | std::mem::take(&mut self.stay_paused),
+            // Nobody misses a frame when a film goes on after days, but they do in the middle.
+            precise: c.started || c.is_audio() || self.group.is_some(),
         });
         if (self.speed - 1.0).abs() > 0.01 {
             p.set_speed(self.speed);
@@ -1035,14 +1037,28 @@ impl Playback {
         }
     }
 
+    /// To a place on the timeline that somebody pointed at: near it is good enough, but fast.
+    pub fn seek_near(&mut self, to: f64) {
+        if self.group.is_some() || self.is_audio() {
+            return self.seek(to);
+        }
+        // What is here already doesn't have to be loaded.
+        let near = (self.state.position..self.state.cached_until).contains(&to);
+        self.go_to(to, near);
+    }
+
     pub fn seek_now(&mut self, to: f64) {
+        self.go_to(to, true);
+    }
+
+    fn go_to(&mut self, to: f64, precise: bool) {
         if !self.can_seek() {
             return;
         }
         let to = to.clamp(0.0, (self.duration() - 0.5).max(0.0));
         self.state.position = to;
         if let Some(p) = &self.player {
-            p.seek(to);
+            p.seek(to, precise);
         }
         // Report soon, so that other clients follow.
         self.last_report = Instant::now()
@@ -1723,5 +1739,136 @@ mod tests {
             );
             pb.stop(&client);
         }
+    }
+
+    /// How long somebody waits, over the slow line of `scripts/latency.py`. `VIA=relay` measures
+    /// the way of Tor mode, `ROUNDS` how often. Prints the median of every step in ms.
+    #[test]
+    #[ignore = "needs test_server.py --speed and latency.py; measures, checks nothing"]
+    fn waiting_times() {
+        use gstream_api::net::{self, Route};
+        let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        let var = |name: &str| std::env::var(name).unwrap_or_default();
+        let dial: gstream_tor::Dialer = std::sync::Arc::new(move |host: String, port| {
+            Box::pin(async move {
+                let host = host.replace("jellyfin.test", "127.0.0.1");
+                let s = tokio::net::TcpStream::connect((host, port)).await?;
+                Ok(Box::new(s) as Box<dyn gstream_tor::Stream>)
+            })
+        });
+        let gateway = rt.block(gstream_tor::Gateway::start(dial)).unwrap();
+        let mut base = "http://127.0.0.1:8110";
+        if var("VIA") == "relay" {
+            net::set_route(Route::Proxy(gateway.proxy(true))).unwrap();
+            base = "http://jellyfin.test:8110";
+        }
+        let mut cfg = Config::default();
+        let device = gstream_api::DeviceInfo {
+            id: format!("gstream-speed-{}", std::process::id()),
+            ..cfg.device()
+        };
+        let guest = Client::new(base, device).unwrap();
+        let auth = rt.finish(guest.login("direct", "test")).unwrap().unwrap();
+        let client = guest.with_session(&auth.access_token, &auth.user.id);
+        cfg.accounts.push(Default::default());
+        cfg.active = Some(0);
+        let query = gstream_api::ItemQuery {
+            kinds: "Movie",
+            search: "Speed".into(),
+            ..Default::default()
+        };
+        let items = rt.finish(client.items(&query)).unwrap().unwrap().items;
+        assert_eq!(items.len(), 2, "start test_server.py with --speed");
+        crate::caps::capabilities();
+        let rounds = var("ROUNDS").parse().unwrap_or(3);
+        let log = || {
+            let mut s = std::net::TcpStream::connect("127.0.0.1:8110").unwrap();
+            let mut out = String::new();
+            std::io::Write::write_all(&mut s, b"GET /__log HTTP/1.1\r\n\r\n").unwrap();
+            std::io::Read::read_to_string(&mut s, &mut out).unwrap();
+            let body = out.split_once("\r\n\r\n").unwrap().1.to_owned();
+            serde_json::from_str::<Vec<serde_json::Value>>(&body).unwrap()
+        };
+        let mut wait = |pb: &mut Playback, done: &dyn Fn(&Playback) -> bool| {
+            let t = Instant::now();
+            while !done(pb) {
+                pb.tick(&client, &mut cfg);
+                assert!(pb.failure.is_none(), "{:?}", pb.failure);
+                assert!(t.elapsed().as_secs() < 40, "stuck");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            t.elapsed().as_millis()
+        };
+        let runs = |p: &Playback| !p.state.buffering && !p.state.seeking;
+        let show = |title: &str, on: bool| {
+            let requests = log();
+            if on {
+                println!("    {title}");
+                for r in requests {
+                    println!("      {r}");
+                }
+            }
+        };
+        for (item, at) in items.iter().flat_map(|i| [(i, 0.0), (i, 150.5)]) {
+            let mut steps: Vec<(&str, Vec<u128>)> = Vec::new();
+            for round in 0..rounds {
+                let mut note = |name, ms| match steps.iter_mut().find(|s| s.0 == name) {
+                    Some(s) => s.1.push(ms),
+                    None => steps.push((name, vec![ms])),
+                };
+                let mut pb = Playback::new(rt.clone(), std::ptr::null_mut());
+                pb.policy = auth.user.policy.clone();
+                log();
+                let queue = Queue {
+                    items: vec![item.clone()],
+                    index: 0,
+                    start: at,
+                };
+                pb.play(&client, &Config::default(), queue);
+                let a = wait(&mut pb, &|p| p.opening.is_idle());
+                let b = wait(&mut pb, &|p| p.current.as_ref().is_some_and(|c| c.loaded));
+                let c = wait(&mut pb, &|p| {
+                    runs(p) && p.state.position != at && p.state.position > 0.01
+                });
+                note("negotiate", a);
+                note("open", b);
+                note("first frame", c);
+                note("total", a + b + c);
+                show("start", round == 0);
+                let settled = Instant::now();
+                wait(&mut pb, &|_| settled.elapsed().as_millis() > 1500);
+                pb.pause_now(true);
+                note("pause", wait(&mut pb, &|p| p.state.paused));
+                let here = pb.state.position;
+                pb.pause_now(false);
+                note("resume", wait(&mut pb, &|p| p.state.position > here + 0.02));
+                log();
+                for (name, to) in [
+                    ("near", at + 4.0),
+                    ("far", 261.8),
+                    ("back", 81.5),
+                    ("skip", 91.5),
+                ] {
+                    if name == "near" && round == 0 {
+                        println!("    here up to {:.1}", pb.state.cached_until);
+                    }
+                    if name == "skip" {
+                        pb.seek_now(to);
+                    } else {
+                        pb.seek_near(to);
+                    }
+                    note(name, wait(&mut pb, &|p| runs(p) && p.state.position != to));
+                    show(name, round == 0);
+                }
+                pb.stop(&client);
+            }
+            print!("{} at {at:>5}:", item.name);
+            for (name, ms) in &mut steps {
+                ms.sort_unstable();
+                print!("  {name} {}", ms[ms.len() / 2]);
+            }
+            println!();
+        }
+        net::set_route(Route::Direct).unwrap();
     }
 }

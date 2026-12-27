@@ -3,6 +3,7 @@
 Put the portable server from https://repo.jellyfin.org into target/jf/app/jellyfin, then:
     python scripts/test_server.py          generate media, set up and keep running (Ctrl+C stops)
     python scripts/test_server.py --many   the same with 3000 films and 3000 episodes, to measure search
+    python scripts/test_server.py --speed  adds two large films, see scripts/latency.py
 
 Accounts, all with the password "test":
     admin       administrator
@@ -94,6 +95,8 @@ def media():
             jobs.append(subprocess.Popen([APP / "ffmpeg.exe", "-v", "error", "-y", *args, out], stderr=subprocess.DEVNULL))
     for j in jobs:
         assert j.wait() == 0, j.args
+    if "--speed" in sys.argv:
+        big()
     src = (MEDIA / "movies/H264 AAC (2001)/H264 AAC (2001).mp4").read_bytes()
 
     def put(path, data):
@@ -123,6 +126,19 @@ def media():
     put("Bad audio codec (2022)/Bad audio codec (2022).mkv", two.replace(b"A_FLAC", b"A_FLXX", 1))
     put("Remote flaky (2023)/Remote flaky (2023).strm", f"http://127.0.0.1:{FILES}/flaky/movie.mp4".encode())
     put("Remote gone (2020)/Remote gone (2020).strm", f"http://127.0.0.1:{FILES}/gone/movie.mkv".encode())
+
+
+def big():
+    """Five minutes with the bitrate of a Blu-ray, for measuring. The index is at the end."""
+    part = ROOT / "part.mkv"
+    if not part.exists():
+        ffmpeg(part, "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=24:d=20,noise=alls=40:allf=t", "-f", "lavfi", "-i", "sine=440:d=20", "-c:v", "libx264",
+               "-preset", "ultrafast", "-b:v", "20M", "-maxrate", "20M", "-bufsize", "20M", "-g", "48", "-c:a", "ac3")
+    for name in ("Speed (2030).mkv", "Speed (2031).mp4"):
+        out = MEDIA / "movies" / name.rsplit(".", 1)[0] / name
+        if not out.exists():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            ffmpeg(out, "-stream_loop", "14", "-i", part, "-c", "copy")
 
 
 class Files(BaseHTTPRequestHandler):
