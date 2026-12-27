@@ -1,5 +1,6 @@
 //! What this account watched and listened to, counted from the server's own records.
 
+use crate::i18n::{tr, tr_with};
 use std::collections::HashMap;
 
 use eframe::egui::{self, RichText, Sense, Ui, pos2, vec2};
@@ -7,6 +8,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, ItemList};
 use gstream_api::{Client, Error, ItemQuery, SortBy};
 
+use super::symbol;
 use super::widgets::{self as w, Art, carousel, failed, heading, page_title, spinner};
 use crate::cx::{Action, Cx, Route};
 use crate::task::Load;
@@ -108,14 +110,8 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, number: &str, text: &str, sub: &st
     p.rect_filled(r, 20.0, theme::SURFACE);
     let x = r.left() + 20.0;
     let room = width - 40.0;
-    w::line(
-        p,
-        pos2(x, r.top() + 16.0),
-        glyph,
-        regular(20.0),
-        MUTED,
-        room,
-    );
+    let center = pos2(x + 10.0, r.top() + 28.0);
+    symbol::paint(p, center, glyph, regular(20.0), MUTED);
     w::line(
         p,
         pos2(x, r.top() + 42.0),
@@ -135,7 +131,7 @@ impl Stats {
         }
         self.data.poll();
         w::page(ui, "stats", |ui| {
-            page_title(ui, "Your statistics");
+            page_title(ui, tr("Your statistics"));
             let n = match &self.data {
                 Load::Ready(n) => n,
                 Load::Failed(e) => {
@@ -148,7 +144,10 @@ impl Stats {
             };
             let part = |list: &ItemList, total: usize| {
                 let share = list.total_record_count * 100 / total.max(1);
-                format!("of {total} · {share}%")
+                tr_with(
+                    "of {total} · {share}%",
+                    &[("total", &total), ("share", &share)],
+                )
             };
             let time = hours(&n.movies.items) + hours(&n.episodes.items);
             let music = hours(&n.songs.items);
@@ -169,23 +168,38 @@ impl Stats {
                 let days = if time < 24.0 {
                     String::new()
                 } else {
-                    format!("{:.1} days", time / 24.0)
+                    tr_with(
+                        "{time} days",
+                        &[("time", &format_args!("{:.1}", time / 24.0))],
+                    )
                 };
-                tile(ui, width, icon::CLOCK, &whole(time), "Watched", &days);
+                tile(ui, width, icon::CLOCK, &whole(time), tr("Watched"), &days);
                 for (glyph, list, text, total) in [
-                    (icon::FILM_STRIP, &n.movies, "Movies", n.total[0]),
-                    (icon::TELEVISION_SIMPLE, &n.episodes, "Episodes", n.total[1]),
-                    (icon::MUSIC_NOTES, &n.songs, "Songs", n.total[2]),
+                    (icon::FILM_STRIP, &n.movies, tr("Movies"), n.total[0]),
+                    (
+                        icon::TELEVISION_SIMPLE,
+                        &n.episodes,
+                        tr("Episodes"),
+                        n.total[1],
+                    ),
+                    (icon::MUSIC_NOTES, &n.songs, tr("Songs"), n.total[2]),
                 ] {
                     let number = list.total_record_count.to_string();
                     tile(ui, width, glyph, &number, text, &part(list, total));
                 }
-                tile(ui, width, icon::HEADPHONES, &whole(music), "Listened", "");
+                tile(
+                    ui,
+                    width,
+                    icon::HEADPHONES,
+                    &whole(music),
+                    tr("Listened"),
+                    "",
+                );
             });
             ui.add_space(20.0);
             let top = genres(&[&n.movies.items, &n.episodes.items]);
             if let Some(most) = top.first().map(|g| g.1) {
-                heading(ui, "Favorite genres");
+                heading(ui, tr("Favorite genres"));
                 for (name, count) in &top {
                     let width = ui.available_width().min(720.0);
                     let (r, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
@@ -213,14 +227,16 @@ impl Stats {
             // Rows bring their own margin, so that they can scroll to the edge.
             let whole = egui::Margin::symmetric(-(theme::MARGIN as i8), 0);
             egui::Frame::NONE.outer_margin(whole).show(ui, |ui| {
-                carousel(ui, cx, "Most watched series", &shows, Art::Poster);
-                carousel(ui, cx, "Watched again", &again(&n.movies), Art::Poster);
-                carousel(ui, cx, "Songs on repeat", &again(&n.songs), Art::Square);
+                carousel(ui, cx, tr("Most watched series"), &shows, Art::Poster);
+                carousel(ui, cx, tr("Watched again"), &again(&n.movies), Art::Poster);
+                carousel(ui, cx, tr("Songs on repeat"), &again(&n.songs), Art::Square);
             });
             ui.add_space(8.0);
-            let text = "Counted from what your server remembers about this account. GStream itself records nothing.";
+            let text = tr(
+                "Counted from what your server remembers about this account. GStream itself records nothing.",
+            );
             ui.label(RichText::new(text).size(12.5).color(MUTED));
-            if w::pill(ui, icon::CLOCK_COUNTER_CLOCKWISE, "History", false).clicked() {
+            if w::pill(ui, icon::CLOCK_COUNTER_CLOCKWISE, tr("History"), false).clicked() {
                 cx.act(Action::Go(Route::History));
             }
         });

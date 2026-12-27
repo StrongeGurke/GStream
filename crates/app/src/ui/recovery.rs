@@ -1,8 +1,10 @@
 //! What the Playback Recovery Assistant shows when it ran out of things to try.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, RichText, Ui, UiBuilder, vec2};
 use egui_phosphor::regular as icon;
 
+use super::symbol;
 use super::video::Outcome;
 use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx, Route};
@@ -17,7 +19,8 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
     let versions: Vec<(String, String)> = c
         .versions()
         .iter()
-        .filter(|v| v.id != playing)
+        // A request that failed never got as far as choosing one.
+        .filter(|v| v.id != playing && !(playing.is_empty() && c.versions().len() == 1))
         .map(|v| (v.id.clone(), v.name.clone()))
         .collect();
     let screen = ui.max_rect();
@@ -35,7 +38,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
             ui.set_width(width - 52.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(
-                RichText::new("This can't be played right now")
+                RichText::new(tr("This can't be played right now"))
                     .font(theme::display(21.0))
                     .color(TEXT),
             );
@@ -43,10 +46,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
             w::wrapped(ui, &f.advice, regular(13.0), MUTED);
             if !f.tried.is_empty() {
                 ui.add_space(4.0);
-                ui.label(RichText::new("Already tried").size(12.5).color(FAINT));
+                ui.label(RichText::new(tr("Already tried")).size(12.5).color(FAINT));
                 for t in &f.tried {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(icon::CHECK).size(12.5).color(GREEN));
+                        symbol::label(ui, icon::CHECK, regular(12.5), GREEN, regular(12.5));
                         ui.label(RichText::new(t).size(12.5).color(MUTED));
                     });
                 }
@@ -54,12 +57,12 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                if pill(ui, icon::ARROW_CLOCKWISE, "Try again", true).clicked() {
+                if pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), true).clicked() {
                     pb.try_again(cx.client, cx.cfg, None);
                 }
                 for (id, name) in versions.iter().take(3) {
                     let name = if name.is_empty() {
-                        "Other version"
+                        tr("Other version")
                     } else {
                         name
                     };
@@ -67,11 +70,11 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
                         pb.try_again(cx.client, cx.cfg, Some(id.clone()));
                     }
                 }
-                if pill(ui, icon::STETHOSCOPE, "Analyze server", false).clicked() {
+                if pill(ui, icon::STETHOSCOPE, tr("Analyze server"), false).clicked() {
                     out.close = true;
                     cx.act(Action::Go(Route::Analyzer));
                 }
-                if pill(ui, icon::X, "Close", false).clicked() {
+                if pill(ui, icon::X, tr("Close"), false).clicked() {
                     out.close = true;
                 }
             });

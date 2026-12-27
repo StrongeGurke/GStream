@@ -1,6 +1,7 @@
 //! Small pieces of Windows integration.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use eframe::egui_wgpu::RenderState;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
@@ -41,7 +42,7 @@ pub fn black_frame(hwnd: *mut c_void) {
 
 /// Asks Windows to run the process at its most efficient, slower clock speed ("EcoQoS").
 pub fn efficiency(on: bool) {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
@@ -74,6 +75,29 @@ pub fn efficiency(on: bool) {
             size_of_val(&state) as u32,
         )
     };
+}
+
+/// Language of the Windows interface, like `de-DE`.
+pub fn language() -> String {
+    use windows_sys::Win32::Globalization::{
+        GetUserDefaultUILanguage, LCIDToLocaleName, LOCALE_ALLOW_NEUTRAL_NAMES,
+    };
+    static FOUND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let mut name = [0u16; 85];
+            // SAFETY: the buffer has the documented maximum length, and its size is passed along.
+            let len = unsafe {
+                LCIDToLocaleName(
+                    u32::from(GetUserDefaultUILanguage()),
+                    name.as_mut_ptr(),
+                    name.len() as i32,
+                    LOCALE_ALLOW_NEUTRAL_NAMES,
+                )
+            };
+            String::from_utf16_lossy(&name[..(len.max(1) - 1) as usize])
+        })
+        .clone()
 }
 
 /// Processor name, logical processors, memory in GB and whether it runs on battery.
@@ -249,6 +273,13 @@ pub fn text_scale() -> f32 {
     percent.clamp(100, 225) as f32 / 100.0
 }
 
+/// Our window, which dialogs of Windows belong to.
+static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+pub fn set_window(hwnd: *mut c_void) {
+    WINDOW.store(hwnd, Ordering::Relaxed);
+}
+
 /// Lets the user pick a picture. Blocks until the dialog closes, so not for the UI thread.
 pub fn pick_picture() -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
@@ -262,6 +293,8 @@ pub fn pick_picture() -> Option<std::path::PathBuf> {
     let mut file = [0u16; 1024];
     let mut o = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        // Keeps the dialog in front of us, also in fullscreen.
+        hwndOwner: WINDOW.load(Ordering::Relaxed),
         lpstrFilter: filter.as_ptr(),
         lpstrFile: file.as_mut_ptr(),
         nMaxFile: file.len() as u32,

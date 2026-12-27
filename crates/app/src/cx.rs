@@ -30,6 +30,10 @@ pub enum Route {
     Settings,
     /// Settings, with the server check running.
     Analyzer,
+    /// Settings, at Tor mode.
+    Tor,
+    /// Settings, at what Discord shows.
+    Discord,
     NowPlaying,
 }
 
@@ -40,10 +44,14 @@ pub enum Dialog {
     AddToCollection(Item),
     /// Name, visibility and deletion.
     EditPlaylist(Item),
-    DeleteCollection(Item),
+    /// Name, description, order, picture and deletion.
+    EditCollection(Item),
+    /// Search for titles to put into it.
+    FillCollection(Item),
     /// Remote control; with an item it can be sent to a device.
     Devices(Option<Item>),
     SyncPlay,
+    Equalizer,
     QuickConnect,
     Subtitles(Item),
     Overview(String, String),
@@ -52,6 +60,8 @@ pub enum Dialog {
     /// Diagnostics, shown before they are shared.
     Report(String),
     Shortcuts,
+    Tor,
+    Discord,
 }
 
 #[derive(Clone, Debug)]

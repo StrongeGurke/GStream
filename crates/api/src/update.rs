@@ -13,14 +13,8 @@ struct Release {
 
 /// Returns version and page of the latest release if it is newer than `current`.
 pub async fn newer_release(repo: &str, current: &str) -> Result<Option<(String, String)>> {
-    let http = reqwest::Client::builder()
-        .user_agent("GStream")
-        .timeout(std::time::Duration::from_secs(10))
-        .build()?;
-    let res = http
-        .get(format!(
-            "https://api.github.com/repos/{repo}/releases/latest"
-        ))
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let res = crate::net::request(reqwest::Method::GET, &url)
         .send()
         .await?;
     if !res.status().is_success() {

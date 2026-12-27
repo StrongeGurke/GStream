@@ -11,6 +11,7 @@ use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::H
 use crate::client::{Client, strip_nulls};
 use crate::from_ticks;
 use crate::models::{SyncGroup, SyncQueue, UserData};
+use crate::net;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerEvent {
@@ -83,7 +84,11 @@ pub async fn listen(client: Client, on_event: impl Fn(ServerEvent) -> bool + Sen
         } else {
             (backoff * 2).min(60)
         };
-        sleep(Duration::from_secs(backoff)).await;
+        // A new route is worth trying at once.
+        tokio::select! {
+            () = sleep(Duration::from_secs(backoff)) => {}
+            () = net::changed(net::epoch()) => backoff = 2,
+        }
     }
 }
 
@@ -100,6 +105,7 @@ async fn connection(
         client.base().replacen("http", "ws", 1),
         client.device_id()
     );
+    let address = url.clone();
     let Ok(mut req) = url.into_client_request() else {
         return Ok(());
     };
@@ -107,7 +113,21 @@ async fn connection(
         return Ok(());
     };
     req.headers_mut().insert("Authorization", auth);
-    let Ok((mut ws, _)) = tokio_tungstenite::connect_async(req).await else {
+    let epoch = net::epoch();
+    let open = async {
+        let url = reqwest::Url::parse(&address).ok()?;
+        let (tcp, tls) = net::connect(&url).await.ok()?;
+        let _ = tcp.set_nodelay(true);
+        tokio_tungstenite::client_async_tls_with_config(req, tcp, None, tls)
+            .await
+            .ok()
+    };
+    let opened = tokio::select! {
+        biased;
+        () = net::changed(epoch) => None,
+        ws = open => ws,
+    };
+    let Some((mut ws, _)) = opened else {
         log::info!("event socket unavailable");
         return Ok(());
     };
@@ -116,8 +136,13 @@ async fn connection(
     }
     let mut interval = Duration::from_secs(30);
     let mut next_ping = Instant::now() + interval;
+    let changed = net::changed(epoch);
+    tokio::pin!(changed);
     loop {
         tokio::select! {
+            biased;
+            // Belongs to a route that isn't used any more.
+            () = &mut changed => return Ok(()),
             () = sleep_until(next_ping) => {
                 next_ping = Instant::now() + interval;
                 if ws.send(Message::text(r#"{"MessageType":"KeepAlive"}"#)).await.is_err() {

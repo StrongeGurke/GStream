@@ -1,9 +1,11 @@
 //! "Detect & Optimize": shows what the PC can do and which profile is in use.
 
+use crate::i18n::{tr, tr_with};
 use eframe::egui::{self, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::Error;
 
+use super::symbol;
 use super::widgets::{self as w, pill};
 use crate::config::Config;
 use crate::hardware::{Hardware, Plan, Profile, detect};
@@ -22,7 +24,7 @@ impl Optimizer {
             self.check = rt.load(async {
                 tokio::task::spawn_blocking(detect)
                     .await
-                    .map_err(|_| Error::Playback("The hardware check failed.".into()))
+                    .map_err(|_| Error::Playback(tr("The hardware check failed.").into()))
             });
         }
     }
@@ -47,7 +49,7 @@ impl Optimizer {
                 ui.horizontal(|ui| {
                     ui.set_min_height(42.0);
                     let busy = self.check.is_pending();
-                    let label = if busy { "Checking…" } else { "Detect & Optimize" };
+                    let label = if busy { tr("Checking…") } else { tr("Detect & Optimize") };
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if pill(ui, icon::MAGIC_WAND, label, true).clicked() {
                             self.start(rt);
@@ -55,8 +57,8 @@ impl Optimizer {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 3.0;
-                                w::wrapped(ui, "Performance profile", semibold(16.0), TEXT);
-                                let text = "Checks your graphics card, decoders and screen, then picks the settings that fit.";
+                                w::wrapped(ui, tr("Performance profile"), semibold(16.0), TEXT);
+                                let text = tr("Checks your graphics card, decoders and screen, then picks the settings that fit.");
                                 w::wrapped(ui, text, regular(12.5), MUTED);
                             });
                         });
@@ -100,9 +102,9 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
         painter.galley(at, title, TEXT);
         painter.galley(below, hint, MUTED);
         if on {
-            painter.text(
+            symbol::paint(
+                painter,
                 rect.right_top() + vec2(-22.0, 22.0),
-                egui::Align2::CENTER_CENTER,
                 icon::CHECK_CIRCLE,
                 theme::filled(18.0),
                 TEXT,
@@ -122,7 +124,7 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
     }
     if current.is_none() {
         ui.label(
-            RichText::new("Custom: the options below differ from all profiles.")
+            RichText::new(tr("Custom: the options below differ from all profiles."))
                 .size(12.5)
                 .color(FAINT),
         );
@@ -131,10 +133,14 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
 
 fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
     let mut facts: Vec<(&str, String)> = vec![(
-        "Processor",
-        format!(
-            "{} · {} threads · {:.0} GB memory",
-            hw.cpu, hw.threads, hw.memory_gb
+        tr("Processor"),
+        tr_with(
+            "{cpu} · {threads} threads · {memory_gb} GB memory",
+            &[
+                ("cpu", &hw.cpu),
+                ("threads", &hw.threads),
+                ("memory_gb", &format_args!("{:.0}", hw.memory_gb)),
+            ],
         ),
     )];
     for g in &hw.gpus {
@@ -144,25 +150,32 @@ fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
             String::new()
         };
         facts.push((
-            "Graphics",
-            format!("{}{memory} · driver {}", g.name, g.driver),
+            tr("Graphics"),
+            tr_with(
+                "{name}{memory} · driver {driver}",
+                &[
+                    ("name", &g.name),
+                    ("memory", &memory),
+                    ("driver", &g.driver),
+                ],
+            ),
         ));
         let codecs: Vec<String> = g
             .codecs
             .iter()
-            .map(|c| format!("{}{}", c.name, if c.uhd { "" } else { " (up to HD)" }))
+            .map(|c| format!("{}{}", c.name, if c.uhd { "" } else { " (HD)" }))
             .collect();
         let codecs = if codecs.is_empty() {
-            "none".into()
+            tr("None").into()
         } else {
             codecs.join(", ")
         };
-        facts.push(("Decodes", codecs));
+        facts.push((tr("Decodes"), codecs));
     }
     for s in &hw.screens {
-        let hdr = if s.hdr { "HDR on" } else { "HDR off" };
+        let hdr = if s.hdr { tr("HDR on") } else { tr("HDR off") };
         facts.push((
-            "Screen",
+            tr("Screen"),
             format!(
                 "{} × {} · {} Hz · {}-bit · {hdr}",
                 s.width, s.height, s.hz, s.bits
@@ -170,8 +183,8 @@ fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
         ));
     }
     facts.push((
-        "Renderer",
-        "Direct3D 12 interface, Direct3D 11 video".into(),
+        tr("Renderer"),
+        tr("Direct3D 12 interface, Direct3D 11 video").into(),
     ));
     ui.spacing_mut().item_spacing.y = 6.0;
     for (name, value) in facts {
@@ -186,7 +199,7 @@ fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
     ui.add_space(4.0);
     for r in &plan.reasons {
         ui.horizontal_top(|ui| {
-            ui.label(RichText::new(icon::CHECK).size(13.0).color(GREEN));
+            symbol::label(ui, icon::CHECK, regular(13.0), GREEN, regular(12.5));
             w::wrapped(ui, r, regular(12.5), MUTED);
         });
     }

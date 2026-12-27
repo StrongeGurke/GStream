@@ -1,9 +1,10 @@
 use std::ffi::{CStr, CString, c_char, c_double, c_int};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
+use crate::Equalizer;
 use crate::ffi::{self, Api, Ctx};
 use crate::options::PlayerOptions;
 
@@ -93,6 +94,8 @@ pub enum Fault {
     AudioOutput,
     VideoOutput,
     Subtitle,
+    /// The one shown next to the main subtitle, which isn't affected.
+    SecondSubtitle,
     /// Neither picture nor sound could be played.
     Nothing,
     Other,
@@ -113,6 +116,8 @@ pub struct LoadRequest {
     pub start: f64,
     /// Sent as `Authorization`; never part of the URL, so it can't leak through logs.
     pub authorization: Option<String>,
+    /// HTTP proxy for everything the file refers to. Stays for the life of the player.
+    pub proxy: Option<String>,
     pub audio_only: bool,
     /// Number of the audio track to start with, counted from 1. `None` lets the engine pick.
     pub audio: Option<i64>,
@@ -125,6 +130,11 @@ struct Shared {
     state: Mutex<State>,
     quit: AtomicBool,
     want_stats: AtomicBool,
+    /// Filters as they should be, while the running ones only got commands. A seek builds them
+    /// anew from the property and would forget those.
+    filters: Mutex<Option<String>>,
+    /// Number of the newest subtitle choice per `Place`.
+    choices: [AtomicU64; 2],
 }
 
 // SAFETY: the mpv client API is documented as thread-safe for a single handle, apart from
@@ -141,6 +151,8 @@ pub struct Player {
     shared: Arc<Shared>,
     events: Receiver<Event>,
     applied: Vec<(&'static str, String)>,
+    /// The equalizer that is running.
+    equalizer: Option<Equalizer>,
 }
 
 fn cstr(s: &str) -> CString {
@@ -156,8 +168,39 @@ unsafe fn text(p: *const c_char) -> String {
     }
 }
 
-/// Marks replies to `sub-add`.
-const SUB_ADD: u64 = 1;
+/// The two places where subtitles can be. Files from the network arrive some time after they were
+/// asked for, so every choice gets a number and only the newest one per place counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Main = 0,
+    Second = 1,
+}
+
+impl Place {
+    const ALL: [Self; 2] = [Self::Main, Self::Second];
+
+    fn property(self) -> &'static str {
+        ["sid", "secondary-sid"][self as usize]
+    }
+
+    fn fault(self) -> Fault {
+        [Fault::Subtitle, Fault::SecondSubtitle][self as usize]
+    }
+
+    /// Marks the reply to `sub-add`. Never 0, which all other commands use.
+    fn ticket(self, choice: u64) -> u64 {
+        choice * 2 + self as u64
+    }
+
+    fn of(ticket: u64) -> Option<(Self, u64)> {
+        (ticket > 1).then(|| (Self::ALL[(ticket % 2) as usize], ticket / 2))
+    }
+}
+
+/// Finds the added file again. Several can load at once, so the newest isn't always the right one.
+fn title(ticket: u64) -> String {
+    format!("gstream-{ticket}")
+}
 
 /// Understands the messages mpv has no error codes for. Checked against libmpv 0.42.
 fn fault(prefix: &str, msg: &str) -> Option<Fault> {
@@ -201,6 +244,8 @@ impl Support {
             state: Mutex::default(),
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
+            filters: Mutex::new(None),
+            choices: Default::default(),
         };
         for (k, v) in [
             (c"config", c"no"),
@@ -280,6 +325,8 @@ impl Player {
             state: Mutex::default(),
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
+            filters: Mutex::default(),
+            choices: Default::default(),
         });
 
         let set = |k: &str, v: &str| {
@@ -386,6 +433,7 @@ impl Player {
             shared,
             events,
             applied,
+            equalizer: opts.equalizes().then_some(opts.equalizer),
         })
     }
 
@@ -409,17 +457,23 @@ impl Player {
             ..State::default()
         };
         drop(s);
+        self.shared.settle();
         // Setting the property would split the header at its commas and cut off the token.
         self.command(&["change-list", "http-header-fields", "clr", ""]);
         if let Some(a) = &r.authorization {
             let header = format!("Authorization: {a}");
             self.command(&["change-list", "http-header-fields", "append", &header]);
         }
+        // Never taken back: a player that had one can't go around it any more.
+        if let Some(proxy) = &r.proxy {
+            self.set("http-proxy", proxy);
+        }
         self.set("vid", if r.audio_only { "no" } else { "auto" });
         let audio = r.audio.map_or("auto".to_owned(), |n| n.to_string());
         self.set("aid", &audio);
         // `Loaded` is the point where the caller picks subtitles.
-        self.set("sid", "no");
+        self.select(TrackKind::Sub, None);
+        self.select_second(None);
         self.set("speed", "1");
         self.set("sub-delay", "0");
         self.set("audio-delay", "0");
@@ -442,6 +496,7 @@ impl Player {
         s.position = seconds.max(0.0);
         s.seeking = true;
         drop(s);
+        self.shared.settle();
         self.command(&["seek", &format!("{:.3}", seconds.max(0.0)), "absolute"]);
     }
 
@@ -457,6 +512,7 @@ impl Player {
 
     pub fn set_speed(&self, speed: f64) {
         self.shared.state().speed = speed;
+        self.shared.settle();
         self.set("speed", &format!("{speed:.2}"));
     }
 
@@ -467,11 +523,37 @@ impl Player {
             TrackKind::Audio => "aid",
             TrackKind::Sub => "sid",
         };
+        if kind == TrackKind::Audio {
+            self.shared.settle();
+        }
+        if kind == TrackKind::Sub {
+            self.shared.choose(Place::Main);
+        }
         self.set(prop, &id.map_or("no".to_owned(), |i| i.to_string()));
     }
 
+    /// Subtitle at the top, next to the selected one.
+    pub fn select_second(&self, id: Option<i64>) {
+        self.shared.choose(Place::Second);
+        self.set(
+            Place::Second.property(),
+            &id.map_or("no".to_owned(), |i| i.to_string()),
+        );
+    }
+
+    /// Shown once it is loaded. If that fails, `Fault::Subtitle` arrives.
     pub fn add_subtitle(&self, url: &str) {
-        self.command_with(SUB_ADD, &["sub-add", url, "select"]);
+        self.add(Place::Main, url);
+    }
+
+    /// The same at the top. If that fails, `Fault::SecondSubtitle` arrives.
+    pub fn add_second_subtitle(&self, url: &str) {
+        self.add(Place::Second, url);
+    }
+
+    fn add(&self, place: Place, url: &str) {
+        let ticket = place.ticket(self.shared.choose(place));
+        self.command_with(ticket, &["sub-add", url, "auto", &title(ticket)]);
     }
 
     /// Saves the picture as it is on screen, with subtitles.
@@ -481,23 +563,7 @@ impl Player {
 
     /// Runtime property, for delays, aspect and the like.
     pub fn set(&self, name: &str, value: &str) {
-        let value = cstr(value);
-        let mut data = value.as_ptr();
-        // SAFETY: valid handle; FORMAT_STRING takes a pointer to the string pointer, and mpv
-        // copies the value before returning.
-        let rc = unsafe {
-            (self.shared.api.mpv_set_property_async)(
-                self.shared.ctx,
-                0,
-                cstr(name).as_ptr(),
-                ffi::FORMAT_STRING,
-                (&raw mut data).cast(),
-            )
-        };
-        if rc < 0 {
-            // The value may be a header: never log it.
-            log::warn!("mpv rejected property {name}: {}", self.shared.error(rc));
-        }
+        self.shared.set(name, value);
     }
 
     /// Keeps `State::stats` filled while on.
@@ -510,6 +576,32 @@ impl Player {
 
     pub fn apply(&mut self, opts: &PlayerOptions) {
         let next = opts.properties();
+        let changed =
+            |k: &str, v: &String| !self.applied.iter().any(|(ak, av)| *ak == k && av == v);
+        let equalizer = opts.equalizes().then_some(opts.equalizer);
+        // Turning a knob goes to the running filters: building them anew would click.
+        let live = match (&equalizer, &self.equalizer) {
+            (Some(new), Some(old)) if new != old => {
+                let only = next.iter().all(|(k, v)| *k == "af" || !changed(k, v));
+                only.then(|| new.changes(old))
+            }
+            _ => None,
+        };
+        self.equalizer = equalizer;
+        if let Some(commands) = live {
+            for c in &commands {
+                self.command(&c.each_ref().map(String::as_str));
+            }
+            let af = next.iter().find(|(k, _)| *k == "af");
+            *self
+                .shared
+                .filters
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = af.map(|(_, v)| v.clone());
+            self.applied = next;
+            return;
+        }
+        self.shared.settle();
         for (k, v) in &next {
             if !self.applied.iter().any(|(ak, av)| ak == k && av == v) {
                 self.set(k, v);
@@ -550,6 +642,47 @@ impl Shared {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn set(&self, name: &str, value: &str) {
+        let value = cstr(value);
+        let mut data = value.as_ptr();
+        // SAFETY: valid handle; FORMAT_STRING takes a pointer to the string pointer, and mpv
+        // copies the value before returning.
+        let rc = unsafe {
+            (self.api.mpv_set_property_async)(
+                self.ctx,
+                0,
+                cstr(name).as_ptr(),
+                ffi::FORMAT_STRING,
+                (&raw mut data).cast(),
+            )
+        };
+        if rc < 0 {
+            // The value may be a header: never log it.
+            log::warn!("mpv rejected property {name}: {}", self.error(rc));
+        }
+    }
+
+    /// Makes everything asked for earlier outdated and returns the number of the new choice.
+    fn choose(&self, place: Place) -> u64 {
+        self.choices[place as usize].fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn is_newest(&self, place: Place, choice: u64) -> bool {
+        self.choices[place as usize].load(Ordering::Acquire) == choice
+    }
+
+    /// Makes changes of the running filters permanent.
+    fn settle(&self) {
+        let filters = self
+            .filters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(f) = filters {
+            self.set("af", &f);
+        }
+    }
+
     fn error(&self, code: c_int) -> String {
         // SAFETY: returns a static string for any code.
         unsafe { text((self.api.mpv_error_string)(code)) }
@@ -575,6 +708,14 @@ impl Shared {
             (self.api.mpv_get_property)(self.ctx, cstr(name).as_ptr(), ffi::FORMAT_DOUBLE, &mut out)
         };
         (rc >= 0).then_some(out)
+    }
+
+    /// Number of the track with this title.
+    fn titled(&self, title: &str) -> Option<i64> {
+        let count = self.number("track-list/count")? as usize;
+        let i = (0..count)
+            .find(|i| self.get(&format!("track-list/{i}/title")).as_deref() == Some(title))?;
+        Some(self.number(&format!("track-list/{i}/id"))? as i64)
     }
 
     fn tracks(&self) -> Vec<Track> {
@@ -628,9 +769,23 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
                 (hint, opened, bad_frames) = (None, false, 0);
                 shared.state().loaded = false;
             }
-            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == SUB_ADD && ev.error < 0 => {
-                let _ = tx.send(Event::Trouble(Fault::Subtitle));
-                wake();
+            ffi::EVENT_COMMAND_REPLY => {
+                let Some((place, choice)) = Place::of(ev.reply_userdata) else {
+                    continue;
+                };
+                // Something else was chosen meanwhile, or another file is playing.
+                if !shared.is_newest(place, choice) {
+                    continue;
+                }
+                let added = (ev.error >= 0)
+                    .then(|| shared.titled(&title(ev.reply_userdata)))
+                    .flatten();
+                if let Some(id) = added {
+                    shared.set(place.property(), &id.to_string());
+                } else {
+                    let _ = tx.send(Event::Trouble(place.fault()));
+                    wake();
+                }
             }
             ffi::EVENT_FILE_LOADED => {
                 let tracks = shared.tracks();
@@ -647,6 +802,8 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
                 let _ = tx.send(Event::Loaded);
                 wake();
             }
+            // Also the ones nobody asked for here, like the jump back of a repeated section.
+            ffi::EVENT_SEEK => shared.settle(),
             ffi::EVENT_PLAYBACK_RESTART => {
                 let mut s = shared.state();
                 s.seeking = false;
@@ -795,6 +952,19 @@ mod tests {
             Some(Fault::AudioOutput)
         );
         assert_eq!(fault("mkv", "Corrupt file detected."), None);
+    }
+
+    #[test]
+    fn subtitle_replies_know_their_place() {
+        for choice in 1..4 {
+            for place in Place::ALL {
+                assert_eq!(Place::of(place.ticket(choice)), Some((place, choice)));
+            }
+        }
+        // Replies to all other commands.
+        assert_eq!(Place::of(0), None);
+        assert_eq!(Place::Second.fault(), Fault::SecondSubtitle);
+        assert_eq!(Place::Main.fault(), Fault::Subtitle);
     }
 
     #[test]

@@ -20,10 +20,21 @@ impl Client {
 
     /// Replaces the profile picture. `kind` is the MIME type.
     pub async fn set_picture(&self, bytes: &[u8], kind: &str) -> Result<()> {
+        self.upload("/UserImage", &self.user_query(), bytes, kind)
+            .await
+    }
+
+    pub(crate) async fn upload(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        bytes: &[u8],
+        kind: &str,
+    ) -> Result<()> {
         // Jellyfin expects the image as Base64 text with the type of the image.
         let req = self
-            .request(Method::POST, "/UserImage")
-            .query(&self.user_query())
+            .request(Method::POST, path)
+            .query(query)
             .header(header::CONTENT_TYPE, kind)
             .body(base64(bytes));
         check(req.send().await?).map(drop)

@@ -1,10 +1,13 @@
-//! Opens comics (CBZ) and books (EPUB). Both are ZIP archives and come from a server, so sizes are
+//! Opens comics (CBZ, CBR), books (EPUB) and PDF documents. They come from a server, so sizes are
 //! limited and nothing in them is trusted. Nothing is written to disk.
 
+use crate::i18n::{tr, tr_with};
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
 use zip::ZipArchive;
 
 /// Largest file that is opened, and largest thing unpacked from it.
@@ -12,13 +15,33 @@ pub const MAX_FILE: u64 = 400 << 20;
 const MAX_ENTRY: u64 = 80 << 20;
 
 pub enum Book {
-    Comic(Comic),
+    Paged(Paged),
     Text(Text),
 }
 
-pub struct Comic {
-    data: Arc<Vec<u8>>,
-    pages: Vec<String>,
+/// Something with fixed pages.
+pub struct Paged {
+    source: Source,
+    len: usize,
+    /// Width by height of the first page, if pages are drawn as sharp as asked for instead of
+    /// being pictures.
+    pub shape: Option<f32>,
+}
+
+type Rar = rar_reader::Archive<Cursor<Arc<[u8]>>>;
+
+enum Source {
+    Zip {
+        data: Arc<Vec<u8>>,
+        names: Vec<String>,
+    },
+    /// Kept open, because pages may build on the ones before them.
+    Rar {
+        archive: Arc<Mutex<Rar>>,
+        entries: Vec<usize>,
+    },
+    /// Drawn by Windows.
+    Pdf(PdfDocument),
 }
 
 pub struct Text {
@@ -56,16 +79,19 @@ type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 impl Book {
     /// Can take a moment, so not for the UI thread.
     pub fn open(data: Vec<u8>) -> Result<Self, String> {
+        // Some PDF files start with a few stray bytes.
+        let pdf = data.windows(5).take(1024).any(|w| w == b"%PDF-");
         let kind = match &data[..data.len().min(8)] {
             [b'P', b'K', ..] => None,
-            [b'%', b'P', b'D', b'F', ..] => Some("PDF"),
-            [b'R', b'a', b'r', b'!', ..] => Some("CBR (RAR)"),
-            [b'7', b'z', ..] => Some("CB7 (7-Zip)"),
-            _ => Some("This format"),
+            [b'R', b'a', b'r', b'!', ..] => return rar(data).map(Self::Paged),
+            _ if pdf => return self::pdf(&data).map(Self::Paged),
+            [b'7', b'z', ..] => Some(tr("CB7 (7-Zip)")),
+            _ => Some(tr("This format")),
         };
         if let Some(kind) = kind {
-            return Err(format!(
-                "{kind} can't be read here. GStream opens EPUB and CBZ files."
+            return Err(tr_with(
+                "{kind} can't be read here. GStream opens EPUB, PDF, CBZ and CBR files.",
+                &[("kind", &kind)],
             ));
         }
         let data = Arc::new(data);
@@ -78,28 +104,146 @@ impl Book {
             let chapters = epub(&mut zip)?;
             return Ok(Self::Text(Text { data, chapters }));
         }
-        let mut pages: Vec<String> = names
-            .into_iter()
-            .filter(|n| is_image(n) && !n.contains("__MACOSX") && !file_name(n).starts_with('.'))
-            .collect();
+        let mut pages: Vec<String> = names.into_iter().filter(|n| is_page(n)).collect();
         if pages.is_empty() {
-            return Err("There are no pages in this file.".into());
+            return Err(tr("There are no pages in this file.").into());
         }
         pages.sort_by_cached_key(|n| natural(n));
-        Ok(Self::Comic(Comic { data, pages }))
+        Ok(Self::Paged(Paged {
+            len: pages.len(),
+            shape: None,
+            source: Source::Zip { data, names: pages },
+        }))
     }
 }
 
-impl Comic {
+impl Paged {
     pub fn len(&self) -> usize {
-        self.pages.len()
+        self.len
     }
 
-    /// Unpacks a page on whatever thread runs the closure.
-    pub fn page(&self, n: usize) -> impl FnOnce() -> Option<Vec<u8>> + Send + 'static {
-        let (data, name) = (self.data.clone(), self.pages.get(n).cloned());
-        move || read(&mut archive(&data).ok()?, &name?)
+    /// Unpacks or draws a page on whatever thread runs the closure. The width only matters for
+    /// scalable pages.
+    pub fn page(
+        &self,
+        n: usize,
+        width: u32,
+    ) -> Box<dyn FnOnce() -> Option<Vec<u8>> + Send + 'static> {
+        match &self.source {
+            Source::Zip { data, names } => {
+                let (data, name) = (data.clone(), names.get(n).cloned());
+                Box::new(move || read(&mut archive(&data).ok()?, &name?))
+            }
+            Source::Rar { archive, entries } => {
+                let (archive, entry) = (archive.clone(), entries.get(n).copied());
+                Box::new(move || {
+                    let mut out = Vec::new();
+                    let mut archive = archive.lock().unwrap_or_else(PoisonError::into_inner);
+                    match archive.extract(entry?, &mut out) {
+                        Ok(_) => Some(out),
+                        Err(e) => {
+                            log::warn!("a page couldn't be unpacked: {e}");
+                            None
+                        }
+                    }
+                })
+            }
+            Source::Pdf(doc) => {
+                let doc = doc.clone();
+                Box::new(move || {
+                    draw(&doc, n as u32, width)
+                        .inspect_err(|e| log::warn!("a page couldn't be drawn: {}", e.code()))
+                        .ok()
+                })
+            }
+        }
     }
+}
+
+fn is_page(name: &str) -> bool {
+    is_image(name) && !name.contains("__MACOSX") && !file_name(name).starts_with('.')
+}
+
+fn rar(data: Vec<u8>) -> Result<Paged, String> {
+    let mut limits = rar_reader::Limits::default();
+    limits.max_entry_size = MAX_ENTRY;
+    let archive = Rar::with_limits(Cursor::new(Arc::from(data)), limits).map_err(|e| {
+        log::warn!("the archive couldn't be opened: {e}");
+        tr("This comic is damaged, protected by a password or split into several files.").to_owned()
+    })?;
+    let mut pages: Vec<(usize, String)> = archive
+        .entries()
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.is_file())
+        .map(|(i, e)| (i, e.name.replace('\\', "/")))
+        .filter(|(_, n)| is_page(n))
+        .collect();
+    if pages.is_empty() {
+        return Err(tr("There are no pages in this file.").into());
+    }
+    pages.sort_by_cached_key(|(_, n)| natural(n));
+    Ok(Paged {
+        len: pages.len(),
+        shape: None,
+        source: Source::Rar {
+            archive: Arc::new(Mutex::new(archive)),
+            entries: pages.into_iter().map(|p| p.0).collect(),
+        },
+    })
+}
+
+fn pdf(data: &[u8]) -> Result<Paged, String> {
+    /// `ERROR_WRONG_PASSWORD`
+    const LOCKED: i32 = 0x8007_052B_u32 as i32;
+    let open = || -> windows::core::Result<PdfDocument> {
+        let stream = InMemoryRandomAccessStream::new()?;
+        let writer = DataWriter::CreateDataWriter(&stream)?;
+        writer.WriteBytes(data)?;
+        writer.StoreAsync()?.join()?;
+        writer.DetachStream()?;
+        stream.Seek(0)?;
+        PdfDocument::LoadFromStreamAsync(&stream)?.join()
+    };
+    let doc = open().map_err(|e| match e.code().0 {
+        LOCKED => tr("This PDF is protected by a password.").to_owned(),
+        code => {
+            log::warn!("the PDF couldn't be opened: {code:#x}");
+            tr("This PDF is damaged or uses something Windows can't show.").to_owned()
+        }
+    })?;
+    match doc.PageCount() {
+        Ok(n) if n > 0 => Ok(Paged {
+            len: n as usize,
+            shape: Some(
+                doc.GetPage(0)
+                    .and_then(|p| p.Size())
+                    .map_or(0.7, |s| s.Width / s.Height.max(1.0)),
+            ),
+            source: Source::Pdf(doc),
+        }),
+        _ => Err(tr("There are no pages in this file.").into()),
+    }
+}
+
+/// A page as PNG, in the given width.
+fn draw(doc: &PdfDocument, n: u32, width: u32) -> windows::core::Result<Vec<u8>> {
+    let page = doc.GetPage(n)?;
+    let size = page.Size()?;
+    let options = PdfPageRenderOptions::new()?;
+    // Extremely tall pages stay within what a texture can hold.
+    let tall = size.Height / size.Width.max(1.0);
+    let width = (width as f32).min(8000.0 / tall.max(1.0));
+    options.SetDestinationWidth(width as u32)?;
+    let out = InMemoryRandomAccessStream::new()?;
+    page.RenderWithOptionsToStreamAsync(&out, &options)?
+        .join()?;
+    let len = out.Size()? as u32;
+    let reader = DataReader::CreateDataReader(&out.GetInputStreamAt(0)?)?;
+    reader.LoadAsync(len)?.join()?;
+    let mut png = vec![0; len as usize];
+    reader.ReadBytes(&mut png)?;
+    Ok(png)
 }
 
 impl Text {
@@ -110,7 +254,7 @@ impl Text {
 }
 
 fn archive(data: &[u8]) -> Result<Archive<'_>, String> {
-    ZipArchive::new(Cursor::new(data)).map_err(|_| "This file is damaged.".into())
+    ZipArchive::new(Cursor::new(data)).map_err(|_| tr("This file is damaged.").into())
 }
 
 fn read(zip: &mut Archive, name: &str) -> Option<Vec<u8>> {
@@ -151,7 +295,7 @@ fn natural(name: &str) -> Vec<(u64, String)> {
 // --- EPUB ---
 
 fn epub(zip: &mut Archive) -> Result<Vec<Chapter>, String> {
-    let broken = || "This book is damaged.".to_owned();
+    let broken = || tr("This book is damaged.").to_owned();
     let mut text = |name: &str| read(zip, name).map(|b| String::from_utf8_lossy(&b).into_owned());
     let container = text("META-INF/container.xml").ok_or_else(broken)?;
     let opf = tokens(&container)
@@ -194,7 +338,7 @@ fn epub(zip: &mut Archive) -> Result<Vec<Chapter>, String> {
         });
     }
     if chapters.is_empty() {
-        return Err("There is no readable text in this book.".into());
+        return Err(tr("There is no readable text in this book.").into());
     }
     Ok(chapters)
 }
@@ -559,10 +703,123 @@ mod tests {
             ("__MACOSX/c/1.jpg", ""),
             ("info.xml", ""),
         ]);
-        let Ok(Book::Comic(c)) = Book::open(data) else {
+        let Ok(Book::Paged(c)) = Book::open(data) else {
             panic!()
         };
-        assert_eq!(c.pages, ["c/1.PNG", "c/2.jpg", "c/10.jpg"]);
+        let Source::Zip { names, .. } = &c.source else {
+            panic!()
+        };
+        assert_eq!(names, &["c/1.PNG", "c/2.jpg", "c/10.jpg"]);
+    }
+
+    /// A RAR 5 archive without compression, which is common for comics.
+    fn stored(files: &[(&str, &[u8])]) -> Vec<u8> {
+        fn crc(data: &[u8]) -> [u8; 4] {
+            let mut c = !0u32;
+            for b in data {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
+                }
+            }
+            (!c).to_le_bytes()
+        }
+        let block = |head: &[u8], data: &[u8]| {
+            let mut h = vec![head.len() as u8];
+            h.extend(head);
+            [&crc(&h), h.as_slice(), data].concat()
+        };
+        let mut out = b"Rar!\x1a\x07\x01\x00".to_vec();
+        out.extend(block(&[1, 0, 0], b""));
+        for (name, data) in files {
+            let n = data.len() as u8;
+            let mut head = vec![2, 2, n, 4, n, 0];
+            head.extend(crc(data));
+            head.extend([0, 1, name.len() as u8]);
+            head.extend(name.as_bytes());
+            out.extend(block(&head, data));
+        }
+        out.extend(block(&[5, 0, 0], b""));
+        out
+    }
+
+    #[test]
+    fn rar_comics_open() {
+        let data = stored(&[("c/10.jpg", b"ten"), ("c/2.jpg", b"two"), ("x.xml", b"-")]);
+        let Ok(Book::Paged(c)) = Book::open(data.clone()) else {
+            panic!()
+        };
+        assert_eq!(c.len(), 2);
+        // Any order, again and again.
+        for (n, text) in [(1, "ten"), (0, "two"), (1, "ten")] {
+            assert_eq!(c.page(n, 0)().unwrap(), text.as_bytes());
+        }
+        assert!(c.page(9, 0)().is_none());
+        // A page with a wrong checksum isn't shown, a cut file doesn't panic.
+        let mut bad = data.clone();
+        let at = bad.windows(3).position(|w| w == b"ten").unwrap();
+        bad[at] = b'x';
+        let Ok(Book::Paged(c)) = Book::open(bad) else {
+            panic!()
+        };
+        assert!(c.page(1, 0)().is_none());
+        for n in 8..data.len() {
+            let _ = Book::open(data[..n].to_vec());
+        }
+        assert!(Book::open(stored(&[("a.txt", b"-")])).is_err());
+    }
+
+    fn document(pages: usize) -> Vec<u8> {
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut at = Vec::new();
+        let kids: String = (0..pages).map(|n| format!("{} 0 R ", 3 + n * 2)).collect();
+        let mut objects = vec![
+            "<</Type/Catalog/Pages 2 0 R>>".to_owned(),
+            format!("<</Type/Pages/Count {pages}/Kids[{kids}]>>"),
+        ];
+        for n in 0..pages {
+            // Every page is filled with another shade of red.
+            let draw = format!("0.{} 0 0 rg 0 0 200 300 re f", n + 1);
+            objects.push(format!(
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents {} 0 R>>",
+                4 + n * 2
+            ));
+            objects.push(format!(
+                "<</Length {}>>stream\n{draw}\nendstream",
+                draw.len()
+            ));
+        }
+        for (n, o) in objects.iter().enumerate() {
+            at.push(out.len());
+            out.extend(format!("{} 0 obj{o}endobj\n", n + 1).bytes());
+        }
+        let xref = out.len();
+        let table: String = at.iter().map(|a| format!("{a:010} 00000 n \n")).collect();
+        let size = at.len() + 1;
+        out.extend(
+            format!("xref\n0 {size}\n0000000000 65535 f \n{table}trailer<</Size {size}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF")
+                .bytes(),
+        );
+        out
+    }
+
+    #[test]
+    fn pdf_pages_are_drawn_in_the_wanted_size() {
+        let Ok(Book::Paged(p)) = Book::open(document(3)) else {
+            panic!()
+        };
+        assert_eq!(p.len(), 3);
+        // Windows computes the size through the display's resolution.
+        assert!((p.shape.unwrap() - 200.0 / 300.0).abs() < 1e-5);
+        for (n, width, red) in [(0, 400, 26), (2, 800, 77)] {
+            let draw = p.page(n, width);
+            let image = std::thread::spawn(draw).join().unwrap().unwrap();
+            let image = crate::images::decode(&image).unwrap();
+            assert_eq!(image.resolution(), [width as usize, width as usize * 3 / 2]);
+            let pixel = image.pixels()[image.pixels().len() / 2];
+            assert!(pixel.r().abs_diff(red) < 3 && pixel.g() == 0, "{pixel:?}");
+        }
+        assert!(p.page(3, 100)().is_none());
     }
 
     #[test]
@@ -604,8 +861,9 @@ mod tests {
     #[test]
     fn other_formats_are_named_and_garbage_is_refused() {
         let error = |b: &[u8]| Book::open(b.to_vec()).err().unwrap();
-        assert!(error(b"%PDF-1.7").starts_with("PDF"));
-        assert!(error(b"Rar!\x1a\x07").starts_with("CBR"));
+        assert!(error(b"%PDF-1.7").contains("damaged"));
+        assert!(error(b"Rar!\x1a\x07").contains("damaged"));
+        assert!(error(b"7z\xbc\xaf").starts_with("CB7"));
         assert!(error(b"PK\x03\x04garbage").contains("damaged"));
         assert!(error(b"").contains("format"));
         // Broken markup must neither hang nor panic.

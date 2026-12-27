@@ -1,6 +1,7 @@
 //! Everything between "play this queue" and the media engine: stream negotiation, track
 //! mapping, progress reports, segments and queue handling.
 
+use crate::i18n::{tr, tr_with};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
@@ -110,6 +111,11 @@ pub struct Playback {
     opening: Load<Stream>,
     /// The engine was given the file again while handling its events.
     restarted: bool,
+    /// There is no way to the server right now; goes on at `Current::start` once there is.
+    pub waiting: bool,
+    loading_since: Option<Instant>,
+    /// It was paused when the route changed.
+    stay_paused: bool,
     /// Negotiate again at this time.
     retry_at: Option<Instant>,
     /// Set when the title can't be played, until the user decides what to do.
@@ -126,6 +132,8 @@ pub struct Playback {
     more: Load<Vec<Item>>,
     more_for: String,
     picture: Load<()>,
+    /// Series and language of the second subtitles.
+    second_language: Option<(String, String)>,
     /// Entry id in a SyncPlay group.
     pub playlist_item: Option<String>,
     /// Set while in a SyncPlay group: user commands then go to the group, which answers with a
@@ -156,6 +164,9 @@ impl Playback {
             current: None,
             opening: Load::Idle,
             restarted: false,
+            waiting: false,
+            loading_since: None,
+            stay_paused: false,
             retry_at: None,
             failure: None,
             policy: UserPolicy::default(),
@@ -167,6 +178,7 @@ impl Playback {
             more: Load::Idle,
             more_for: String::new(),
             picture: Load::Idle,
+            second_language: None,
             playlist_item: None,
             group: None,
             decoder: None,
@@ -279,6 +291,7 @@ impl Playback {
         let policy = self.policy.clone();
         self.retry_at = None;
         self.failure = None;
+        self.waiting = false;
         let Some(c) = &mut self.current else { return };
         c.loaded = false;
         c.start = start;
@@ -304,6 +317,8 @@ impl Playback {
         self.state = State {
             buffering: true,
             position: start,
+            volume: self.state.volume,
+            muted: self.state.muted,
             ..State::default()
         };
         self.opening = self.rt.load(async move {
@@ -328,6 +343,41 @@ impl Playback {
         self.negotiate(client, cfg, position);
     }
 
+    /// The network route has changed. The engine ends, and with it every connection it had; then
+    /// playback goes on at the same position, or waits until there is a way again.
+    pub fn rerouted(&mut self, client: &Client, cfg: &Config) {
+        self.player = None;
+        self.host = None;
+        let Some(c) = &mut self.current else { return };
+        if self.failure.is_some() {
+            return;
+        }
+        if c.loaded {
+            c.start = self.state.position;
+            self.stay_paused = self.state.paused;
+        }
+        c.loaded = false;
+        let start = c.start;
+        self.opening = Load::Idle;
+        self.retry_at = None;
+        if gstream_api::net::route() == gstream_api::net::Route::Closed {
+            self.wait_for_route(start);
+        } else {
+            self.negotiate(client, cfg, start);
+        }
+    }
+
+    fn wait_for_route(&mut self, position: f64) {
+        self.waiting = true;
+        self.state = State {
+            buffering: true,
+            position,
+            volume: self.state.volume,
+            muted: self.state.muted,
+            ..State::default()
+        };
+    }
+
     pub fn stop(&mut self, client: &Client) {
         self.report_stop(client);
         if let Some(p) = &self.player {
@@ -338,6 +388,8 @@ impl Playback {
         }
         self.current = None;
         self.failure = None;
+        self.waiting = false;
+        self.stay_paused = false;
         self.retry_at = None;
         self.opening = Load::Idle;
         self.state = State::default();
@@ -396,8 +448,9 @@ impl Playback {
                 .filter(|i| *i >= 0);
         }
         log::info!(
-            "playing: {}, container {}{}",
+            "playing: {}, {}, container {}{}",
             stream.method.label(),
+            stream.delivery.label(),
             stream.source.container,
             if stream.unconfirmed {
                 ", although the server has doubts"
@@ -418,13 +471,17 @@ impl Playback {
             .filter(|_| stream.method == PlayMethod::DirectPlay && !stream.live)
             .and_then(|a| nth_embedded(&stream.source.media_streams, "Audio", a));
         c.opened_with = first.and(c.audio);
+        self.loading_since = Some(Instant::now());
+        let (url, proxy) = crate::tor::media(&self.rt, client, &stream.url);
         p.load(&LoadRequest {
-            url: stream.url.clone(),
+            url,
             start: if stream.live { 0.0 } else { c.start },
-            authorization: Some(client.authorization()),
+            // The relay adds it on its own, and only for the server.
+            authorization: proxy.is_none().then(|| client.authorization()),
+            proxy,
             audio_only: c.is_audio(),
             audio: first.map(|n| n as i64 + 1),
-            paused: self.hold,
+            paused: self.hold | std::mem::take(&mut self.stay_paused),
         });
         if (self.speed - 1.0).abs() > 0.01 {
             p.set_speed(self.speed);
@@ -455,6 +512,11 @@ impl Playback {
     pub fn tick(&mut self, client: &Client, cfg: &mut Config) -> Vec<Notice> {
         match self.opening.take() {
             Some(Ok(stream)) => self.load(client, cfg, stream),
+            // The new route follows, see `rerouted`.
+            Some(Err(Error::Blocked | Error::Interrupted)) => {
+                let start = self.current.as_ref().map_or(0.0, |c| c.start);
+                self.wait_for_route(start);
+            }
             Some(Err(e)) => self.recover(client, cfg, Cause::Request(e)),
             None => {}
         }
@@ -477,14 +539,14 @@ impl Playback {
             while let Some(e) = p.poll() {
                 events.push(e);
             }
-            if self.opening.is_idle() && self.retry_at.is_none() && self.current.is_some() {
+            // After a failure the engine still reports what it played before.
+            let current = self.current.is_some() && self.failure.is_none();
+            if self.opening.is_idle() && self.retry_at.is_none() && current {
                 self.state = p.state();
-                // The stopped engine still reports its last wait.
-                self.state.buffering &= self.failure.is_none();
                 if !self.state.decoder.is_empty() && !self.state.codec.is_empty() {
                     let how = match self.state.decoder.as_str() {
-                        "no" => "decoded by the CPU".to_owned(),
-                        api => format!("decoded by the GPU through {api}"),
+                        "no" => tr("decoded by the CPU").to_owned(),
+                        api => tr_with("decoded by the GPU through {api}", &[("api", &api)]),
                     };
                     self.decoder = Some(format!("{}, {how}", self.state.codec.to_uppercase()));
                 }
@@ -507,6 +569,7 @@ impl Playback {
                 Event::Ended(EndReason::Error(fault)) => {
                     self.recover(client, cfg, Cause::Engine(fault));
                 }
+                Event::Trouble(Fault::SecondSubtitle) => self.drop_second_subtitle(),
                 Event::Trouble(fault) => self.recover(client, cfg, Cause::Engine(fault)),
             }
         }
@@ -516,10 +579,10 @@ impl Playback {
         match self.picture.take() {
             Some(Ok(())) => self
                 .notices
-                .push(Notice::Info("Saved in Pictures\\GStream".into())),
+                .push(Notice::Info(tr("Saved in Pictures\\GStream").into())),
             Some(Err(_)) => self
                 .notices
-                .push(Notice::Error("The picture couldn't be saved.".into())),
+                .push(Notice::Error(tr("The picture couldn't be saved.").into())),
             None => {}
         }
         self.confirm();
@@ -539,7 +602,7 @@ impl Playback {
             self.sleep = None;
             self.set_paused(true);
             self.notices
-                .push(Notice::Info("Paused by the sleep timer".into()));
+                .push(Notice::Info(tr("Paused by the sleep timer").into()));
         } else {
             self.rt.ctx.request_repaint_after(at - now);
         }
@@ -584,7 +647,7 @@ impl Playback {
         let dir = dir.join("GStream");
         if std::fs::create_dir_all(&dir).is_err() {
             self.notices
-                .push(Notice::Error("The picture couldn't be saved.".into()));
+                .push(Notice::Error(tr("The picture couldn't be saved.").into()));
             return;
         }
         let name: String = c
@@ -615,9 +678,11 @@ impl Playback {
             return "";
         };
         let (section, text) = match c.section {
-            None => (Some((now, None)), "Loop starts here"),
-            Some((a, None)) if now > a + 0.5 => (Some((a, Some(now))), "Repeating this section"),
-            _ => (None, "Loop off"),
+            None => (Some((now, None)), tr("Loop starts here")),
+            Some((a, None)) if now > a + 0.5 => {
+                (Some((a, Some(now))), tr("Repeating this section"))
+            }
+            _ => (None, tr("Loop off")),
         };
         c.section = section;
         let time = |t: Option<f64>| t.map_or("no".to_owned(), |t| format!("{t:.3}"));
@@ -632,7 +697,27 @@ impl Playback {
         let Some(c) = &mut self.current else { return };
         c.loaded = true;
         c.started = true;
+        if let Some(t) = self.loading_since.take() {
+            log::debug!("opened after {:.1} s", t.elapsed().as_secs_f32());
+        }
         self.pick_tracks(client, false);
+        // The engine starts every file without one.
+        let second = self.current.as_ref().and_then(|c| {
+            c.second_sub.or_else(|| {
+                // The next episode goes on with the same language.
+                let (_, language) = self
+                    .second_language
+                    .as_ref()
+                    .filter(|(series, _)| *series == c.item.series_id)?;
+                let found = c.stream.source.streams("Subtitle").find(|s| {
+                    s.is_text_subtitle_stream && s.language == *language && Some(s.index) != c.sub
+                });
+                found.map(|s| s.index)
+            })
+        });
+        if let Some(second) = second {
+            self.set_second_subtitle(client, Some(second));
+        }
         if let Some(r) = self.make_report() {
             self.last_report = Instant::now();
             let client = client.clone();
@@ -693,6 +778,7 @@ impl Playback {
             source: &source,
             versions: c.versions(),
             audio: c.audio,
+            live: c.item.is_live_channel(),
         };
         let step = assistant.next(&cause, &situation);
         let failure = step
@@ -747,9 +833,13 @@ impl Playback {
     fn give_up(&mut self, client: &Client, cause: &Cause, failure: Option<Failure>) {
         // Playback goes on without this part.
         let missing = match cause {
-            Cause::Engine(Fault::AudioOutput) => Some("Windows offers no working audio output."),
-            Cause::Engine(Fault::AudioDecoder) => Some("There is no audio track this PC can play."),
-            Cause::Engine(Fault::Subtitle) => Some("The subtitle couldn't be loaded."),
+            Cause::Engine(Fault::AudioOutput) => {
+                Some(tr("Windows offers no working audio output."))
+            }
+            Cause::Engine(Fault::AudioDecoder) => {
+                Some(tr("There is no audio track this PC can play."))
+            }
+            Cause::Engine(Fault::Subtitle) => Some(tr("The subtitle couldn't be loaded.")),
             _ => None,
         };
         if let Some(text) = missing {
@@ -800,8 +890,9 @@ impl Playback {
         if duration > 0.0 {
             self.state.position = duration;
         }
-        // In a SyncPlay group the server decides what comes next.
-        if self.playlist_item.is_some() {
+        // In a SyncPlay group the server decides what comes next, but it stays silent after the
+        // last title.
+        if self.playlist_item.is_some() && self.has_next() {
             self.report_stop(client);
             self.notices.push(Notice::Ended);
             return;
@@ -1042,31 +1133,58 @@ impl Playback {
         }
     }
 
-    /// Subtitles inside the file that can be shown a second time at the top.
+    /// Subtitles that can be shown at the top at the same time. Pictures can't be moved there.
     pub fn second_choices(&self) -> Vec<(i32, String)> {
         let Some(c) = &self.current else {
             return Vec::new();
         };
-        let direct = c.stream.method == PlayMethod::DirectPlay;
         c.stream
             .source
             .streams("Subtitle")
-            .filter(|s| direct && !s.is_external && s.is_text_subtitle_stream)
+            .filter(|s| s.is_text_subtitle_stream)
             .map(|s| (s.index, s.display_title.clone()))
             .collect()
     }
 
-    pub fn set_second_subtitle(&mut self, index: Option<i32>) {
+    /// It couldn't be loaded. Everything else, the main subtitle included, stays as it is.
+    fn drop_second_subtitle(&mut self) {
+        log::warn!("the second subtitle couldn't be loaded");
+        if let Some(c) = &mut self.current {
+            c.second_sub = None;
+        }
+        // Or the next episode would try the same language again.
+        self.second_language = None;
+        self.notices.push(Notice::Error(
+            tr("The second subtitle couldn't be loaded and is off.").into(),
+        ));
+    }
+
+    pub fn set_second_subtitle(&mut self, client: &Client, index: Option<i32>) {
         let (Some(c), Some(p)) = (&mut self.current, &self.player) else {
             return;
         };
+        c.second_sub = index;
+        self.second_language = None;
         let streams = &c.stream.source.media_streams;
-        let track = index.and_then(|i| engine_track(streams, &p.state().tracks, "Subtitle", i));
-        c.second_sub = index.filter(|_| track.is_some());
-        p.set(
-            "secondary-sid",
-            &track.map_or("no".to_owned(), |t| t.to_string()),
-        );
+        let Some(sub) = streams
+            .iter()
+            .find(|s| s.kind == "Subtitle" && Some(s.index) == index)
+        else {
+            p.select_second(None);
+            return;
+        };
+        if !c.item.series_id.is_empty() && !sub.language.is_empty() {
+            self.second_language = Some((c.item.series_id.clone(), sub.language.clone()));
+        }
+        let direct = c.stream.method == PlayMethod::DirectPlay && !sub.is_external;
+        match engine_track(streams, &p.state().tracks, "Subtitle", sub.index).filter(|_| direct) {
+            Some(track) => p.select_second(Some(track)),
+            // Next to the file, or left out of a converted stream.
+            None => {
+                let url = client.subtitle_url(&c.item.id, &c.stream.source.id, sub);
+                p.add_second_subtitle(&crate::tor::media(&self.rt, client, &url).0);
+            }
+        }
     }
 
     fn apply_tracks(&mut self, client: &Client) {
@@ -1107,7 +1225,8 @@ impl Playback {
                 engine_track(streams, &tracks, "Subtitle", sub.index),
             );
         } else if sub.delivery_method != "Encode" {
-            p.add_subtitle(&client.subtitle_url(&c.item.id, &c.stream.source.id, sub));
+            let url = client.subtitle_url(&c.item.id, &c.stream.source.id, sub);
+            p.add_subtitle(&crate::tor::media(&self.rt, client, &url).0);
         }
     }
 
@@ -1146,8 +1265,7 @@ impl Playback {
         if !c.skipped.contains(&start) {
             c.skipped.push(start);
             self.seek(end);
-            self.notices
-                .push(Notice::Info(label.replacen("Skip", "Skipped", 1)));
+            self.notices.push(Notice::Info(skipped(label).into()));
         }
     }
 
@@ -1215,13 +1333,26 @@ impl Playback {
     }
 }
 
+/// What was skipped, for the label of the button that did it.
+pub fn skipped(label: &str) -> &'static str {
+    [
+        (tr("Skip intro"), tr("Skipped the intro")),
+        (tr("Skip recap"), tr("Skipped the recap")),
+        (tr("Skip ads"), tr("Skipped the ads")),
+        (tr("Skip preview"), tr("Skipped the preview")),
+    ]
+    .into_iter()
+    .find(|(skip, _)| *skip == label)
+    .map_or(tr("Skipped the credits"), |(_, done)| done)
+}
+
 fn segment_label(kind: &str, cfg: &Config) -> Option<(&'static str, SkipMode)> {
     Some(match kind {
-        "Intro" => ("Skip intro", cfg.skip_intro),
-        "Recap" => ("Skip recap", cfg.skip_intro),
-        "Commercial" => ("Skip ads", cfg.skip_intro),
-        "Preview" => ("Skip preview", cfg.skip_outro),
-        "Outro" => ("Skip credits", cfg.skip_outro),
+        "Intro" => (tr("Skip intro"), cfg.skip_intro),
+        "Recap" => (tr("Skip recap"), cfg.skip_intro),
+        "Commercial" => (tr("Skip ads"), cfg.skip_intro),
+        "Preview" => (tr("Skip preview"), cfg.skip_outro),
+        "Outro" => (tr("Skip credits"), cfg.skip_outro),
         _ => return None,
     })
 }
@@ -1434,6 +1565,163 @@ mod tests {
         for (name, played) in &report {
             let broken = name.starts_with("Broken") || name.starts_with("Remote gone");
             assert_eq!(*played, !broken, "{name}");
+        }
+    }
+
+    /// TorBoxfin and Protonfin of `scripts/test_plugins.py`, for an account that may remux but not
+    /// transcode video: the original through the server, with seeking and all tracks.
+    #[test]
+    #[ignore = "needs scripts/test_plugins.py and libmpv-2.dll"]
+    fn relayed_media_plays() {
+        let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        relayed(rt, "http://127.0.0.1:8098", || {});
+    }
+
+    /// The same through the entrance to Tor, with a direct connection behind it instead of Tor.
+    /// The name of the server only means something there, so whatever arrives took that way. Then
+    /// the way breaks in the middle of a film.
+    #[test]
+    #[ignore = "needs scripts/test_plugins.py and libmpv-2.dll, on its own"]
+    fn relayed_media_plays_through_the_gateway() {
+        use gstream_api::net::{self, Route};
+        let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        let hosts = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeSet::new()));
+        let seen = hosts.clone();
+        let dial: gstream_tor::Dialer = std::sync::Arc::new(move |host: String, port| {
+            seen.lock().unwrap().insert(format!("{host}:{port}"));
+            Box::pin(async move {
+                let host = host.replace("jellyfin.test", "127.0.0.1");
+                let s = tokio::net::TcpStream::connect((host, port)).await?;
+                Ok(Box::new(s) as Box<dyn gstream_tor::Stream>)
+            })
+        });
+        let gateway = rt.block(gstream_tor::Gateway::start(dial)).unwrap();
+        let open = || net::set_route(Route::Proxy(gateway.proxy(true))).unwrap();
+        open();
+        relayed(rt, "http://jellyfin.test:8098", || {
+            let blocked = net::route() == Route::Closed;
+            if blocked {
+                open();
+            } else {
+                net::set_route(Route::Closed).unwrap();
+            }
+        });
+        println!("through the gateway: {:?}", hosts.lock().unwrap());
+        assert!(hosts.lock().unwrap().contains("jellyfin.test:8098"));
+        net::set_route(Route::Direct).unwrap();
+    }
+
+    /// `switch` closes the network, and opens it the next time.
+    fn relayed(rt: Rt, base: &str, switch: impl Fn()) {
+        let mut cfg = Config::default();
+        let device = gstream_api::DeviceInfo {
+            id: format!("gstream-relay-{}", std::process::id()),
+            ..cfg.device()
+        };
+        let guest = Client::new(base, device).unwrap();
+        let auth = rt.finish(guest.login("relay", "test")).unwrap().unwrap();
+        let client = guest.with_session(&auth.access_token, &auth.user.id);
+        cfg.accounts.push(Default::default());
+        cfg.active = Some(0);
+        assert!(cfg.accounts[0].conversion.remux);
+        // A limit set for local files must not get in the way.
+        cfg.max_bitrate = Some(1_000_000);
+        let query = gstream_api::ItemQuery {
+            kinds: "Movie,Audio",
+            ..Default::default()
+        };
+        let items = rt.finish(client.items(&query)).unwrap().unwrap().items;
+        assert_eq!(items.len(), 7);
+        for item in items {
+            let name = item.name.clone();
+            let mut pb = Playback::new(rt.clone(), std::ptr::null_mut());
+            pb.policy = auth.user.policy.clone();
+            let start = 5.0;
+            let queue = Queue {
+                items: vec![item],
+                index: 0,
+                start,
+            };
+            pb.play(&client, &cfg, queue);
+            let begin = Instant::now();
+            let mut until = |pb: &mut Playback, what: &str, done: &dyn Fn(&Playback) -> bool| {
+                let t = Instant::now();
+                while !done(pb) {
+                    pb.tick(&client, &mut cfg);
+                    assert!(pb.failure.is_none(), "{name}: {:?}", pb.failure);
+                    assert!(t.elapsed().as_secs() < 20, "{name}: {what}");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            until(&mut pb, "start", &|p| p.state.position > start + 0.5);
+            let started = begin.elapsed().as_millis();
+            let c = pb.current.as_ref().unwrap();
+            let method = (c.stream.method, c.stream.delivery);
+            assert_eq!(
+                method,
+                (PlayMethod::DirectPlay, gstream_api::Delivery::Relay)
+            );
+            let tried = &c.assistant.tried;
+            assert!(
+                tried.is_empty() && !c.stream.unconfirmed,
+                "{name}: {tried:?}"
+            );
+            let streams = c.stream.source.media_streams.clone();
+            let duration = pb.state.duration;
+
+            pb.pause_now(true);
+            until(&mut pb, "pause", &|p| p.state.paused);
+            std::thread::sleep(Duration::from_millis(300));
+            pb.tick(&client, &mut Config::default());
+            let at = pb.state.position;
+            std::thread::sleep(Duration::from_millis(300));
+            pb.tick(&client, &mut Config::default());
+            assert_eq!(pb.state.position, at, "{name} moves while paused");
+            pb.pause_now(false);
+            until(&mut pb, "resume", &|p| p.state.position > at + 0.3);
+
+            pb.seek_now(duration * 0.7);
+            until(&mut pb, "seek", &|p| {
+                p.state.position > duration * 0.7 + 0.3
+            });
+            pb.seek_now(2.0);
+            until(&mut pb, "seek back", &|p| {
+                (2.0..9.0).contains(&p.state.position)
+            });
+
+            for kind in ["Audio", "Subtitle"] {
+                for s in streams.iter().filter(|s| s.kind == kind) {
+                    if kind == "Audio" {
+                        pb.set_audio(&client, &Config::default(), s.index);
+                    } else {
+                        pb.set_subtitle(&client, &Config::default(), Some(s.index));
+                    }
+                    let at = pb.state.position;
+                    until(&mut pb, kind, &|p| p.state.position > at + 0.4);
+                }
+            }
+            let route = gstream_api::net::epoch();
+            switch();
+            if gstream_api::net::epoch() != route {
+                let at = pb.state.position;
+                pb.rerouted(&client, &Config::default());
+                assert!(pb.waiting && pb.player.is_none());
+                for _ in 0..30 {
+                    pb.tick(&client, &mut Config::default());
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert!(pb.waiting && pb.failure.is_none());
+                assert_eq!(pb.state.position, at);
+                switch();
+                pb.rerouted(&client, &Config::default());
+                until(&mut pb, "back", &|p| p.state.position > at + 0.4);
+                assert!(pb.state.position < at + 5.0, "{name} went on elsewhere");
+            }
+            println!(
+                "{name:30} {started:>5} ms  {:8} {:14} {duration:.0} s",
+                pb.state.codec, pb.state.decoder
+            );
+            pb.stop(&client);
         }
     }
 }

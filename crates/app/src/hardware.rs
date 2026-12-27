@@ -1,5 +1,6 @@
 //! Finds out what this PC can really do and derives matching settings. Only runs on request.
 
+use crate::i18n::{tr, tr_with};
 use gstream_player::{HwDecoder, Quality, Upscaler};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
@@ -64,17 +65,17 @@ impl Profile {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Efficient => "Power Efficient",
-            Self::Balanced => "Balanced",
-            Self::Quality => "Quality",
+            Self::Efficient => tr("Power Efficient"),
+            Self::Balanced => tr("Balanced"),
+            Self::Quality => tr("Quality"),
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
-            Self::Efficient => "Least power and memory. For laptops and older PCs.",
-            Self::Balanced => "Sharp scaling and correct HDR at little cost.",
-            Self::Quality => "Best scaling, debanding and HDR analysis. For strong GPUs.",
+            Self::Efficient => tr("Least power and memory. For laptops and older PCs."),
+            Self::Balanced => tr("Sharp scaling and correct HDR at little cost."),
+            Self::Quality => tr("Best scaling, debanding and HDR analysis. For strong GPUs."),
         }
     }
 
@@ -133,21 +134,24 @@ impl Hardware {
         let best = self.gpus.iter().max_by_key(|a| useful(a));
         let gpu = match (shown, best) {
             (Some(s), Some(b)) if useful(b) > useful(s) + 1 => {
-                reasons.push(format!("{} decodes more formats than {}.", b.name, s.name));
+                reasons.push(tr_with(
+                    "{better} decodes more formats than {shown}.",
+                    &[("better", &b.name), ("shown", &s.name)],
+                ));
                 Some(b)
             }
             (s, _) => s,
         };
         let decoder = match gpu {
             Some(g) if !g.codecs.is_empty() => {
-                reasons.push(format!(
-                    "Hardware decoding through D3D11VA for {}.",
-                    list(&g.codecs)
+                reasons.push(tr_with(
+                    "Hardware decoding through D3D11VA for {list}.",
+                    &[("list", &(list(&g.codecs)))],
                 ));
                 HwDecoder::Auto
             }
             _ => {
-                reasons.push("No usable video decoder found, the CPU does the work.".into());
+                reasons.push(tr("No usable video decoder found, the CPU does the work.").into());
                 HwDecoder::Software
             }
         };
@@ -155,16 +159,17 @@ impl Hardware {
         let weak = self.threads <= 4 || self.memory_gb < 7.0 || gpu.is_none();
         let profile = if self.on_battery || weak {
             reasons.push(if self.on_battery {
-                "Running on battery, so saving power comes first.".into()
+                tr("Running on battery, so saving power comes first.").into()
             } else {
-                "Limited resources, so effects that cost performance stay off.".into()
+                tr("Limited resources, so effects that cost performance stay off.").into()
             });
             Profile::Efficient
         } else if memory >= 5.5 && self.threads >= 8 {
-            reasons.push("The graphics card has plenty of headroom for the best scaling.".into());
+            reasons
+                .push(tr("The graphics card has plenty of headroom for the best scaling.").into());
             Profile::Quality
         } else {
-            reasons.push("Good quality without working the graphics card hard.".into());
+            reasons.push(tr("Good quality without working the graphics card hard.").into());
             Profile::Balanced
         };
         let adapter = match (gpu, shown) {
@@ -192,9 +197,12 @@ impl Plan {
 pub fn list(codecs: &[Codec]) -> String {
     let names: Vec<&str> = codecs.iter().map(|c| c.name).collect();
     match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        Some((last, rest)) if !rest.is_empty() => tr_with(
+            "{others} and {last}",
+            &[("others", &(rest.join(", "))), ("last", &last)],
+        ),
         Some((last, _)) => (*last).to_owned(),
-        None => "nothing".into(),
+        None => String::new(),
     }
 }
 
@@ -384,6 +392,26 @@ mod tests {
         assert_eq!(same.adapter, "");
         let better = pc(vec![gpu("Old", 1.0, 1, true), gpu("New", 8.0, 5, false)]).plan();
         assert_eq!(better.adapter, "New");
+    }
+
+    /// What typical AMD and Intel machines report.
+    #[test]
+    fn amd_and_intel_use_the_vendor_neutral_decoder() {
+        let mut intel = gpu("Intel(R) Iris(R) Xe Graphics", 0.1, 5, true);
+        intel.vendor = 0x8086;
+        let mut amd = gpu("AMD Radeon RX 7800 XT", 16.0, 5, true);
+        amd.vendor = 0x1002;
+        for (card, profile) in [
+            (intel.clone(), Profile::Balanced),
+            (amd.clone(), Profile::Quality),
+        ] {
+            let plan = pc(vec![card]).plan();
+            assert_eq!((plan.decoder, plan.profile), (HwDecoder::Auto, profile));
+        }
+        assert!(HwDecoder::Auto.mpv().starts_with("d3d11va,"));
+        // A laptop's screen usually hangs on the integrated chip: stay there, no copying.
+        amd.has_screen = false;
+        assert_eq!(pc(vec![intel, amd]).plan().adapter, "");
     }
 
     #[test]

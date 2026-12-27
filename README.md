@@ -35,28 +35,35 @@ download with `SHA256SUMS.txt` in the release.
 
 **Video**
 - Plays the original file and decodes it on your PC, even if your server has transcoding and remuxing switched off
+- Plays what plugins such as TorBoxfin and Protonfin relay through the server
 - **Playback recovery** finds out why something doesn't play, tries what this PC can do about it and tells you what helped
 - **Analyze & Optimize Server** checks what your account may do and picks matching settings, without administrator rights
 - GPU decoding through D3D11VA, NVDEC or Vulkan, with software decoding as fallback
 - **Detect & Optimize** asks the graphics driver what it can decode and picks a profile: Power Efficient, Balanced or Quality
 - HDR output, high-quality scaling, optional NVIDIA and Intel driver upscaling
 - Audio and subtitle tracks, two subtitles at once, style and delay, playback speed, chapters, versions, sleep timer
+- Ten band equalizer with presets
 - Timeline previews, skip intro and credits, next episode
 - Picture-in-picture, mini-player, playback statistics
 
 **Library**
 - Movies, shows, music, collections, playlists, people, genres, favorites
-- Reader for books (EPUB) and comics (CBZ), audiobooks, photos with slideshow
+- Reader for books (EPUB, PDF) and comics (CBZ, CBR), audiobooks, photos with slideshow
 - Recommendations, watch history, statistics
-- Search, sorting and filters, resume, watched state, playlist editing
+- Search, sorting and filters, resume, watched state, editing of playlists and collections
 - Music queue with shuffle, repeat and lyrics
 - Live TV with guide and recordings
 
 **Together and everywhere**
 - SyncPlay groups
 - Control other Jellyfin apps, or let them control GStream
-- Windows media keys and media overlay
+- Windows media keys, media overlay and taskbar progress
+- English, German, French and Spanish
 - Several servers and accounts
+
+**Private if you want**
+- **Tor mode** sends everything GStream loads through the Tor network, films included. A kill switch keeps it offline while Tor doesn't work. Other programs aren't touched
+- **Discord status** with your own texts, templates and covers. Off by default, never with your server's address
 
 **Light on your PC**
 - No drawing while nothing moves, no background service
@@ -73,7 +80,7 @@ card. Everything can be changed under **Settings → Video & GPU**.
 - GStream decodes video but converts nothing. A lower quality for slow connections needs a server that may transcode.
 
 The full list is in [docs/FEATURES.md](docs/FEATURES.md). GStream is developed by StrongeGurke. It was built on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
-not been tested yet, and neither have HDR displays or Live TV with a real tuner. Reports are welcome.
+not been tested yet, and neither have HDR displays. Live TV was tested with an emulated tuner only. Reports are welcome.
 
 ## Shortcuts
 
@@ -92,7 +99,8 @@ not been tested yet, and neither have HDR displays or Live TV with a real tuner.
 ## Privacy
 
 GStream talks to your Jellyfin server and, if update checks are on, to the GitHub releases API. There is no
-telemetry. Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
+telemetry. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
+handed to the Discord app on your PC, if you turn it on. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
 are not stored.
 
 Settings are in `%APPDATA%\GStream`, image cache and log in `%LOCALAPPDATA%\GStream`.
@@ -103,7 +111,7 @@ see it before you share it.
 
 ## Build
 
-You need [Rust](https://rustup.rs) 1.95 or later.
+You need [Rust](https://rustup.rs) 1.96 or later and a C compiler, which the Visual Studio build tools include.
 
 ```powershell
 ./scripts/fetch-mpv.ps1        # pinned libmpv, checksum verified

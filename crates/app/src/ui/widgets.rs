@@ -11,8 +11,9 @@ use gstream_api::models::{Item, Kind, UserData};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use super::motion;
+use super::{motion, symbol};
 use crate::cx::{Action, Cx, Dialog, Route};
+use crate::i18n::{tr, tr_count, tr_with};
 use crate::theme::{
     self, ACCENT, FAINT, HOVER, LINE, MUTED, RAISED, RED, TEXT, alpha, display, filled, regular,
     semibold,
@@ -155,7 +156,9 @@ pub fn labels(i: &Item) -> (String, String) {
         Kind::Series => {
             let end = i.end_date.get(..4).filter(|e| *e != year);
             let years = match (i.status.as_str(), end) {
-                ("Continuing", _) if !year.is_empty() => format!("{year} – now"),
+                ("Continuing", _) if !year.is_empty() => {
+                    tr_with("{year} – now", &[("year", &year)])
+                }
                 ("Ended", Some(end)) => format!("{year} – {end}"),
                 _ => year,
             };
@@ -182,7 +185,7 @@ pub fn labels(i: &Item) -> (String, String) {
             (
                 i.name.clone(),
                 if n > 0 {
-                    format!("{n} item{}", if n == 1 { "" } else { "s" })
+                    tr_count("{n} item", "{n} items", n as usize)
                 } else {
                     String::new()
                 },
@@ -251,46 +254,14 @@ fn capsule(ui: &mut Ui, glyph: &str, text: &str, primary: bool, fills: [Color32;
     }
     let mut x = rect.left() + if text.is_empty() { 9.0 } else { 19.0 };
     if !glyph.is_empty() {
-        let f = icon_font(glyph, 18.0, primary);
-        p.text(
-            pos2(x, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            glyph,
-            f,
-            color,
-        );
+        let f = symbol::font(glyph, 18.0, primary);
+        symbol::paint(p, pos2(x + 9.0, rect.center().y), glyph, f, color);
         x += icon_w;
     }
     p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
     focus_ring(p, &r, rect, 21.0);
     info(&r, text);
     r.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-/// Transport, heart and check icons fill up when active. Line icons like arrows or a plus don't,
-/// their filled variants are boxes.
-fn icon_font(glyph: &str, size: f32, on: bool) -> FontId {
-    const SOLID: [&str; 14] = [
-        icon::PLAY,
-        icon::PAUSE,
-        icon::STOP,
-        icon::PLAY_PAUSE,
-        icon::SKIP_BACK,
-        icon::SKIP_FORWARD,
-        icon::REWIND,
-        icon::FAST_FORWARD,
-        icon::HEART,
-        icon::CHECK_CIRCLE,
-        icon::SPEAKER_HIGH,
-        icon::SPEAKER_X,
-        icon::SUBTITLES,
-        icon::BOOKMARK_SIMPLE,
-    ];
-    if on && SOLID.contains(&glyph) {
-        filled(size)
-    } else {
-        regular(size)
-    }
 }
 
 /// Round icon button with a tooltip that doubles as its accessible name.
@@ -322,26 +293,31 @@ fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bo
     } else {
         1.0
     };
-    let font = icon_font(glyph, size * scale, on);
-    p.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        font,
-        color,
-    );
+    let font = symbol::font(glyph, size * scale, on);
+    symbol::paint(p, rect.center(), glyph, font, color);
     focus_ring(p, r, rect, rect.width() / 2.0);
 }
 
 /// Small selectable capsule for tabs and filters.
 pub fn chip(ui: &mut Ui, text: &str, on: bool) -> Response {
+    chip_with(ui, "", text, "", on)
+}
+
+/// With symbols before and after the text, each may be empty.
+pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -> Response {
+    const SYMBOL: f32 = 15.0;
+    const GAP: f32 = 7.0;
     let color = if on { Color32::BLACK } else { TEXT };
     let g = ui.painter().layout_no_wrap(
         text.to_owned(),
         if on { semibold(13.0) } else { regular(13.0) },
         color,
     );
-    let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 28.0, 32.0), Sense::click());
+    let extra = |s: &str| if s.is_empty() { 0.0 } else { SYMBOL + GAP };
+    let width = extra(before) + g.size().x + extra(after) + 28.0;
+    // Nothing but a symbol gets a round one.
+    let width = if text.is_empty() { 32.0 } else { width };
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let t = ui.ctx().animate_bool(r.id, r.hovered());
     let fill = if on {
         Color32::WHITE
@@ -349,9 +325,19 @@ pub fn chip(ui: &mut Ui, text: &str, on: bool) -> Response {
         RAISED.lerp_to_gamma(HOVER, t)
     };
     ui.painter().rect_filled(rect, 16.0, fill);
-    ui.painter()
-        .galley(rect.center() - g.size() / 2.0, g, color);
-    focus_ring(ui.painter(), &r, rect, 16.0);
+    let p = ui.painter();
+    if text.is_empty() {
+        symbol::paint(p, rect.center(), before, regular(SYMBOL), color);
+    } else {
+        let y = rect.center().y;
+        let inset = 14.0 + SYMBOL / 2.0;
+        let (left, right) = (rect.left() + inset, rect.right() - inset);
+        symbol::paint(p, pos2(left, y), before, regular(SYMBOL), color);
+        symbol::paint(p, pos2(right, y), after, regular(SYMBOL), color);
+        let x = rect.left() + 14.0 + extra(before);
+        p.galley(pos2(x, y - g.size().y / 2.0), g, color);
+    }
+    focus_ring(p, &r, rect, 16.0);
     r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, text));
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -390,9 +376,9 @@ pub fn choice(ui: &mut Ui, glyph: &str, text: &str, on: bool) -> bool {
         p.rect_filled(rect, 10.0, HOVER);
     }
     let glyph = if on { icon::CHECK } else { glyph };
-    p.text(
+    symbol::paint(
+        p,
         pos2(rect.left() + 20.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
         glyph,
         regular(16.0),
         if on { TEXT } else { MUTED },
@@ -502,7 +488,7 @@ pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
 pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
-        ui.label(RichText::new(glyph).font(regular(46.0)).color(FAINT));
+        symbol::alone(ui, glyph, regular(46.0), FAINT);
         ui.label(RichText::new(title).font(semibold(19.0)));
         ui.label(RichText::new(hint).color(MUTED));
     });
@@ -510,8 +496,21 @@ pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
 
 /// Returns true when the user wants to retry.
 pub fn failed(ui: &mut Ui, e: &Error) -> bool {
-    empty(ui, icon::WIFI_SLASH, "That didn't work", &e.to_string());
-    ui.vertical_centered(|ui| pill(ui, icon::ARROW_CLOCKWISE, "Try again", false).clicked())
+    // Nobody has to press a button once there is a connection again.
+    if matches!(e, Error::Blocked | Error::Interrupted) {
+        if gstream_api::net::route() != gstream_api::net::Route::Closed {
+            return true;
+        }
+        super::tor::waiting(ui);
+        return false;
+    }
+    empty(
+        ui,
+        icon::WIFI_SLASH,
+        tr("That didn't work"),
+        &crate::i18n::error(e),
+    );
+    ui.vertical_centered(|ui| pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked())
         .inner
 }
 
@@ -552,9 +551,9 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         .images
         .paint(&p, cx.client, image_rect, image.as_ref(), radius)
     {
-        p.text(
+        symbol::paint(
+            &p,
             image_rect.center(),
-            egui::Align2::CENTER_CENTER,
             glyph_of(item.kind),
             regular(width * 0.22),
             FAINT,
@@ -585,13 +584,7 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         let hit = Rect::from_center_size(c, Vec2::splat(40.0));
         let over = ui.rect_contains_pointer(hit);
         p.circle_filled(c, if over { 20.0 } else { 18.0 }, alpha(Color32::WHITE, t));
-        p.text(
-            c + vec2(0.5, 0.0),
-            egui::Align2::CENTER_CENTER,
-            icon::PLAY,
-            filled(17.0),
-            alpha(Color32::BLACK, t),
-        );
+        symbol::paint(&p, c, icon::PLAY, filled(17.0), alpha(Color32::BLACK, t));
         play = r.clicked() && over;
     }
     let y = still.bottom() + 9.0;
@@ -699,13 +692,7 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
     if data.played && !item.is_audio() && item.kind != Kind::MusicAlbum {
         let c = corner + vec2(-10.0, 10.0);
         p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
-        p.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            icon::CHECK,
-            regular(13.0),
-            Color32::WHITE,
-        );
+        symbol::paint(p, c, icon::CHECK, regular(13.0), Color32::WHITE);
     } else if let Some(n) = data.unplayed_item_count.filter(|n| *n > 0) {
         let g = p.layout_no_wrap(n.to_string(), semibold(11.5), Color32::BLACK);
         let w = (g.size().x + 12.0).max(22.0);
@@ -716,13 +703,7 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
     if data.is_favorite {
         let c = rect.left_top() + vec2(19.0, 19.0);
         p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
-        p.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            icon::HEART,
-            filled(12.0),
-            RED,
-        );
+        symbol::paint(p, c, icon::HEART, filled(12.0), RED);
     }
     if let Some(f) = (Item {
         user_data: data.clone(),
@@ -746,14 +727,18 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
 }
 
 pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
-    ui.set_width(236.0);
+    ui.set_width(250.0);
     ui.spacing_mut().item_spacing.y = 1.0;
     let data = cx.data_of(item);
     let container = !item.is_playable();
     if playable(item.kind) {
-        ui.set_width(236.0);
+        ui.set_width(250.0);
         let resume = data.playback_position_ticks > 0 && !data.played;
-        if entry(ui, icon::PLAY, if resume { "Resume" } else { "Play" }) {
+        if entry(
+            ui,
+            icon::PLAY,
+            if resume { tr("Resume") } else { tr("Play") },
+        ) {
             cx.act(Action::Play {
                 item: item.clone(),
                 from_start: false,
@@ -761,7 +746,11 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
             });
         }
         if (resume || item.kind == Kind::Series)
-            && entry(ui, icon::ARROW_COUNTER_CLOCKWISE, "Play from the beginning")
+            && entry(
+                ui,
+                icon::ARROW_COUNTER_CLOCKWISE,
+                tr("Play from the beginning"),
+            )
         {
             cx.act(Action::Play {
                 item: item.clone(),
@@ -769,7 +758,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                 shuffle: false,
             });
         }
-        if container && entry(ui, icon::SHUFFLE, "Shuffle") {
+        if container && entry(ui, icon::SHUFFLE, tr("Shuffle")) {
             cx.act(Action::Play {
                 item: item.clone(),
                 from_start: true,
@@ -777,13 +766,13 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
             });
         }
         if cx.playing.is_some() && !item.is_live_channel() {
-            if entry(ui, icon::QUEUE, "Play next") {
+            if entry(ui, icon::QUEUE, tr("Play next")) {
                 cx.act(Action::Enqueue {
                     item: item.clone(),
                     next: true,
                 });
             }
-            if entry(ui, icon::LIST_PLUS, "Add to queue") {
+            if entry(ui, icon::LIST_PLUS, tr("Add to queue")) {
                 cx.act(Action::Enqueue {
                     item: item.clone(),
                     next: false,
@@ -793,21 +782,21 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         if matches!(
             item.kind,
             Kind::Audio | Kind::MusicAlbum | Kind::MusicArtist
-        ) && entry(ui, icon::SPARKLE, "Instant mix")
+        ) && entry(ui, icon::SPARKLE, tr("Instant mix"))
         {
             cx.act(Action::Mix(item.clone()));
         }
         ui.separator();
     }
     if matches!(item.kind, Kind::Photo | Kind::PhotoAlbum)
-        && entry(ui, icon::SLIDESHOW, "Slideshow")
+        && entry(ui, icon::SLIDESHOW, tr("Slideshow"))
     {
         cx.act(Action::Photos {
             from: item.clone(),
             slideshow: true,
         });
     }
-    if item.kind == Kind::Book && entry(ui, icon::BOOK_OPEN, "Read") {
+    if item.kind == Kind::Book && entry(ui, icon::BOOK_OPEN, tr("Read")) {
         cx.act(Action::Read(item.clone()));
     }
     if !item.is_audio()
@@ -822,9 +811,9 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         )
     {
         let text = if data.played {
-            "Mark as unwatched"
+            tr("Mark as unwatched")
         } else {
-            "Mark as watched"
+            tr("Mark as watched")
         };
         if entry(
             ui,
@@ -842,9 +831,9 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         ui,
         icon::HEART,
         if data.is_favorite {
-            "Remove from favorites"
+            tr("Remove from favorites")
         } else {
-            "Add to favorites"
+            tr("Add to favorites")
         },
     ) {
         cx.act(Action::Favorite(item.clone(), !data.is_favorite));
@@ -855,27 +844,35 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     ) {
         return;
     }
-    if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, "Edit playlist…") {
+    if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, tr("Edit playlist…")) {
         cx.act(Action::Dialog(Dialog::EditPlaylist(item.clone())));
     }
     if playable(item.kind)
         && item.kind != Kind::Playlist
-        && entry(ui, icon::PLAYLIST, "Add to playlist…")
+        && entry(ui, icon::PLAYLIST, tr("Add to playlist…"))
     {
         cx.act(Action::Dialog(Dialog::AddToPlaylist(vec![item.clone()])));
     }
     let policy = &cx.me.policy;
     if (policy.is_administrator || policy.enable_collection_management)
         && matches!(item.kind, Kind::Movie | Kind::Series)
-        && entry(ui, icon::STACK_PLUS, "Add to collection…")
+        && entry(ui, icon::STACK_PLUS, tr("Add to collection…"))
     {
         cx.act(Action::Dialog(Dialog::AddToCollection(item.clone())));
     }
-    if item.kind == Kind::BoxSet && item.can_delete && entry(ui, icon::TRASH, "Delete collection…")
-    {
-        cx.act(Action::Dialog(Dialog::DeleteCollection(item.clone())));
+    if item.kind == Kind::BoxSet {
+        let policy = &cx.me.policy;
+        let fill = policy.is_administrator || policy.enable_collection_management;
+        // Only administrators may change its details, deleting is a permission of its own.
+        let edit = policy.is_administrator || item.can_delete;
+        if fill && entry(ui, icon::PLUS, tr("Add titles…")) {
+            cx.act(Action::Dialog(Dialog::FillCollection(item.clone())));
+        }
+        if edit && entry(ui, icon::PENCIL_SIMPLE, tr("Edit collection…")) {
+            cx.act(Action::Dialog(Dialog::EditCollection(item.clone())));
+        }
     }
-    if playable(item.kind) && entry(ui, icon::SCREENCAST, "Play on another device…") {
+    if playable(item.kind) && entry(ui, icon::SCREENCAST, tr("Play on another device…")) {
         cx.act(Action::Dialog(Dialog::Devices(Some(item.clone()))));
     }
     let link = |kind, id: &str, name: &str| Item {
@@ -886,7 +883,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     };
     if item.kind == Kind::Episode
         && !item.series_id.is_empty()
-        && entry(ui, icon::TELEVISION_SIMPLE, "Go to series")
+        && entry(ui, icon::TELEVISION_SIMPLE, tr("Go to series"))
     {
         cx.go(Route::Detail(link(
             Kind::Series,
@@ -896,7 +893,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     }
     if item.kind == Kind::Audio
         && !item.album_id.is_empty()
-        && entry(ui, icon::VINYL_RECORD, "Go to album")
+        && entry(ui, icon::VINYL_RECORD, tr("Go to album"))
     {
         cx.go(Route::Detail(link(
             Kind::MusicAlbum,
@@ -906,7 +903,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     }
     if let Some(a) = item.artist_items.first().or(item.album_artists.first())
         && matches!(item.kind, Kind::Audio | Kind::MusicAlbum)
-        && entry(ui, icon::USER, "Go to artist")
+        && entry(ui, icon::USER, tr("Go to artist"))
     {
         cx.go(Route::Detail(link(Kind::MusicArtist, &a.id, &a.name)));
     }
@@ -965,7 +962,7 @@ pub fn shelf(
                     if round(
                         ui,
                         icon::CARET_RIGHT,
-                        &format!("{title}: next"),
+                        &tr_with("{title}: next", &[("title", &title)]),
                         32.0,
                         false,
                     )
@@ -978,7 +975,7 @@ pub fn shelf(
                     if round(
                         ui,
                         icon::CARET_LEFT,
-                        &format!("{title}: previous"),
+                        &tr_with("{title}: previous", &[("title", &title)]),
                         32.0,
                         false,
                     )
@@ -1135,13 +1132,7 @@ impl Row<'_> {
             } else {
                 regular(13.5)
             };
-            p.text(
-                c,
-                egui::Align2::CENTER_CENTER,
-                glyph,
-                font,
-                if r.hovered() { TEXT } else { MUTED },
-            );
+            symbol::paint(&p, c, glyph, font, if r.hovered() { TEXT } else { MUTED });
         }
         x += 40.0;
         if self.art {
@@ -1164,13 +1155,7 @@ impl Row<'_> {
             MUTED,
         );
         if cx.data_of(self.item).is_favorite {
-            p.text(
-                pos2(right - 62.0, y),
-                egui::Align2::CENTER_CENTER,
-                icon::HEART,
-                filled(14.0),
-                RED,
-            );
+            symbol::paint(&p, pos2(right - 62.0, y), icon::HEART, filled(14.0), RED);
         }
         let w = right - 84.0 - x;
         if self.sub.is_empty() {
@@ -1270,6 +1255,54 @@ pub fn bar(ui: &mut Ui, width: f32, value: f32, secondary: f32, label: &str) -> 
         pointer,
         rect: track,
     }
+}
+
+/// A setting on a scale, in the look of [`bar`] with its value beside it. Arrow keys move it by
+/// one step.
+pub fn slider(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    text: impl Fn(f32) -> String,
+) {
+    let (min, max) = (*range.start(), *range.end());
+    let part = |v: f32| (v - min) / (max - min);
+    ui.horizontal(|ui| {
+        let b = bar(ui, 160.0, part(*value), 0.0, label);
+        let r = &b.response;
+        let mut wanted = *value;
+        if (r.dragged() || r.clicked())
+            && let Some(f) = b.pointer
+        {
+            wanted = min + f * (max - min);
+        }
+        if r.clicked() || r.drag_started() {
+            r.request_focus();
+            // Keys are only kept from moving the focus once a frame saw it.
+            ui.ctx().request_repaint();
+        }
+        if r.has_focus() {
+            ui.memory_mut(|m| {
+                let filter = egui::EventFilter {
+                    horizontal_arrows: true,
+                    ..Default::default()
+                };
+                m.set_focus_lock_filter(r.id, filter);
+            });
+            ui.input(|i| {
+                wanted += step
+                    * (i.num_presses(egui::Key::ArrowRight) as f32
+                        - i.num_presses(egui::Key::ArrowLeft) as f32);
+            });
+        }
+        *value = (min + ((wanted - min) / step).round() * step).clamp(min, max);
+        ui.add_sized(
+            vec2(44.0, 20.0),
+            egui::Label::new(RichText::new(text(*value)).font(semibold(13.0)).color(TEXT)),
+        );
+    });
 }
 
 /// Labels that may shrink never push other widgets out of the window.

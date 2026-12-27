@@ -94,27 +94,39 @@ pub struct Usage {
     pub artwork: u64,
     pub log: u64,
     pub settings: u64,
+    pub tor: u64,
 }
 
 pub fn usage() -> Usage {
     let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
     Usage {
-        artwork: std::fs::read_dir(config::cache_dir())
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|f| f.metadata().ok())
-            .map(|m| m.len())
-            .sum(),
+        artwork: size_of_folder(&config::cache_dir()),
         log: size(&config::log_path()),
         settings: size(&Config::path()),
+        tor: size_of_folder(&config::tor_dir()),
     }
+}
+
+fn size_of_folder(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| {
+            let m = f.metadata().ok()?;
+            Some(if m.is_dir() {
+                size_of_folder(&f.path())
+            } else {
+                m.len()
+            })
+        })
+        .sum()
 }
 
 pub fn bytes(n: u64) -> String {
     match n {
-        0 => "empty".into(),
-        1..1024 => format!("{n} bytes"),
+        0 => crate::i18n::tr("empty").into(),
+        1..1024 => format!("{n} B"),
         1024..1_048_576 => format!("{:.0} KB", n as f64 / 1024.0),
         _ => format!("{:.1} MB", n as f64 / 1_048_576.0),
     }

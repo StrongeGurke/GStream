@@ -1,11 +1,15 @@
 //! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
 
+use crate::i18n::Language;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use gstream_api::{Conversion, DeviceInfo, SortBy};
 use gstream_player::{PlayerOptions, Quality};
 use serde::{Deserialize, Serialize};
+
+use crate::presence::Discord;
+use crate::ui::equalizer::Preset;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,7 +39,11 @@ pub struct Config {
     pub accounts: Vec<Account>,
     /// Index into `accounts` to sign in with on start.
     pub active: Option<usize>,
+    pub tor: crate::tor::TorMode,
+    pub discord: Discord,
     pub player: PlayerOptions,
+    /// Equalizer presets of the user.
+    pub presets: Vec<Preset>,
     /// `None` picks a quality that suits the GPU.
     pub quality: Option<Quality>,
     /// Bits per second, `None` streams the original.
@@ -47,9 +55,11 @@ pub struct Config {
     pub skip_outro: SkipMode,
     pub skip_back: u32,
     pub skip_forward: u32,
+    pub language: Language,
     pub ui_scale: f32,
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
+    pub taskbar_progress: bool,
     pub check_updates: bool,
     /// Space for posters and backdrops on disk.
     pub artwork_mb: u32,
@@ -142,7 +152,10 @@ impl Default for Config {
             device_id: String::new(),
             accounts: Vec::new(),
             active: None,
+            tor: Default::default(),
+            discord: Default::default(),
             player: PlayerOptions::default(),
+            presets: Vec::new(),
             quality: None,
             max_bitrate: None,
             allow_hevc: true,
@@ -152,9 +165,11 @@ impl Default for Config {
             skip_outro: SkipMode::Button,
             skip_back: 10,
             skip_forward: 30,
+            language: Language::English,
             ui_scale: 1.0,
             reduce_motion: false,
             start_fullscreen: false,
+            taskbar_progress: true,
             check_updates: true,
             artwork_mb: 400,
             show_titles: true,
@@ -182,6 +197,11 @@ pub fn cache_dir() -> PathBuf {
     dir("LOCALAPPDATA").join("cache")
 }
 
+/// What Tor keeps: its list of relays and the ones it starts with. Nothing about the user.
+pub fn tor_dir() -> PathBuf {
+    dir("LOCALAPPDATA").join("tor")
+}
+
 pub fn log_path() -> PathBuf {
     dir("LOCALAPPDATA").join("gstream.log")
 }
@@ -194,15 +214,10 @@ impl Config {
     pub fn load() -> Self {
         let file = std::fs::read(Self::path()).ok();
         let first_run = file.is_none();
-        let mut cfg: Self = file
-            .and_then(|b| {
-                serde_json::from_slice(&b)
-                    .map_err(|e| log::warn!("config is invalid, using defaults: {e}"))
-                    .ok()
-            })
-            .unwrap_or_default();
+        let mut cfg = file.map_or_else(Self::default, |b| Self::parse(&b));
         if first_run {
             cfg.setup = Some(0);
+            cfg.language = Language::Auto;
             cfg.reduce_motion = !crate::system::animations();
             // The closest size on offer that is large enough.
             let text = crate::system::text_scale();
@@ -212,6 +227,7 @@ impl Config {
                 .unwrap_or(1.75);
         }
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
+        cfg.player.migrate();
         cfg.volume = cfg.volume.clamp(0.0, 150.0);
         cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
         if cfg.device_id.is_empty() {
@@ -219,6 +235,19 @@ impl Config {
             cfg.save();
         }
         cfg
+    }
+
+    fn parse(bytes: &[u8]) -> Self {
+        serde_json::from_slice(bytes).unwrap_or_else(|e| {
+            log::warn!("config is invalid, using defaults: {e}");
+            let mut cfg = Self::default();
+            // Whoever had Tor mode on must not go online without it because a file broke.
+            let text = String::from_utf8_lossy(bytes);
+            let tor = text.split_once("\"tor\"").map(|(_, t)| t);
+            let tor = tor.map(|t| t.split('}').next().unwrap_or(t).replace(' ', ""));
+            cfg.tor.enabled = tor.is_some_and(|t| t.contains("\"enabled\":true"));
+            cfg
+        })
     }
 
     pub fn save(&self) {
@@ -267,18 +296,29 @@ impl Config {
         }
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(cache_dir());
+        let _ = std::fs::remove_dir_all(tor_dir());
         let _ = std::fs::remove_file(log_path());
         // These only go when nothing else is in them.
         let _ = std::fs::remove_dir(dir("APPDATA"));
         let _ = std::fs::remove_dir(dir("LOCALAPPDATA"));
     }
 
-    /// Everything but accounts goes back to its default.
+    /// Everything but accounts, language and what the user made goes back to its default.
     pub fn reset_choices(&mut self) {
         *self = Self {
             device_id: std::mem::take(&mut self.device_id),
             accounts: std::mem::take(&mut self.accounts),
             active: self.active,
+            presets: std::mem::take(&mut self.presets),
+            language: self.language,
+            // Must never go online directly just because of this.
+            tor: self.tor.clone(),
+            // Off like at the start, but with the own templates and everything that was private.
+            discord: Discord {
+                enabled: false,
+                template: Discord::default().template,
+                ..std::mem::take(&mut self.discord)
+            },
             ..Self::default()
         };
     }
@@ -340,6 +380,25 @@ mod tests {
             (c.volume, c.player.hdr, c.autoplay_next),
             (40.0, false, true)
         );
+    }
+
+    #[test]
+    fn a_broken_file_doesnt_turn_tor_off() {
+        let mut c = Config::default();
+        c.tor.enabled = true;
+        let text = serde_json::to_string_pretty(&c).unwrap();
+        assert!(
+            Config::parse(&text.as_bytes()[..text.len() / 2])
+                .tor
+                .enabled
+        );
+        assert!(!Config::parse(b"{\"volume\": tr").tor.enabled);
+        c.volume = 3.0;
+        c.discord.enabled = true;
+        c.discord.privacy.libraries.insert("private".into());
+        c.reset_choices();
+        assert!(c.tor.enabled && c.volume == 100.0);
+        assert!(!c.discord.enabled && c.discord.privacy.libraries.len() == 1);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Finding a server and signing in.
 
+use crate::i18n::{tr, tr_with};
 use std::time::Duration;
 
 use eframe::egui::{self, Color32, Key, Rect, RichText, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
@@ -7,6 +8,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{AuthResult, QuickConnect, ServerInfo, User};
 use gstream_api::{Client, Discovered, Error, discover, probe};
 
+use super::symbol;
 use super::widgets::{self as w, chip, input, pill, spin};
 use crate::config::{Account, Config};
 use crate::task::{Load, Rt};
@@ -23,6 +25,8 @@ pub enum Done {
 pub struct Login {
     address: String,
     discovered: Load<Vec<Discovered>>,
+    /// Network route that `discovered` belongs to.
+    route: u64,
     probing: Load<(String, ServerInfo)>,
     server: Option<Server>,
     pub error: Option<String>,
@@ -107,37 +111,39 @@ impl Login {
     }
 
     fn pick_server(&mut self, ui: &mut Ui, rt: &Rt, cfg: &Config, width: f32) -> Option<Done> {
-        if self.discovered.is_idle() {
+        let route = gstream_api::net::epoch();
+        if self.discovered.is_idle() || self.route != route {
+            self.route = route;
             self.discovered = rt.load(async { Ok(discover(Duration::from_secs(3)).await) });
         }
         self.discovered.poll();
         let mut done = None;
 
         if !cfg.accounts.is_empty() {
-            ui.label(RichText::new("Welcome back").font(display(24.0)));
+            ui.label(RichText::new(tr("Welcome back")).font(display(24.0)));
             for (i, a) in cfg.accounts.iter().enumerate() {
                 if tile(ui, icon::USER_CIRCLE, &a.user_name, &a.server_name, width) {
                     done = Some(Done::Resume(i));
                 }
             }
             ui.add_space(8.0);
-            ui.label(RichText::new("Or connect to another server").color(MUTED));
+            ui.label(RichText::new(tr("Or connect to another server")).color(MUTED));
         } else if !self.untitled {
-            ui.label(RichText::new("Connect to your server").font(display(24.0)));
+            ui.label(RichText::new(tr("Connect to your server")).font(display(24.0)));
         }
 
         let edit = input(
             ui,
             "server",
             &mut self.address,
-            "jellyfin.example.com or 192.168.1.10",
+            tr("jellyfin.example.com or 192.168.1.10"),
             false,
             width,
         );
         let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if self.probing.is_pending() {
             busy(ui);
-        } else if (pill(ui, icon::ARROW_RIGHT, "Connect", true).clicked() || enter)
+        } else if (pill(ui, icon::ARROW_RIGHT, tr("Connect"), true).clicked() || enter)
             && !self.address.trim().is_empty()
         {
             self.connect(rt, cfg, self.address.clone());
@@ -157,15 +163,15 @@ impl Login {
                         quick: None,
                     });
                 }
-                Err(e) => self.error = Some(e.to_string()),
+                Err(e) => self.error = Some(crate::i18n::error(&e)),
             },
-            Some(Err(e)) => self.error = Some(e.to_string()),
+            Some(Err(e)) => self.error = Some(crate::i18n::error(&e)),
             None => {}
         }
 
         if let Some(list) = self.discovered.ready().filter(|l| !l.is_empty()) {
             ui.add_space(8.0);
-            ui.label(RichText::new("Found on your network").color(MUTED));
+            ui.label(RichText::new(tr("Found on your network")).color(MUTED));
             let mut pick = None;
             for d in list {
                 if tile(ui, icon::HARD_DRIVES, &d.name, &d.address, width) {
@@ -192,9 +198,12 @@ impl Login {
         s.quick_enabled.poll();
         ui.label(RichText::new(&s.info.server_name).font(display(24.0)));
         ui.label(
-            RichText::new(format!("Jellyfin {}", s.info.version))
-                .font(regular(12.5))
-                .color(FAINT),
+            RichText::new(tr_with(
+                "Jellyfin {version}",
+                &[("version", &s.info.version)],
+            ))
+            .font(regular(12.5))
+            .color(FAINT),
         );
 
         let mut outcome = s.auth.take();
@@ -207,7 +216,9 @@ impl Login {
                     ui.label(RichText::new(&code.code).font(display(46.0)));
                     w::wrapped(
                         ui,
-                        "Enter this code in Jellyfin on a device where you are signed in: Settings → Quick Connect.",
+                        tr(
+                            "Enter this code in Jellyfin on a device where you are signed in: Settings → Quick Connect.",
+                        ),
                         regular(14.0),
                         MUTED,
                     );
@@ -221,7 +232,7 @@ impl Login {
                                 }
                             }
                             Err(Error::Playback(
-                                "The code has expired. Please try again.".into(),
+                                tr("The code has expired. Please try again.").into(),
                             ))
                         });
                     }
@@ -230,7 +241,7 @@ impl Login {
                 _ => busy(ui),
             }
             outcome = outcome.or_else(|| q.auth.take());
-            if pill(ui, icon::PASSWORD, "Use password instead", false).clicked() {
+            if pill(ui, icon::PASSWORD, tr("Use password instead"), false).clicked() {
                 s.quick = None;
             }
         } else {
@@ -245,8 +256,8 @@ impl Login {
                     }
                 });
             }
-            let a = input(ui, "username", &mut s.name, "Username", false, width);
-            let b = input(ui, "password", &mut s.password, "Password", true, width);
+            let a = input(ui, "username", &mut s.name, tr("Username"), false, width);
+            let b = input(ui, "password", &mut s.password, tr("Password"), true, width);
             if picked {
                 // Not earlier: the field drops its focus when a click lands outside of it.
                 b.request_focus();
@@ -258,9 +269,9 @@ impl Login {
             } else {
                 let mut submit = enter;
                 ui.horizontal(|ui| {
-                    submit |= pill(ui, icon::SIGN_IN, "Sign in", true).clicked();
+                    submit |= pill(ui, icon::SIGN_IN, tr("Sign in"), true).clicked();
                     if s.quick_enabled.ready() == Some(&true)
-                        && pill(ui, icon::LIGHTNING, "Quick Connect", false).clicked()
+                        && pill(ui, icon::LIGHTNING, tr("Quick Connect"), false).clicked()
                     {
                         let client = s.client.clone();
                         s.quick = Some(Quick {
@@ -283,7 +294,7 @@ impl Login {
         }
         ui.add_space(4.0);
         if ui
-            .link(RichText::new("Use a different server").color(MUTED))
+            .link(RichText::new(tr("Use a different server")).color(MUTED))
             .clicked()
         {
             back = true;
@@ -308,8 +319,8 @@ impl Login {
             Some(Err(e)) => {
                 s.quick = None;
                 self.error = Some(match e {
-                    Error::Unauthorized => "Wrong username or password.".into(),
-                    e => e.to_string(),
+                    Error::Unauthorized => tr("Wrong username or password.").into(),
+                    e => crate::i18n::error(&e),
                 });
             }
             None => {}
@@ -338,9 +349,9 @@ fn tile(ui: &mut Ui, glyph: &str, title: &str, sub: &str, width: f32) -> bool {
     w::focus_ring(ui.painter(), &r, rect, 18.0);
     let ui = ui.new_child(UiBuilder::new().max_rect(rect));
     let p = ui.painter();
-    p.text(
+    symbol::paint(
+        p,
         pos2(rect.left() + 32.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
         glyph,
         regular(26.0),
         MUTED,

@@ -5,24 +5,28 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{
     self, Align, Color32, ColorImage, CornerRadius, Event, Key, Modifiers, PointerButton, Rect,
-    RichText, ScrollArea, Sense, Slider, TextFormat, TextureHandle, TextureOptions, Ui, UiBuilder,
-    Vec2, pos2, text::LayoutJob, vec2,
+    RichText, ScrollArea, Sense, TextFormat, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    pos2, text::LayoutJob, vec2,
 };
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, Kind};
 use gstream_api::{Client, Error, ItemQuery};
 
 use super::motion;
+use super::symbol;
 use super::widgets::{self as w, chip, pill, round};
-use crate::book::{self, Block, Book, Comic, Span};
+use crate::book::{self, Block, Book, Paged, Span};
 use crate::config::{Paper, Reader};
 use crate::cx::{Action, Cx};
+use crate::i18n::{tr, tr_with};
 use crate::images::{decode, textured};
 use crate::task::{Load, Rt};
 use crate::theme::{self, MUTED, TEXT, ease_out, regular, semibold};
 
 /// Controls hide after this many seconds without the mouse.
 const REST: f64 = 2.5;
+/// Widest page when filling the width.
+const PAGE: f32 = 1100.0;
 const ALL: Rect = Rect {
     min: pos2(0.0, 0.0),
     max: pos2(1.0, 1.0),
@@ -69,6 +73,10 @@ struct Reading {
     saved: i64,
     saved_at: f64,
     turned: (f64, f32),
+    zoom: f32,
+    pan: Vec2,
+    /// Width in pixels in which pages are drawn, the one wanted, and since when.
+    sharp: (u32, u32, f64),
     pages: Pages,
     contents: bool,
 }
@@ -119,6 +127,14 @@ impl Pages {
             let _ = tx.send((key, image));
             ctx.request_repaint();
         });
+    }
+
+    /// The page in whatever size there is.
+    fn any(&self, n: usize) -> Option<&TextureHandle> {
+        let start = format!("{n}@");
+        self.textures
+            .iter()
+            .find_map(|(k, t)| t.as_ref().filter(|_| k.starts_with(&start)))
     }
 
     fn get(&self, key: &str) -> Option<&TextureHandle> {
@@ -187,6 +203,9 @@ impl Viewer {
             saved: start,
             saved_at: 0.0,
             turned: (0.0, 0.0),
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            sharp: (0, 0, 0.0),
             pages: Pages::default(),
             contents: false,
         })))
@@ -308,7 +327,7 @@ fn top_bar(
         egui::Direction::TopDown,
         [Color32::from_black_alpha(200), Color32::TRANSPARENT],
     ));
-    let close = knob(&mut ui, icon::X, "Close", 40.0, false).clicked();
+    let close = knob(&mut ui, icon::X, tr("Close"), 40.0, false).clicked();
     let text = pos2(ui.cursor().left() + 14.0, bar.center().y);
     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -360,14 +379,14 @@ fn sides(ui: &mut Ui, rect: Rect, show: f32, left: bool, right: bool) -> (bool, 
             "left",
             rect.left() + 44.0,
             icon::CARET_LEFT,
-            "Previous",
+            tr("Previous"),
             left,
         ),
         side(
             "right",
             rect.right() - 44.0,
             icon::CARET_RIGHT,
-            "Next",
+            tr("Next"),
             right,
         ),
     )
@@ -409,9 +428,9 @@ impl Photos {
         let Some(item) = self.items.get(self.index).cloned() else {
             let text = if self.all.is_pending() {
                 w::spin(ui.painter(), rect.center(), 16.0, TEXT);
-                "Loading…"
+                tr("Loading…")
             } else {
-                "No photos here"
+                tr("No photos here")
             };
             return top_bar(ui, rect, 1.0, text, "", |_| {});
         };
@@ -522,7 +541,10 @@ impl Photos {
             self.go(last, now);
         }
 
-        let mut facts = vec![format!("{} of {}", self.index + 1, last + 1)];
+        let mut facts = vec![tr_with(
+            "{index} of {last}",
+            &[("index", &(self.index + 1)), ("last", &(last + 1))],
+        )];
         facts.extend(
             item.width
                 .zip(item.height)
@@ -542,11 +564,11 @@ impl Photos {
             } else {
                 icon::CORNERS_OUT
             };
-            if knob(ui, glyph, "Fullscreen (F)", 40.0, false).clicked() {
+            if knob(ui, glyph, tr("Fullscreen (F)"), 40.0, false).clicked() {
                 cx.act(Action::ToggleFullscreen);
             }
             let data = cx.data_of(&item);
-            if knob(ui, icon::HEART, "Favorite", 40.0, data.is_favorite).clicked() {
+            if knob(ui, icon::HEART, tr("Favorite"), 40.0, data.is_favorite).clicked() {
                 cx.act(Action::Favorite(item.clone(), !data.is_favorite));
             }
             if last > 0 {
@@ -555,15 +577,15 @@ impl Photos {
                 } else {
                     icon::PLAY
                 };
-                let button = knob(ui, glyph, "Slideshow (Space)", 40.0, self.slideshow);
+                let button = knob(ui, glyph, tr("Slideshow (Space)"), 40.0, self.slideshow);
                 if button.clicked() {
                     self.slideshow = !self.slideshow;
                     self.since = now;
                 }
-                let timer = knob(ui, icon::TIMER, "Seconds per photo", 40.0, false);
+                let timer = knob(ui, icon::TIMER, tr("Seconds per photo"), 40.0, false);
                 motion::menu(&timer).width(200.0).show(|ui| {
                     for s in [3, 6, 10, 20, 60] {
-                        let text = format!("{s} seconds");
+                        let text = tr_with("{s} seconds", &[("s", &s)]);
                         if w::choice(ui, icon::TIMER, &text, cx.cfg.slide == s) {
                             cx.cfg.slide = s;
                         }
@@ -591,7 +613,7 @@ impl Reading {
     /// As Jellyfin's web client counts: pages of comics, thousandths of books, in milliseconds.
     fn ticks(&self) -> (i64, bool) {
         match self.load.ready() {
-            Some(Ok(Book::Comic(c))) => (self.at as i64 * 10_000, self.at + 1 >= c.len()),
+            Some(Ok(Book::Paged(c))) => (self.at as i64 * 10_000, self.at + 1 >= c.len()),
             Some(Ok(Book::Text(t))) => {
                 let n = t.chapters.len();
                 let part = (self.at as f64 + f64::from(self.inside)) / n as f64;
@@ -624,7 +646,7 @@ impl Reading {
         if self.load.poll() {
             // Continue where somebody stopped reading, here or in the web client.
             match self.load.ready() {
-                Some(Ok(Book::Comic(c))) => {
+                Some(Ok(Book::Paged(c))) => {
                     self.at = ((self.start / 10_000) as usize).min(c.len() - 1);
                 }
                 Some(Ok(Book::Text(t))) => {
@@ -638,7 +660,7 @@ impl Reading {
         }
         self.pages.receive(ui.ctx());
         let problem = match &self.load {
-            Load::Failed(e) => Some(e.to_string()),
+            Load::Failed(e) => Some(crate::i18n::error(e)),
             Load::Ready(Err(e)) => Some(e.clone()),
             _ => None,
         };
@@ -648,11 +670,11 @@ impl Reading {
             ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(rect.height() * 0.36);
-                    ui.label(RichText::new(icon::BOOK_OPEN).size(40.0).color(MUTED));
-                    ui.label(RichText::new("Can't open this book").font(semibold(19.0)));
+                    symbol::alone(ui, icon::BOOK_OPEN, regular(40.0), MUTED);
+                    ui.label(RichText::new(tr("Can't open this book")).font(semibold(19.0)));
                     ui.label(RichText::new(e).color(MUTED));
                     ui.add_space(12.0);
-                    close = pill(ui, icon::X, "Close", true).clicked();
+                    close = pill(ui, icon::X, tr("Close"), true).clicked();
                 });
             });
             return close;
@@ -660,11 +682,11 @@ impl Reading {
         // Borrowed separately from the rest of the state.
         let load = std::mem::take(&mut self.load);
         let close = match load.ready() {
-            Some(Ok(Book::Comic(c))) => self.comic(ui, cx, rect, bars, keys, c),
+            Some(Ok(Book::Paged(c))) => self.paged(ui, cx, rect, bars, keys, c),
             Some(Ok(Book::Text(t))) => self.text(ui, cx, rect, bars, keys, t),
             _ => {
                 w::spin(ui.painter(), rect.center(), 16.0, TEXT);
-                top_bar(ui, rect, 1.0, &title, "Opening…", |_| {})
+                top_bar(ui, rect, 1.0, &title, tr("Opening…"), |_| {})
             }
         };
         self.load = load;
@@ -681,17 +703,18 @@ impl Reading {
         if to != self.at {
             self.turned = (now, if to > self.at { 1.0 } else { -1.0 });
             self.at = to;
+            self.pan = Vec2::ZERO;
         }
     }
 
-    fn comic(
+    fn paged(
         &mut self,
         ui: &mut Ui,
         cx: &mut Cx,
         rect: Rect,
         bars: f32,
         keys: &Keys,
-        c: &Comic,
+        c: &Paged,
     ) -> bool {
         let now = ui.input(|i| i.time);
         let Reader {
@@ -711,13 +734,46 @@ impl Reading {
             1
         };
         let near = self.at.saturating_sub(2)..(self.at + shown + 2).min(c.len());
-        let key = |n: usize| n.to_string();
-        for n in near.clone() {
-            self.pages.want(cx.rt, &key(n), c.page(n));
+        let zoomed = self.zoom > 1.01 && !fit_width;
+        // Drawn pages match the pixels of the screen, once the size has settled.
+        let wanted = c.shape.map_or(0, |shape| {
+            let cell = vec2(rect.width() / shown as f32, rect.height() - 20.0);
+            let width = if fit_width {
+                rect.width().min(PAGE)
+            } else {
+                cell.x.min(cell.y * shape) * self.zoom
+            };
+            (width * ui.ctx().pixels_per_point()).round().min(6000.0) as u32
+        });
+        if wanted != self.sharp.1 {
+            self.sharp.1 = wanted;
+            self.sharp.2 = now;
         }
-        self.pages
-            .textures
-            .retain(|k, _| k.parse().is_ok_and(|n| near.contains(&n)));
+        if self.sharp.0 == 0 || now - self.sharp.2 > 0.15 {
+            self.sharp.0 = wanted;
+        } else if self.sharp.0 != wanted {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(160));
+        }
+        let sharp = self.sharp.0;
+        let key = |n: usize| format!("{n}@{sharp}");
+        // Neighbors of an enlarged page can wait.
+        let load = if zoomed && c.shape.is_some() {
+            self.at..self.at + shown
+        } else {
+            near.clone()
+        };
+        for n in load {
+            self.pages.want(cx.rt, &key(n), c.page(n, sharp));
+        }
+        let complete = (self.at..self.at + shown).all(|n| self.pages.get(&key(n)).is_some());
+        self.pages.textures.retain(|k, _| {
+            k.split_once('@').is_some_and(|(n, size)| {
+                // Other sizes only bridge the time until the right one is drawn.
+                n.parse().is_ok_and(|n: usize| near.contains(&n))
+                    && (!complete || size.parse() == Ok(sharp))
+            })
+        });
 
         let t = ((now - self.turned.0) / f64::from(motion::secs(0.24)).max(0.001)).min(1.0) as f32;
         if t < 1.0 {
@@ -729,14 +785,17 @@ impl Reading {
         let mut area_ui = ui.new_child(UiBuilder::new().id_salt("comic").max_rect(rect));
         area_ui.multiply_opacity(1.0 - away * 0.8);
         let ready: Vec<&TextureHandle> = (self.at..self.at + shown)
-            .filter_map(|n| self.pages.get(&key(n)))
+            .filter_map(|n| {
+                // Until the right one is there, any will do.
+                self.pages.get(&key(n)).or_else(|| self.pages.any(n))
+            })
             .collect();
         if ready.len() < shown {
             w::spin(ui.painter(), rect.center(), 16.0, TEXT);
         } else if fit_width {
             let tex = ready[0];
             let [tw, th] = tex.resolution();
-            let width = rect.width().min(1100.0);
+            let width = rect.width().min(PAGE);
             let size = vec2(width, width * th as f32 / tw.max(1) as f32);
             ScrollArea::vertical()
                 .id_salt(("page", self.at))
@@ -749,18 +808,24 @@ impl Reading {
                         .add(textured(r, CornerRadius::ZERO, tex, ALL, 1.0));
                 });
         } else {
-            let full = rect.shrink2(vec2(0.0, 10.0));
+            let whole = rect.shrink2(vec2(0.0, 10.0));
+            let full = Rect::from_center_size(whole.center() + self.pan, whole.size() * self.zoom);
             let half = vec2(full.width() / shown as f32, full.height());
             let cell = Rect::from_min_size(full.min, half);
             let sizes: Vec<Vec2> = ready.iter().map(|t| fit(t.resolution(), cell)).collect();
             let total: f32 = sizes.iter().map(|s| s.x).sum();
-            let mut x = full.center().x - total / 2.0;
+            let ppp = ui.ctx().pixels_per_point();
+            let snap = |v: f32| (v * ppp).round() / ppp;
+            let mut x = snap(full.center().x - total / 2.0);
             let mut order: Vec<usize> = (0..shown).collect();
             if right_to_left {
                 order.reverse();
             }
             for i in order {
-                let r = Rect::from_min_size(pos2(x, full.center().y - sizes[i].y / 2.0), sizes[i]);
+                let r = Rect::from_min_size(
+                    pos2(x, snap(full.center().y - sizes[i].y / 2.0)),
+                    sizes[i],
+                );
                 area_ui.painter().add(textured(
                     r.translate(shift),
                     CornerRadius::ZERO,
@@ -781,7 +846,38 @@ impl Reading {
         };
         left |= keys.previous;
         right |= keys.next;
+        let (mut zoom, pointer) = ui.input(|i| (self.zoom * i.zoom_delta(), i.pointer.hover_pos()));
+        for (k, by) in [(Key::Plus, 1.25), (Key::Equals, 1.25), (Key::Minus, 0.8)] {
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, k)) {
+                zoom *= by;
+            }
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Num0)) {
+            zoom = 1.0;
+        }
         if !fit_width {
+            let r = ui.interact(rect, ui.scope_id().with("page"), Sense::click_and_drag());
+            if r.double_clicked() {
+                zoom = if zoomed { 1.0 } else { 2.0 };
+            }
+            if r.dragged() {
+                self.pan += r.drag_delta();
+            }
+            let zoom = zoom.clamp(1.0, 6.0);
+            if zoom != self.zoom {
+                let from = pointer.unwrap_or(rect.center()) - rect.center();
+                self.pan = from - (from - self.pan) * (zoom / self.zoom);
+                self.zoom = zoom;
+                ui.ctx().request_repaint();
+            }
+            if zoomed {
+                // The wheel moves the enlarged page.
+                self.pan += ui.input(|i| i.smooth_scroll_delta());
+            }
+            let room = rect.size() * (self.zoom - 1.0) / 2.0;
+            self.pan = self.pan.clamp(-room, room);
+        }
+        if !fit_width && !zoomed {
             // One notch of the wheel is one page.
             let wheel: f32 = ui.input(|i| {
                 i.events
@@ -816,26 +912,40 @@ impl Reading {
             self.turn(last, now);
         }
 
-        let sub = format!("Page {} of {}", self.at + 1, c.len());
+        let sub = tr_with(
+            "Page {at} of {value}",
+            &[("at", &(self.at + 1)), ("value", &c.len())],
+        );
         let title = self.item.name.clone();
         self.page_slider(ui, rect, bars, last, now);
         top_bar(ui, rect, bars, &title, &sub, |ui| {
-            if knob(ui, icon::CORNERS_OUT, "Fullscreen (F)", 40.0, false).clicked() {
+            if knob(ui, icon::CORNERS_OUT, tr("Fullscreen (F)"), 40.0, false).clicked() {
                 cx.act(Action::ToggleFullscreen);
+            }
+            if !fit_width {
+                let glyph = if zoomed {
+                    icon::MAGNIFYING_GLASS_MINUS
+                } else {
+                    icon::MAGNIFYING_GLASS_PLUS
+                };
+                if knob(ui, glyph, tr("Zoom (+ and -)"), 40.0, zoomed).clicked() {
+                    self.zoom = if zoomed { 1.0 } else { 2.0 };
+                    self.pan = Vec2::ZERO;
+                }
             }
             let reader = &mut cx.cfg.reader;
             for (glyph, tip, value) in [
                 (
                     icon::ARROWS_HORIZONTAL,
-                    "Fill the width",
+                    tr("Fill the width"),
                     &mut reader.fit_width,
                 ),
                 (
                     icon::ARROW_FAT_LEFT,
-                    "Read from right to left",
+                    tr("Read from right to left"),
                     &mut reader.right_to_left,
                 ),
-                (icon::BOOK_OPEN, "Two pages", &mut reader.spread),
+                (icon::BOOK_OPEN, tr("Two pages"), &mut reader.spread),
             ] {
                 if knob(ui, glyph, tip, 40.0, *value).clicked() {
                     *value = !*value;
@@ -861,11 +971,18 @@ impl Reading {
         ui.multiply_opacity(show);
         ui.painter()
             .rect_filled(area, 17.0, Color32::from_black_alpha(190));
-        ui.spacing_mut().slider_width = width;
-        let mut page = self.at + 1;
-        let r = ui.add(Slider::new(&mut page, 1..=last + 1).show_value(false));
-        r.widget_info(|| egui::WidgetInfo::slider(true, page as f64, "Page"));
-        self.turn(page - 1, now);
+        let b = w::bar(
+            &mut ui,
+            width,
+            self.at as f32 / last.max(1) as f32,
+            0.0,
+            tr("Page"),
+        );
+        if (b.response.clicked() || b.response.dragged())
+            && let Some(f) = b.pointer
+        {
+            self.turn((f * last as f32).round() as usize, now);
+        }
     }
 
     fn text(
@@ -930,7 +1047,7 @@ impl Reading {
                                 .size(13.0)
                                 .color(ink.gamma_multiply(0.6)),
                         );
-                        if pill(ui, icon::ARROW_RIGHT, "Next chapter", true).clicked() {
+                        if pill(ui, icon::ARROW_RIGHT, tr("Next chapter"), true).clicked() {
                             turn = Some(self.at + 1);
                         }
                     }
@@ -971,24 +1088,31 @@ impl Reading {
         let sub = format!("{}  ·  {done}%", chapter.title);
         let title = self.item.name.clone();
         let close = top_bar(ui, rect, bars, &title, &sub, |ui| {
-            if knob(ui, icon::CORNERS_OUT, "Fullscreen (F)", 40.0, false).clicked() {
+            if knob(ui, icon::CORNERS_OUT, tr("Fullscreen (F)"), 40.0, false).clicked() {
                 cx.act(Action::ToggleFullscreen);
             }
-            let look = knob(ui, icon::TEXT_AA, "Text", 40.0, false);
+            let look = knob(ui, icon::TEXT_AA, tr("Text"), 40.0, false);
             motion::menu(&look)
                 .width(280.0)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show(|ui| {
                     let reader = &mut cx.cfg.reader;
-                    ui.label(RichText::new("Size").size(12.0).color(MUTED));
-                    ui.add(Slider::new(&mut reader.size, 13.0..=34.0).step_by(1.0));
-                    ui.label(RichText::new("Paper").size(12.0).color(MUTED));
+                    ui.label(RichText::new(tr("Size")).size(12.0).color(MUTED));
+                    w::slider(
+                        ui,
+                        tr("Text size"),
+                        &mut reader.size,
+                        13.0..=34.0,
+                        1.0,
+                        |v| format!("{v:.0}"),
+                    );
+                    ui.label(RichText::new(tr("Paper")).size(12.0).color(MUTED));
                     ui.horizontal(|ui| {
                         for (name, p) in [
-                            ("Black", Paper::Black),
-                            ("Gray", Paper::Gray),
-                            ("Sepia", Paper::Sepia),
-                            ("White", Paper::White),
+                            (tr("Black"), Paper::Black),
+                            (tr("Gray"), Paper::Gray),
+                            (tr("Sepia"), Paper::Sepia),
+                            (tr("White"), Paper::White),
                         ] {
                             if chip(ui, name, reader.paper == p).clicked() {
                                 reader.paper = p;
@@ -996,7 +1120,7 @@ impl Reading {
                         }
                     });
                 });
-            let list = knob(ui, icon::LIST_BULLETS, "Chapters", 40.0, self.contents);
+            let list = knob(ui, icon::LIST_BULLETS, tr("Chapters"), 40.0, self.contents);
             let menu = motion::menu(&list).width(340.0).show(|ui| {
                 ScrollArea::vertical()
                     .max_height(420.0)

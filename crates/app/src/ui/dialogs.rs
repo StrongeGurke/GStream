@@ -5,10 +5,14 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, RemoteSubtitle, Session, SyncGroup};
 use gstream_api::{Error, ItemQuery};
 
+use super::collection;
+use super::equalizer;
 use super::motion::Sheet;
 use super::privacy;
+use super::symbol;
 use super::widgets::{self as w, chip, entry, input, labels, pill, round};
 use crate::cx::{Action, Cx, Dialog};
+use crate::i18n::{tr, tr_with};
 use crate::playback::Playback;
 use crate::sync::Sync;
 use crate::task::Load;
@@ -34,6 +38,11 @@ pub struct DialogState {
     left: Option<String>,
     /// Current password, new one, and again.
     secret: [String; 3],
+    equalizer: equalizer::Panel,
+    /// New name of the group while it is typed.
+    new_name: Option<String>,
+    collection: collection::Editor,
+    adder: collection::Adder,
 }
 
 pub enum Step {
@@ -64,6 +73,10 @@ impl DialogState {
             public: Load::Idle,
             left: None,
             secret: Default::default(),
+            equalizer: Default::default(),
+            new_name: None,
+            collection: Default::default(),
+            adder: Default::default(),
         }
     }
 
@@ -79,7 +92,11 @@ impl DialogState {
         let shown = sheet.show(ctx, "dialog", |ui| {
             let wide = matches!(
                 self.kind,
-                Dialog::Overview(..) | Dialog::Shortcuts | Dialog::Report(_)
+                Dialog::Overview(..)
+                    | Dialog::Shortcuts
+                    | Dialog::Report(_)
+                    | Dialog::Equalizer
+                    | Dialog::FillCollection(_)
             );
             ui.set_width(
                 if wide { 600.0_f32 } else { 430.0 }.min(ctx.content_rect().width() - 90.0),
@@ -87,7 +104,7 @@ impl DialogState {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(self.title()).font(display(21.0)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = round(ui, icon::X, "Close (Esc)", 34.0, false).clicked();
+                    close = round(ui, icon::X, tr("Close (Esc)"), 34.0, false).clicked();
                 });
             });
             ui.add_space(6.0);
@@ -127,7 +144,7 @@ impl DialogState {
                     close: self.close_when_done,
                 };
             }
-            Some(Err(e)) => self.error = Some(e.to_string()),
+            Some(Err(e)) => self.error = Some(crate::i18n::error(&e)),
             None => {}
         }
         Step::Open
@@ -135,20 +152,24 @@ impl DialogState {
 
     pub fn title(&self) -> &str {
         match &self.kind {
-            Dialog::AddToPlaylist(_) => "Add to playlist",
-            Dialog::AddToCollection(_) => "Add to collection",
-            Dialog::Password => "Change password",
-            Dialog::EditPlaylist(_) => "Edit playlist",
-            Dialog::DeleteCollection(_) => "Delete collection",
-            Dialog::Devices(Some(_)) => "Play on…",
-            Dialog::Devices(None) => "Devices",
-            Dialog::SyncPlay => "Watch together",
-            Dialog::QuickConnect => "Quick Connect",
-            Dialog::Subtitles(_) => "Find subtitles",
+            Dialog::AddToPlaylist(_) => tr("Add to playlist"),
+            Dialog::AddToCollection(_) => tr("Add to collection"),
+            Dialog::Password => tr("Change password"),
+            Dialog::EditPlaylist(_) => tr("Edit playlist"),
+            Dialog::EditCollection(_) => tr("Edit collection"),
+            Dialog::FillCollection(_) => tr("Add titles"),
+            Dialog::Devices(Some(_)) => tr("Play on…"),
+            Dialog::Devices(None) => tr("Devices"),
+            Dialog::SyncPlay => tr("Watch together"),
+            Dialog::Equalizer => tr("Equalizer"),
+            Dialog::QuickConnect => tr("Quick Connect"),
+            Dialog::Subtitles(_) => tr("Find subtitles"),
             Dialog::Overview(title, _) => title,
-            Dialog::Shortcuts => "Keyboard shortcuts",
+            Dialog::Shortcuts => tr("Keyboard shortcuts"),
+            Dialog::Tor => tr("Tor mode"),
+            Dialog::Discord => "Discord",
             Dialog::Erase(kind) => privacy::title(*kind),
-            Dialog::Report(_) => "Diagnostic report",
+            Dialog::Report(_) => tr("Diagnostic report"),
         }
     }
 
@@ -160,18 +181,39 @@ impl DialogState {
             }
             Dialog::AddToCollection(item) => self.add_to(ui, cx, "BoxSet", vec![item.id]),
             Dialog::Password => self.password(ui, cx),
+            Dialog::Tor => super::tor::panel(ui, cx),
+            Dialog::Discord => super::discord::panel(ui, cx),
             Dialog::EditPlaylist(item) => self.edit_playlist(ui, cx, &item),
-            Dialog::DeleteCollection(item) => {
-                let text = "The movies and shows in it stay in your library.";
-                w::wrapped(ui, text, regular(14.0), MUTED);
-                self.delete_list(ui, cx, &item);
+            Dialog::EditCollection(item) => {
+                let admin = cx.me.policy.is_administrator;
+                if admin
+                    && !self.action.is_pending()
+                    && let Some(job) = self.collection.show(ui, cx, &item)
+                {
+                    self.error = None;
+                    self.action = job;
+                }
+                if item.can_delete {
+                    if admin {
+                        ui.separator();
+                    } else {
+                        let text =
+                            tr("Only administrators can change name, description and picture.");
+                        w::wrapped(ui, text, regular(13.0), MUTED);
+                    }
+                    let text = tr("The movies and shows in it stay in your library.");
+                    w::wrapped(ui, text, regular(13.0), MUTED);
+                    self.delete_list(ui, cx, &item);
+                }
             }
+            Dialog::FillCollection(item) => self.adder.show(ui, cx, &item),
             Dialog::Devices(item) => self.devices(ui, cx, item.as_ref()),
             Dialog::SyncPlay => self.sync_play(ui, cx, pb, sync),
+            Dialog::Equalizer => self.equalizer.show(ui, cx),
             Dialog::QuickConnect => {
                 w::wrapped(
                     ui,
-                    "Enter the code shown on the device you want to sign in.",
+                    tr("Enter the code shown on the device you want to sign in."),
                     regular(14.0),
                     MUTED,
                 );
@@ -179,7 +221,7 @@ impl DialogState {
                     ui,
                     "qc-code",
                     &mut self.text,
-                    "6-digit code",
+                    tr("6-digit code"),
                     false,
                     ui.available_width(),
                 );
@@ -187,16 +229,16 @@ impl DialogState {
                     e.request_focus();
                 }
                 let enter = e.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if (pill(ui, icon::CHECK, "Approve", true).clicked() || enter)
+                if (pill(ui, icon::CHECK, tr("Approve"), true).clicked() || enter)
                     && !self.text.trim().is_empty()
                 {
                     let (c, code) = (cx.client.clone(), self.text.trim().to_owned());
                     self.error = None;
                     self.action = cx.rt.load(async move {
                         match c.quick_connect_authorize(&code).await {
-                            Ok(()) => Ok("Device signed in".into()),
+                            Ok(()) => Ok(tr("Device signed in").into()),
                             Err(Error::NotFound) => Err(Error::Playback(
-                                "This code is unknown or has expired.".into(),
+                                tr("This code is unknown or has expired.").into(),
                             )),
                             Err(e) => Err(e),
                         }
@@ -265,7 +307,7 @@ impl DialogState {
                         }
                     });
             }
-            Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
             _ => {
                 ui.spinner();
             }
@@ -276,14 +318,15 @@ impl DialogState {
             "new-list",
             &mut self.text,
             if playlist {
-                "New playlist"
+                tr("New playlist")
             } else {
-                "New collection"
+                tr("New collection")
             },
             false,
             width,
         );
-        let create = pill(ui, icon::PLUS, "Create", true).clicked() && !self.text.trim().is_empty();
+        let create =
+            pill(ui, icon::PLUS, tr("Create"), true).clicked() && !self.text.trim().is_empty();
         if target.is_none() && !create {
             return;
         }
@@ -301,13 +344,17 @@ impl DialogState {
                 (None, true) => c.create_playlist(&name, &ids).await.map(|()| name),
                 (None, false) => c.create_collection(&name, &ids).await.map(|()| name),
             }?;
-            Ok(format!("Added to {shown}"))
+            Ok(tr_with("Added to {shown}", &[("shown", &shown)]))
         });
     }
 
     fn password(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let width = ui.available_width();
-        let hints = ["Current password", "New password", "New password again"];
+        let hints = [
+            tr("Current password"),
+            tr("New password"),
+            tr("New password again"),
+        ];
         for (i, hint) in hints.into_iter().enumerate() {
             let e = input(
                 ui,
@@ -324,9 +371,9 @@ impl DialogState {
         let [old, new, again] = &self.secret;
         let same = new == again;
         if !again.is_empty() && !same {
-            w::wrapped(ui, "The new passwords differ.", regular(13.0), MUTED);
+            w::wrapped(ui, tr("The new passwords differ."), regular(13.0), MUTED);
         }
-        if pill(ui, icon::CHECK, "Change password", true).clicked()
+        if pill(ui, icon::CHECK, tr("Change password"), true).clicked()
             && same
             && !new.is_empty()
             && !self.action.is_pending()
@@ -335,9 +382,9 @@ impl DialogState {
             self.error = None;
             self.action = cx.rt.load(async move {
                 match c.set_password(&old, &new).await {
-                    Ok(()) => Ok("Password changed".into()),
+                    Ok(()) => Ok(tr("Password changed").into()),
                     Err(Error::Forbidden | Error::Unauthorized) => Err(Error::Playback(
-                        "The current password is wrong, or you can't change it.".into(),
+                        tr("The current password is wrong, or you can't change it.").into(),
                     )),
                     Err(e) => Err(e),
                 }
@@ -356,33 +403,34 @@ impl DialogState {
             ui,
             "list-name",
             &mut self.text,
-            "Name",
+            tr("Name"),
             false,
             ui.available_width(),
         );
         match &mut self.public {
             Load::Ready(public) => {
                 ui.horizontal(|ui| {
-                    w::toggle(ui, public, "Public");
-                    ui.label("Everybody on this server can see it");
+                    w::toggle(ui, public, tr("Public"));
+                    ui.label(tr("Everybody on this server can see it"));
                 });
                 let public = *public;
                 ui.add_space(4.0);
-                if pill(ui, icon::CHECK, "Save", true).clicked() && !self.text.trim().is_empty() {
+                if pill(ui, icon::CHECK, tr("Save"), true).clicked() && !self.text.trim().is_empty()
+                {
                     let (c, id) = (cx.client.clone(), item.id.clone());
                     let name = self.text.trim().to_owned();
                     self.error = None;
                     self.action = cx.rt.load(async move {
                         c.update_playlist(&id, &name, public).await?;
-                        Ok("Playlist saved".into())
+                        Ok(tr("Playlist saved").into())
                     });
                 }
             }
             Load::Failed(Error::Forbidden | Error::NotFound) => {
-                let text = "Only the owner can change this playlist.";
+                let text = tr("Only the owner can change this playlist.");
                 w::wrapped(ui, text, regular(14.0), MUTED);
             }
-            Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
             _ => {
                 ui.spinner();
             }
@@ -395,16 +443,16 @@ impl DialogState {
 
     fn delete_list(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
         ui.horizontal(|ui| {
-            w::toggle(ui, &mut self.sure, "Delete");
-            ui.label(format!("Delete “{}” for good", item.name));
+            w::toggle(ui, &mut self.sure, tr("Delete"));
+            ui.label(tr_with("Delete “{name}” for good", &[("name", &item.name)]));
         });
-        if self.sure && w::danger(ui, icon::TRASH, "Delete").clicked() {
+        if self.sure && w::danger(ui, icon::TRASH, tr("Delete")).clicked() {
             let (c, item) = (cx.client.clone(), item.clone());
             self.left = Some(item.id.clone());
             self.error = None;
             self.action = cx.rt.load(async move {
                 c.delete_list(&item).await?;
-                Ok(format!("Deleted {}", item.name))
+                Ok(tr_with("Deleted {name}", &[("name", &item.name)]))
             });
         }
     }
@@ -421,11 +469,13 @@ impl DialogState {
             Load::Ready(list) if list.is_empty() => {
                 w::wrapped(
                     ui,
-                    "No other devices right now. Open Jellyfin on your TV, phone or browser and try again.",
+                    tr(
+                        "No other devices right now. Open Jellyfin on your TV, phone or browser and try again.",
+                    ),
                     regular(14.0),
                     MUTED,
                 );
-                again = pill(ui, icon::ARROW_CLOCKWISE, "Look again", false).clicked();
+                again = pill(ui, icon::ARROW_CLOCKWISE, tr("Look again"), false).clicked();
             }
             Load::Ready(list) => {
                 let height = (ui.ctx().content_rect().height() - 260.0).clamp(120.0, 420.0);
@@ -436,7 +486,7 @@ impl DialogState {
                         for s in list {
                             ui.push_id(&s.id, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(icon::MONITOR).size(24.0).color(MUTED));
+                                    symbol::alone(ui, icon::MONITOR, regular(24.0), MUTED);
                                     ui.vertical(|ui| {
                                         ui.spacing_mut().item_spacing.y = 2.0;
                                         ui.label(
@@ -453,22 +503,27 @@ impl DialogState {
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             if let Some(i) = item {
-                                                if pill(ui, icon::PLAY, "Play", true).clicked() {
+                                                if pill(ui, icon::PLAY, tr("Play"), true).clicked()
+                                                {
                                                     command =
                                                         Some((s.id.clone(), "", Some(i.clone())));
                                                 }
                                             } else if s.now_playing_item.is_some() {
                                                 for (g, tip, cmd) in [
-                                                    (icon::STOP, "Stop", "Stop"),
-                                                    (icon::SKIP_FORWARD, "Next", "NextTrack"),
+                                                    (icon::STOP, tr("Stop"), "Stop"),
+                                                    (icon::SKIP_FORWARD, tr("Next"), "NextTrack"),
                                                     (
                                                         icon::PLAY_PAUSE,
-                                                        "Play or pause",
+                                                        tr("Play or pause"),
                                                         "PlayPause",
                                                     ),
-                                                    (icon::SKIP_BACK, "Previous", "PreviousTrack"),
-                                                    (icon::SPEAKER_HIGH, "Louder", "+"),
-                                                    (icon::SPEAKER_LOW, "Quieter", "-"),
+                                                    (
+                                                        icon::SKIP_BACK,
+                                                        tr("Previous"),
+                                                        "PreviousTrack",
+                                                    ),
+                                                    (icon::SPEAKER_HIGH, tr("Louder"), "+"),
+                                                    (icon::SPEAKER_LOW, tr("Quieter"), "-"),
                                                 ] {
                                                     if round(ui, g, tip, 36.0, true).clicked() {
                                                         command = Some((s.id.clone(), cmd, None));
@@ -481,14 +536,14 @@ impl DialogState {
                             });
                         }
                     });
-                again = pill(ui, icon::ARROW_CLOCKWISE, "Refresh", false).clicked();
+                again = pill(ui, icon::ARROW_CLOCKWISE, tr("Refresh"), false).clicked();
                 if item.is_none() {
                     let width = ui.available_width();
                     input(
                         ui,
                         "message",
                         &mut self.text,
-                        "Show a message on…",
+                        tr("Show a message on…"),
                         false,
                         width,
                     );
@@ -503,7 +558,7 @@ impl DialogState {
                     }
                 }
             }
-            Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
             _ => {
                 ui.spinner();
             }
@@ -526,14 +581,14 @@ impl DialogState {
                         .map(|i| i.id.clone())
                         .collect();
                     c.remote_play(&session, &ids, 0, q.start).await?;
-                    Ok("Playing on the other device".into())
+                    Ok(tr("Playing on the other device").into())
                 } else {
                     match cmd {
                         "+" => c.general_command(&session, "VolumeUp", None).await?,
                         "-" => c.general_command(&session, "VolumeDown", None).await?,
                         "message" => {
                             c.send_message(&session, &text).await?;
-                            return Ok("Message sent".into());
+                            return Ok(tr("Message sent").into());
                         }
                         _ => c.remote_command(&session, cmd).await?,
                     }
@@ -549,25 +604,34 @@ impl DialogState {
         self.close_when_done = false;
         let c = cx.client.clone();
         if let Some(g) = &sync.group {
-            ui.label(RichText::new(&g.group_name).font(semibold(17.0)));
+            if !self.rename_group(ui, cx, pb, sync) {
+                return;
+            }
             let state = if sync.state.is_empty() {
                 &g.state
             } else {
                 &sync.state
+            };
+            let state = match state.as_str() {
+                "Idle" => tr("Nothing playing"),
+                "Waiting" => tr("Waiting for everyone"),
+                "Paused" => tr("Paused"),
+                "Playing" => tr("Playing"),
+                other => other,
             };
             ui.label(
                 RichText::new(format!("{state}  ·  {}", g.participants.join(", "))).color(MUTED),
             );
             w::wrapped(
                 ui,
-                "Anything you play now plays for everyone. Pausing and seeking stay in sync.",
+                tr("Anything you play now plays for everyone. Pausing and seeking stay in sync."),
                 regular(13.5),
                 MUTED,
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if pb.is_video()
                     && pb.playlist_item.is_none()
-                    && pill(ui, icon::PLAY, "Share what I'm watching", true).clicked()
+                    && pill(ui, icon::PLAY, tr("Share what I'm watching"), true).clicked()
                 {
                     let ids: Vec<String> = pb.queue.iter().map(|i| i.id.clone()).collect();
                     let (index, at, c) = (pb.index, pb.state.position, c.clone());
@@ -575,7 +639,7 @@ impl DialogState {
                         c.sync_queue(&ids, index, at).await.map(|()| String::new())
                     });
                 }
-                if pill(ui, icon::SIGN_OUT, "Leave group", false).clicked() {
+                if pill(ui, icon::SIGN_OUT, tr("Leave group"), false).clicked() {
                     self.groups = Load::Idle;
                     self.action = cx
                         .rt
@@ -587,7 +651,7 @@ impl DialogState {
         if cx.me.policy.sync_play_access == "None" {
             w::wrapped(
                 ui,
-                "Your account isn't allowed to use SyncPlay on this server.",
+                tr("Your account isn't allowed to use SyncPlay on this server."),
                 regular(14.0),
                 MUTED,
             );
@@ -602,7 +666,7 @@ impl DialogState {
         match &self.groups {
             Load::Ready(g) if g.is_empty() => w::wrapped(
                 ui,
-                "No groups yet. Create one and invite your friends.",
+                tr("No groups yet. Create one and invite your friends."),
                 regular(14.0),
                 MUTED,
             ),
@@ -617,20 +681,22 @@ impl DialogState {
                     }
                 }
             }
-            Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
             _ => {
                 ui.spinner();
             }
         }
         if let Some(id) = join {
+            self.error = None;
             let c = c.clone();
             self.action = cx
                 .rt
                 .load(async move { c.sync_join(&id).await.map(|()| String::new()) });
         }
         if cx.me.policy.sync_play_access != "JoinGroups" {
-            let own = format!("{}'s group", cx.me.name);
-            input(
+            let own = tr_with("Group of {name}", &[("name", &cx.me.name)]);
+            w::wrapped(ui, tr("Name of a new group"), semibold(13.0), MUTED);
+            let field = input(
                 ui,
                 "group",
                 &mut self.text,
@@ -638,23 +704,104 @@ impl DialogState {
                 false,
                 ui.available_width(),
             );
+            shorten(&mut self.text);
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             ui.horizontal(|ui| {
-                if pill(ui, icon::PLUS, "New group", true).clicked() {
+                let busy = self.action.is_pending();
+                if (pill(ui, icon::PLUS, tr("Create group"), true).clicked() || enter) && !busy {
+                    self.error = None;
                     let typed = self.text.trim();
                     let name = if typed.is_empty() {
                         own
                     } else {
                         typed.to_owned()
                     };
+                    self.text.clear();
                     self.action = cx
                         .rt
                         .load(async move { c.sync_create(&name).await.map(|()| String::new()) });
                 }
-                if pill(ui, icon::ARROW_CLOCKWISE, "Refresh", false).clicked() {
+                if pill(ui, icon::ARROW_CLOCKWISE, tr("Refresh"), false).clicked() {
                     self.groups = Load::Idle;
                 }
             });
         }
+    }
+
+    /// Name of the group, or the field to change it. Returns whether the rest should be shown.
+    fn rename_group(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, sync: &Sync) -> bool {
+        let Some(g) = &sync.group else { return true };
+        let Some(name) = &mut self.new_name else {
+            let mut start = false;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&g.group_name).font(semibold(17.0)));
+                start = round(ui, icon::PENCIL_SIMPLE, tr("Rename group"), 32.0, false).clicked();
+            });
+            if start {
+                self.error = None;
+                self.new_name = Some(g.group_name.clone());
+            }
+            return true;
+        };
+        // Jellyfin can't rename a group. Starting a new one is the same only while nobody else
+        // would be left behind.
+        if g.participants.len() > 1 {
+            let text = tr(
+                "Jellyfin can't rename a group while others are in it. Once you're alone in the group, you can change its name.",
+            );
+            w::wrapped(ui, text, regular(14.0), MUTED);
+            if pill(ui, icon::ARROW_LEFT, tr("Back"), false).clicked() {
+                self.new_name = None;
+            }
+            return false;
+        }
+        let field = input(
+            ui,
+            "group-name",
+            name,
+            tr("Name of the group"),
+            false,
+            ui.available_width(),
+        );
+        shorten(name);
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let wanted = name.trim().to_owned();
+        let old = g.group_name.clone();
+        let mut done = false;
+        ui.horizontal(|ui| {
+            if self.action.is_pending() {
+                w::spinner(ui);
+                return;
+            }
+            let save = pill(ui, icon::CHECK, tr("Rename"), true).clicked() || enter;
+            if save && !wanted.is_empty() {
+                done = true;
+                if wanted != old {
+                    let c = cx.client.clone();
+                    let queue: Vec<String> = pb.queue.iter().map(|i| i.id.clone()).collect();
+                    let shared = pb.playlist_item.is_some();
+                    let (index, at) = (pb.index, pb.state.position);
+                    self.error = None;
+                    self.action = cx.rt.load(async move {
+                        c.sync_command("Leave").await?;
+                        if let Err(e) = c.sync_create(&wanted).await {
+                            // Better the old name than no group.
+                            c.sync_create(&old).await?;
+                            return Err(e);
+                        }
+                        if shared {
+                            c.sync_queue(&queue, index, at).await?;
+                        }
+                        Ok(tr("Group renamed").into())
+                    });
+                }
+            }
+            done |= pill(ui, icon::X, tr("Cancel"), false).clicked();
+        });
+        if done {
+            self.new_name = None;
+        }
+        false
     }
 
     fn find_subtitles(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
@@ -664,16 +811,16 @@ impl DialogState {
         let before = self.text.clone();
         ui.horizontal_wrapped(|ui| {
             for (name, code) in [
-                ("English", "eng"),
-                ("German", "ger"),
-                ("French", "fre"),
-                ("Spanish", "spa"),
-                ("Italian", "ita"),
-                ("Portuguese", "por"),
-                ("Dutch", "dut"),
-                ("Polish", "pol"),
-                ("Turkish", "tur"),
-                ("Japanese", "jpn"),
+                (tr("English"), "eng"),
+                (tr("German"), "ger"),
+                (tr("French"), "fre"),
+                (tr("Spanish"), "spa"),
+                (tr("Italian"), "ita"),
+                (tr("Portuguese"), "por"),
+                (tr("Dutch"), "dut"),
+                (tr("Polish"), "pol"),
+                (tr("Turkish"), "tur"),
+                (tr("Japanese"), "jpn"),
             ] {
                 if chip(ui, name, self.text == code).clicked() {
                     self.text = code.into();
@@ -692,7 +839,7 @@ impl DialogState {
             Load::Ready(l) if l.is_empty() => {
                 w::wrapped(
                     ui,
-                    "Nothing found. The server needs a subtitle provider plugin for this.",
+                    tr("Nothing found. The server needs a subtitle provider plugin for this."),
                     regular(14.0),
                     MUTED,
                 );
@@ -715,7 +862,7 @@ impl DialogState {
                         }
                     });
             }
-            Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
             _ => {
                 ui.spinner();
             }
@@ -725,7 +872,7 @@ impl DialogState {
             self.action = cx.rt.load(async move {
                 c.download_subtitle(&id, &sub)
                     .await
-                    .map(|()| "Subtitle added. Reopen the video to select it.".into())
+                    .map(|()| tr("Subtitle added. Reopen the video to select it.").into())
             });
         }
     }
@@ -733,35 +880,35 @@ impl DialogState {
 
 fn shortcuts(ui: &mut Ui) {
     let left = [
-        ("Ctrl F  or  /", "Search"),
-        ("Alt ←  or  Backspace", "Back"),
-        ("Ctrl H", "Home"),
-        ("Ctrl ,", "Settings"),
-        ("Tab, arrows, Enter", "Move and open"),
-        ("F11", "Full screen"),
-        ("Media keys", "Always work"),
+        (tr("Ctrl F  or  /"), tr("Search")),
+        (tr("Alt ←  or  Backspace"), tr("Back")),
+        (tr("Ctrl H"), tr("Home")),
+        (tr("Ctrl ,"), tr("Settings")),
+        (tr("Tab, arrows, Enter"), tr("Move and open")),
+        ("F11", tr("Full screen")),
+        (tr("Media keys"), tr("Always work")),
     ];
     let right = [
-        ("Space  K", "Play or pause"),
-        ("← →  J L", "Skip back or forward"),
-        ("↑ ↓  or  wheel", "Volume"),
-        ("M", "Mute"),
-        ("F", "Full screen"),
-        ("P", "Picture in picture"),
-        ("N  B", "Next, previous"),
-        ("C  A", "Subtitles, audio track"),
-        ("G  H", "Subtitle delay"),
-        ("[  ]", "Speed"),
-        ("S", "Skip intro or credits"),
-        ("0 – 9", "Jump to 0 – 90%"),
-        ("I", "Playback info"),
-        ("R", "Repeat a section"),
-        ("T", "Save the picture"),
+        (tr("Space  K"), tr("Play or pause")),
+        ("← →  J L", tr("Skip back or forward")),
+        (tr("↑ ↓  or  wheel"), tr("Volume")),
+        ("M", tr("Mute")),
+        ("F", tr("Full screen")),
+        ("P", tr("Picture in picture")),
+        ("N  B", tr("Next, previous")),
+        ("C  A", tr("Subtitles, audio track")),
+        ("G  H", tr("Subtitle delay")),
+        ("[  ]", tr("Speed")),
+        ("S", tr("Skip intro or credits")),
+        ("0 – 9", tr("Jump to 0 – 90%")),
+        ("I", tr("Playback info")),
+        ("R", tr("Repeat a section")),
+        ("T", tr("Save the picture")),
     ];
     ui.columns(2, |c| {
         for (ui, (title, keys)) in c
             .iter_mut()
-            .zip([("Everywhere", &left[..]), ("Player", &right[..])])
+            .zip([(tr("Everywhere"), &left[..]), (tr("Player"), &right[..])])
         {
             ui.label(RichText::new(title).font(semibold(14.0)));
             for (k, what) in keys {
@@ -772,4 +919,12 @@ fn shortcuts(ui: &mut Ui) {
             }
         }
     });
+}
+
+/// Jellyfin takes 200 characters, headings hold far fewer.
+fn shorten(name: &mut String) {
+    const MOST: usize = 60;
+    if name.chars().count() > MOST {
+        *name = name.chars().take(MOST).collect();
+    }
 }

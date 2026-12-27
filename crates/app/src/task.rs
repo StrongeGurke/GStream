@@ -61,6 +61,16 @@ impl Rt {
         self.rt.spawn(f);
     }
 
+    /// For code that needs to be inside of the runtime.
+    pub fn enter(&self) -> tokio::runtime::EnterGuard<'_> {
+        self.rt.enter()
+    }
+
+    /// Only for things that never wait for anybody.
+    pub fn block<T>(&self, f: impl Future<Output = T>) -> T {
+        self.rt.block_on(f)
+    }
+
     /// Waits for a short task, used for the last report before exiting.
     pub fn finish<T>(&self, f: impl Future<Output = T>) -> Option<T> {
         self.rt.block_on(async {

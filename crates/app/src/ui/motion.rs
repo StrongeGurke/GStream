@@ -270,6 +270,51 @@ impl<'a> Menu<'a> {
     }
 }
 
+/// An entry that opens another menu beside it, whose content slides out of the entry.
+pub fn submenu(ui: &mut Ui, glyph: &str, label: &str, add: impl FnOnce(&mut Ui)) {
+    let ctx = ui.ctx().clone();
+    let padding = ui.spacing().button_padding;
+    // Symbol and text are where the other entries have theirs.
+    ui.spacing_mut().button_padding.x = 38.0;
+    let button = egui::containers::menu::SubMenuButton::new(label);
+    let (r, _) = button.ui(ui, |ui| {
+        ui.spacing_mut().button_padding = padding;
+        let id = ui.scope_id().with("opened");
+        let (frame, now) = (ctx.cumulative_frame_nr(), ctx.input(|i| i.time));
+        let (_, since) = ctx
+            .data(|d| d.get_temp::<(u64, f64)>(id))
+            .filter(|(last, _)| frame <= last + 1)
+            .unwrap_or((frame, now));
+        ctx.data_mut(|d| d.insert_temp(id, (frame, since)));
+        let t = if still() {
+            1.0
+        } else {
+            theme::ease_out(((now - since) / 0.18) as f32)
+        };
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
+        // Towards the entry, which is on the other side of the free space.
+        let side = if ui.max_rect().center().x < ctx.content_rect().center().x {
+            -1.0
+        } else {
+            1.0
+        };
+        ui.multiply_opacity(t);
+        let moved = TSTransform::from_translation(vec2(side * 14.0 * (1.0 - t), 0.0));
+        ui.with_visual_transform(moved, add);
+    });
+    ui.spacing_mut().button_padding = padding;
+    let center = egui::pos2(r.rect.left() + 20.0, r.rect.center().y);
+    super::symbol::paint(
+        ui.painter(),
+        center,
+        glyph,
+        theme::regular(16.0),
+        theme::MUTED,
+    );
+}
+
 /// The corner of `r` closest to `to`.
 fn nearest(r: Rect, to: Rect) -> Pos2 {
     let near = |min: f32, max: f32, at: f32| if at - min < max - at { min } else { max };

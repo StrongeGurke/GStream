@@ -8,9 +8,9 @@ cd "$(dirname "$0")/.." || exit 1
 d=target/${GS:-drive}; mkdir -p $d
 case $1 in
 start)
-  : > $d/input
+  : > $d/input; rm -f $d/pid
   GSTREAM_PROFILE="$(cygpath -wa $d)" GSTREAM_DRIVE="$(cygpath -wa $d/input)" ./target/debug/GStream.exe > $d/log 2>&1 &
-  sleep 4
+  for _ in {1..40}; do [ -s $d/pid ] && break; sleep 0.25; done; sleep 2
   # A fully covered window stops drawing, so a second client goes elsewhere.
   [ -z "$GS" ] || powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -MoveX 0;;
 tile) # drive.sh tile a.png b.png … -> target/drive/tile.png
@@ -25,7 +25,8 @@ do)
     sleep*) sleep "${c#* }";;
     size*) # size 800 560
       w=${c#* }; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -W "${w% *}" -H2 "${w#* }";;
-    shot*) powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -Out "$(cygpath -wa "$d/${c#* }")";;
+    shot*) powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -Out "$(cygpath -wa "$d/${c#* }")"
+      cp $d/symbols "$d/${c#* }.symbols";;
     snap*) # snap a.png CMD: capture right after CMD, for things that vanish again
       set -- $c; f=$2; shift 2
       powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -Out "$(cygpath -wa "$d/$f")" &

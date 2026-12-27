@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 gstream-api.workspace = true
 gstream-player.workspace = true
+gstream-tor.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -21,14 +22,17 @@ log.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "accesskit", "clipboard", "links", "system_fonts"] }
 egui-phosphor = { version = "0.15", features = ["regular", "fill"] }
 egui-wgpu = { version = "0.38", default-features = false, features = ["winit", "windows-present-above-child-windows"] }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "unstable-locales"] }
 env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+rar-reader = "0.1"
+# Already part of egui, which reads fonts with it.
+skrifa = { version = "0.49", default-features = false, features = ["std"] }
 raw-window-handle = "0.6"
 souvlaki = { version = "0.9", default-features = false }
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Credentials", "Win32_System_Com", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Com", "Win32_UI_Shell"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Credentials", "Win32_System_Com", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

@@ -1,3 +1,4 @@
+use crate::i18n::{mark, tr, tr_with};
 use std::time::Instant;
 
 use eframe::egui::{Id, RichText, ScrollArea, Ui};
@@ -19,18 +20,18 @@ pub struct Search {
 }
 
 const GROUPS: [(&str, &[Kind], Art); 11] = [
-    ("Movies", &[Kind::Movie], Art::Poster),
-    ("Shows", &[Kind::Series], Art::Poster),
-    ("Episodes", &[Kind::Episode], Art::Wide),
-    ("People", &[Kind::Person], Art::Square),
-    ("Collections", &[Kind::BoxSet], Art::Poster),
-    ("Artists", &[Kind::MusicArtist], Art::Square),
-    ("Albums", &[Kind::MusicAlbum], Art::Square),
-    ("Songs", &[Kind::Audio], Art::Square),
-    ("Books", &[Kind::Book, Kind::AudioBook], Art::Poster),
-    ("Photos", &[Kind::Photo, Kind::PhotoAlbum], Art::Wide),
+    (mark("Movies"), &[Kind::Movie], Art::Poster),
+    (mark("Shows"), &[Kind::Series], Art::Poster),
+    (mark("Episodes"), &[Kind::Episode], Art::Wide),
+    (mark("People"), &[Kind::Person], Art::Square),
+    (mark("Collections"), &[Kind::BoxSet], Art::Poster),
+    (mark("Artists"), &[Kind::MusicArtist], Art::Square),
+    (mark("Albums"), &[Kind::MusicAlbum], Art::Square),
+    (mark("Songs"), &[Kind::Audio], Art::Square),
+    (mark("Books"), &[Kind::Book, Kind::AudioBook], Art::Poster),
+    (mark("Photos"), &[Kind::Photo, Kind::PhotoAlbum], Art::Wide),
     (
-        "Videos & more",
+        mark("Videos & more"),
         &[
             Kind::Video,
             Kind::MusicVideo,
@@ -68,8 +69,11 @@ impl Search {
                 empty(
                     ui,
                     icon::MAGNIFYING_GLASS,
-                    "No results",
-                    &format!("Nothing on your server matches “{query}”."),
+                    tr("No results"),
+                    &tr_with(
+                        "Nothing on your server matches “{query}”.",
+                        &[("query", &query)],
+                    ),
                 );
             }
             return;
@@ -92,7 +96,7 @@ impl Search {
                     if !items.is_empty() {
                         ui.scope(|ui| {
                             ui.multiply_opacity(k.max(0.05));
-                            carousel(ui, cx, title, items, *art);
+                            carousel(ui, cx, tr(title), items, *art);
                         });
                     }
                 }
@@ -123,8 +127,8 @@ impl Search {
         ui.horizontal(|ui| {
             ui.add_space(MARGIN);
             ui.vertical(|ui| {
-                super::widgets::page_title(ui, "Search");
-                ui.label(RichText::new("Start typing, or browse by genre.").color(MUTED));
+                super::widgets::page_title(ui, tr("Search"));
+                ui.label(RichText::new(tr("Start typing, or browse by genre.")).color(MUTED));
                 ui.add_space(14.0);
                 ui.set_max_width(ui.available_width() - MARGIN);
                 if let Some(g) = self.genres.ready() {

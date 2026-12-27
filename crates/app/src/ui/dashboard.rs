@@ -1,5 +1,6 @@
 //! What the island shows when it is expanded: the profile dashboard, music and small tools.
 
+use crate::i18n::{tr, tr_with};
 use eframe::egui::{
     self, Color32, Key, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
     emath::TSTransform, pos2, vec2,
@@ -9,6 +10,7 @@ use egui_phosphor::regular as icon;
 use super::dialogs::Step;
 use super::island::{Island, Panel};
 use super::now_playing::{queue, seek_bar, transport};
+use super::symbol;
 use super::widgets::{self as w, bar, chip, layout, line, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::playback::Playback;
@@ -35,7 +37,7 @@ pub fn rise<R>(ui: &mut Ui, t: f32, i: usize, add: impl FnOnce(&mut Ui) -> R) ->
 /// Round picture of the signed-in user.
 pub fn face(p: &egui::Painter, cx: &mut Cx, rect: Rect) {
     let picture = cx.me.primary_image_tag.clone().and_then(|tag| {
-        let path = format!("/UserImage?userId={}&tag={tag}", cx.me.id);
+        let path = format!("/UserImage?userId={id}&tag={tag}", id = cx.me.id);
         cx.images.get(cx.client, path)
     });
     if let Some((tex, _)) = picture {
@@ -87,9 +89,9 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, title: &str, status: &str, live: b
         0.0
     });
     p.rect_filled(body, 16.0, RAISED.lerp_to_gamma(HOVER, t));
-    p.text(
+    symbol::paint(
+        p,
         pos2(rect.left() + 27.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
         glyph,
         regular(21.0),
         if live { GREEN } else { TEXT },
@@ -114,7 +116,7 @@ impl Island {
     fn header(&mut self, ui: &mut Ui, title: &str) {
         ui.horizontal(|ui| {
             if self.from_profile {
-                let r = round(ui, icon::ARROW_LEFT, "Back (Esc)", 34.0, true);
+                let r = round(ui, icon::ARROW_LEFT, tr("Back (Esc)"), 34.0, true);
                 self.grab_focus(&r);
                 if r.clicked() {
                     self.back();
@@ -122,7 +124,7 @@ impl Island {
             }
             ui.add(egui::Label::new(RichText::new(title).font(theme::display(18.0))).truncate());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let r = round(ui, icon::X, "Close", 34.0, false);
+                let r = round(ui, icon::X, tr("Close"), 34.0, false);
                 self.grab_focus(&r);
                 if r.clicked() {
                     self.close();
@@ -163,12 +165,12 @@ impl Island {
             p.galley(below, host, MUTED);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                let r = round(ui, icon::GEAR, "Settings (Ctrl+,)", 40.0, true);
+                let r = round(ui, icon::GEAR, tr("Settings (Ctrl+,)"), 40.0, true);
                 self.grab_focus(&r);
                 if r.clicked() {
                     cx.go(Route::Settings);
                 }
-                if round(ui, icon::KEYBOARD, "Keyboard shortcuts", 40.0, false).clicked() {
+                if round(ui, icon::KEYBOARD, tr("Keyboard shortcuts"), 40.0, false).clicked() {
                     cx.act(Action::Dialog(Dialog::Shortcuts));
                 }
             });
@@ -180,12 +182,12 @@ impl Island {
         rise(ui, t, 1, |ui| {
             ui.horizontal(|ui| {
                 let group = sync.group.as_ref();
-                let status = group.map_or("Not in a group", |g| g.group_name.as_str());
+                let status = group.map_or(tr("Not in a group"), |g| g.group_name.as_str());
                 if tile(
                     ui,
                     half,
                     icon::USERS_THREE,
-                    "Watch together",
+                    tr("Watch together"),
                     status,
                     group.is_some(),
                 ) {
@@ -195,8 +197,8 @@ impl Island {
                     ui,
                     half,
                     icon::SCREENCAST,
-                    "Devices",
-                    "Remote control",
+                    tr("Devices"),
+                    tr("Remote control"),
                     false,
                 ) {
                     self.host(Dialog::Devices(None), true);
@@ -205,19 +207,26 @@ impl Island {
         });
         rise(ui, t, 2, |ui| {
             ui.horizontal(|ui| {
-                let watched = "What you watched";
+                let watched = tr("What you watched");
                 if tile(
                     ui,
                     half,
                     icon::CLOCK_COUNTER_CLOCKWISE,
-                    "History",
+                    tr("History"),
                     watched,
                     false,
                 ) {
                     cx.go(Route::History);
                 }
-                let approve = "Approve a sign-in";
-                if tile(ui, half, icon::LIGHTNING, "Quick Connect", approve, false) {
+                let approve = tr("Approve a sign-in");
+                if tile(
+                    ui,
+                    half,
+                    icon::LIGHTNING,
+                    tr("Quick Connect"),
+                    approve,
+                    false,
+                ) {
                     self.host(Dialog::QuickConnect, true);
                 }
             });
@@ -225,13 +234,38 @@ impl Island {
 
         rise(ui, t, 2, |ui| {
             ui.horizontal(|ui| {
-                let hours = "Hours, genres, series";
-                if tile(ui, half, icon::CHART_BAR, "Statistics", hours, false) {
+                let hours = tr("Hours, genres, series");
+                if tile(ui, half, icon::CHART_BAR, tr("Statistics"), hours, false) {
                     cx.go(Route::Stats);
                 }
-                let status = "Find playback issues";
-                if tile(ui, half, icon::STETHOSCOPE, "Check server", status, false) {
+                let status = tr("Find playback issues");
+                if tile(
+                    ui,
+                    half,
+                    icon::STETHOSCOPE,
+                    tr("Check server"),
+                    status,
+                    false,
+                ) {
                     cx.go(Route::Analyzer);
+                }
+            });
+        });
+
+        rise(ui, t, 3, |ui| {
+            ui.horizontal(|ui| {
+                let on = cx.cfg.tor.enabled;
+                let status = super::tor::short(crate::tor::status());
+                if tile(ui, half, icon::SHIELD_CHECK, tr("Tor mode"), &status, on) {
+                    // One click turns it on. Off needs a second one, there may be a reason for it.
+                    cx.cfg.tor.enabled = true;
+                    self.host(Dialog::Tor, true);
+                }
+                let d = &cx.cfg.discord;
+                let on = d.enabled && !d.hush;
+                let status = super::discord::short(d);
+                if tile(ui, half, icon::DISCORD_LOGO, "Discord", status, on) {
+                    self.host(Dialog::Discord, true);
                 }
             });
         });
@@ -258,7 +292,10 @@ impl Island {
                     .min_scrolled_height(height)
                     .show(ui, |ui| {
                         for (i, name, host) in &others {
-                            let label = format!("Switch to {name} on {host}");
+                            let label = tr_with(
+                                "Switch to {name} on {host}",
+                                &[("name", &name), ("host", &host)],
+                            );
                             let clicked = row_button(ui, 46.0, &label, |p, r, _| {
                                 let c = pos2(r.left() + 27.0, r.center().y);
                                 initial(p, Rect::from_center_size(c, Vec2::splat(30.0)), name);
@@ -279,17 +316,17 @@ impl Island {
             let half = (ui.available_width() - 8.0) / 2.0;
             ui.horizontal(|ui| {
                 for (glyph, text, action) in [
-                    (icon::USER_PLUS, "Add account", Action::AddAccount),
-                    (icon::SIGN_OUT, "Sign out", Action::SignOut),
+                    (icon::USER_PLUS, tr("Add account"), Action::AddAccount),
+                    (icon::SIGN_OUT, tr("Sign out"), Action::SignOut),
                 ] {
                     let size = vec2(half, 40.0);
                     let clicked = ui
                         .allocate_ui(size, |ui| {
                             row_button(ui, 40.0, text, |p, r, hover| {
                                 let color = MUTED.lerp_to_gamma(TEXT, hover);
-                                p.text(
+                                symbol::paint(
+                                    p,
                                     pos2(r.left() + 27.0, r.center().y),
-                                    egui::Align2::CENTER_CENTER,
                                     glyph,
                                     regular(18.0),
                                     color,
@@ -319,7 +356,7 @@ impl Island {
             self.quick,
             crate::ui::motion::secs(0.2),
         );
-        if row_button(ui, 42.0, "Quick settings", |p, r, _| {
+        if row_button(ui, 42.0, tr("Quick settings"), |p, r, _| {
             for (x, glyph) in [
                 (r.left() + 27.0, icon::SLIDERS_HORIZONTAL),
                 (
@@ -331,18 +368,12 @@ impl Island {
                     },
                 ),
             ] {
-                p.text(
-                    pos2(x, r.center().y),
-                    egui::Align2::CENTER_CENTER,
-                    glyph,
-                    regular(17.0),
-                    MUTED,
-                );
+                symbol::paint(p, pos2(x, r.center().y), glyph, regular(17.0), MUTED);
             }
             p.text(
                 pos2(r.left() + 50.0, r.center().y),
                 egui::Align2::LEFT_CENTER,
-                "Quick settings",
+                tr("Quick settings"),
                 semibold(13.5),
                 TEXT,
             );
@@ -356,11 +387,15 @@ impl Island {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(14, 0))
             .show(ui, |ui| {
-                ui.label(RichText::new("Streaming quality").size(12.5).color(MUTED));
+                ui.label(
+                    RichText::new(tr("Streaming quality"))
+                        .size(12.5)
+                        .color(MUTED),
+                );
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     for (name, value) in [
-                        ("Original", None),
+                        (tr("Original"), None),
                         ("20 Mbps", Some(20_000_000)),
                         ("8 Mbps", Some(8_000_000)),
                         ("4 Mbps", Some(4_000_000)),
@@ -372,9 +407,15 @@ impl Island {
                 });
                 ui.add_space(2.0);
                 for (name, value) in [
-                    ("Play next episode automatically", &mut cx.cfg.autoplay_next),
-                    ("Start videos in full screen", &mut cx.cfg.start_fullscreen),
-                    ("Reduce motion", &mut cx.cfg.reduce_motion),
+                    (
+                        tr("Play next episode automatically"),
+                        &mut cx.cfg.autoplay_next,
+                    ),
+                    (
+                        tr("Start videos in full screen"),
+                        &mut cx.cfg.start_fullscreen,
+                    ),
+                    (tr("Reduce motion"), &mut cx.cfg.reduce_motion),
                 ] {
                     ui.horizontal(|ui| {
                         ui.set_min_height(30.0);
@@ -401,9 +442,9 @@ impl Island {
                 for (i, v) in views.iter().enumerate() {
                     let clicked = rise(ui, t, i.min(10), |ui| {
                         row_button(ui, 42.0, &v.name, |p, r, _| {
-                            p.text(
+                            symbol::paint(
+                                p,
                                 pos2(r.left() + 24.0, r.center().y),
-                                egui::Align2::CENTER_CENTER,
                                 w::glyph_of(v.kind),
                                 regular(18.0),
                                 MUTED,
@@ -483,7 +524,7 @@ impl Island {
                 room,
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let r = round(ui, icon::ARROWS_OUT_SIMPLE, "Open player", 36.0, false);
+                let r = round(ui, icon::ARROWS_OUT_SIMPLE, tr("Open player"), 36.0, false);
                 self.grab_focus(&r);
                 if r.clicked() {
                     cx.go(Route::NowPlaying);
@@ -498,7 +539,7 @@ impl Island {
         });
         rise(ui, t, 2, |ui| {
             let (row, _) = ui.allocate_exact_size(vec2(width, 52.0), Sense::hover());
-            let center = Rect::from_center_size(row.center(), vec2(274.0, 52.0));
+            let center = Rect::from_center_size(row.center(), vec2(324.0, 52.0));
             let mut c = ui.new_child(UiBuilder::new().id_salt("transport").max_rect(center));
             transport(&mut c, cx, pb, &item);
         });
@@ -511,20 +552,28 @@ impl Island {
                 } else {
                     icon::SPEAKER_HIGH
                 };
-                if round(ui, glyph, "Mute", 34.0, false).clicked() {
+                if round(ui, glyph, tr("Mute"), 34.0, false).clicked() {
                     pb.set_muted(!pb.state.muted);
                 }
                 let shown = if pb.state.muted { 0.0 } else { cx.cfg.volume };
-                let b = bar(ui, width - 128.0, (shown / 100.0) as f32, 0.0, "Volume");
+                let b = bar(ui, width - 128.0, (shown / 100.0) as f32, 0.0, tr("Volume"));
                 if (b.response.dragged() || b.response.clicked())
                     && let Some(f) = b.pointer
                 {
                     pb.set_volume(cx.cfg, f64::from(f) * 100.0);
                 }
-                if round(ui, icon::QUEUE, "Queue", 34.0, self.queue).clicked() {
+                if round(ui, icon::QUEUE, tr("Queue"), 34.0, self.queue).clicked() {
                     self.queue = !self.queue;
                 }
-                if round(ui, icon::SCREENCAST, "Play on another device", 34.0, false).clicked() {
+                if round(
+                    ui,
+                    icon::SCREENCAST,
+                    tr("Play on another device"),
+                    34.0,
+                    false,
+                )
+                .clicked()
+                {
                     self.host(Dialog::Devices(Some(item.clone())), false);
                 }
             });
@@ -583,9 +632,9 @@ impl Island {
             Stroke::new(1.0, Color32::from_white_alpha(30)),
             egui::StrokeKind::Inside,
         );
-        p.text(
+        symbol::paint(
+            &p,
             pos2(rect.left() + 24.0, rect.center().y),
-            egui::Align2::CENTER_CENTER,
             glyph,
             regular(18.0),
             FAINT.lerp_to_gamma(TEXT, 0.8),

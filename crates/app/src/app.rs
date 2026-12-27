@@ -1,5 +1,6 @@
 //! Window, sign-in and wiring between pages, player and system.
 
+use crate::i18n::{tr, tr_with};
 use std::ffi::c_void;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, User};
-use gstream_api::{Client, Error};
+use gstream_api::{Client, Error, net};
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
     SeekDirection,
@@ -24,7 +25,9 @@ use crate::playback::{Notice, Playback};
 use crate::resolve::Queue;
 use crate::session::{Env, Session};
 use crate::task::{Load, Rt};
+use crate::taskbar::Taskbar;
 use crate::theme;
+use crate::tor::Status;
 use crate::ui::dialogs::{DialogState, Step};
 use crate::ui::island::{Island, Place as Where};
 use crate::ui::login::{Done, Login};
@@ -57,6 +60,7 @@ pub struct App {
     images: Images,
     gpus: Vec<Gpu>,
     logo: egui::TextureHandle,
+    discord: crate::discord::Feed,
     gate: Gate,
     pb: Playback,
     island: Island,
@@ -75,6 +79,11 @@ pub struct App {
     media_shown: (String, bool, i64),
     update: Load<Option<(String, String)>>,
     update_asked: bool,
+    /// Looks for an update as soon as there is a way to the internet.
+    update_due: bool,
+    /// Network route the app has adapted to.
+    route: u64,
+    tor_shown: Status,
     hwnd: *mut c_void,
     /// When the first page appeared; the logo makes way for it.
     opened: Option<f64>,
@@ -84,6 +93,7 @@ pub struct App {
     leaving: bool,
     /// Hidden for long enough that memory was given back.
     asleep: bool,
+    taskbar: Taskbar,
     #[cfg(debug_assertions)]
     driver: crate::drive::Driver,
 }
@@ -101,9 +111,12 @@ impl App {
     ) -> std::io::Result<Self> {
         let ctx = cc.egui_ctx.clone();
         theme::install(&ctx);
+        system::set_window(hwnd);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ctx.set_zoom_factor(cfg.ui_scale);
         let rt = Rt::new(ctx.clone())?;
+        // Before anything else could use the network.
+        crate::tor::apply(&rt, &cfg.tor);
         let gpus = cc
             .wgpu_render_state
             .as_ref()
@@ -139,20 +152,17 @@ impl App {
         .map_err(|e| log::warn!("no media keys: {e:?}"))
         .ok();
 
-        let update = if cfg.check_updates {
-            check_update(&rt)
-        } else {
-            Load::Idle
-        };
         let mut app = Self {
             images: Images::new(rt.clone(), cfg.artwork_mb),
             pb: Playback::new(rt.clone(), hwnd),
             rt,
+            update_due: cfg.check_updates,
             saved: cfg.clone(),
             saved_at: Instant::now(),
             cfg,
             gpus,
             logo,
+            discord: Default::default(),
             gate: Gate::Login(Box::default()),
             island: Island::default(),
             video: VideoUi::default(),
@@ -165,12 +175,15 @@ impl App {
             media,
             media_events,
             media_shown: Default::default(),
-            update,
+            update: Load::Idle,
             update_asked: false,
+            route: net::epoch(),
+            tor_shown: Status::Off,
             hidden_since: None,
             hwnd,
             opened: None,
             asleep: false,
+            taskbar: Taskbar::new(hwnd),
             leaving: false,
             #[cfg(debug_assertions)]
             driver: crate::drive::Driver::new(&ctx),
@@ -199,7 +212,7 @@ impl App {
         };
         match secrets::load(&account.key()) {
             Some(token) => self.connect(account, &token),
-            None => self.ask_again(account.server, "Please sign in again."),
+            None => self.ask_again(account.server, tr("Please sign in again.")),
         }
     }
 
@@ -214,7 +227,7 @@ impl App {
                     load,
                 };
             }
-            Err(e) => self.ask_login(Some(e.to_string())),
+            Err(e) => self.ask_login(Some(crate::i18n::error(&e))),
         }
     }
 
@@ -265,7 +278,7 @@ impl App {
             }
             Load::Failed(Error::Unauthorized) => {
                 let server = std::mem::take(&mut account.server);
-                self.ask_again(server, "Your session has ended. Please sign in again.");
+                self.ask_again(server, tr("Your session has ended. Please sign in again."));
             }
             Load::Failed(e) => {
                 let mut leave = false;
@@ -274,8 +287,13 @@ impl App {
                     ui.add_space(ui.available_height() * 0.3);
                     retry = w::failed(ui, e);
                     ui.add_space(8.0);
-                    leave = w::pill(ui, icon::ARROWS_LEFT_RIGHT, "Choose another server", false)
-                        .clicked();
+                    leave = w::pill(
+                        ui,
+                        icon::ARROWS_LEFT_RIGHT,
+                        tr("Choose another server"),
+                        false,
+                    )
+                    .clicked();
                 });
                 if retry {
                     *load = connect(&self.rt, client);
@@ -432,6 +450,14 @@ impl App {
         let ctx = ui.ctx().clone();
         let fullscreen = is_fullscreen(&ctx);
         let rect = ui.max_rect();
+        // Too small to explain what went wrong.
+        if self.pb.failure.is_some() {
+            match self.place {
+                Place::Full => {}
+                Place::Mini => self.place = Place::Full,
+                Place::Pip => self.leave_pip(&ctx),
+            }
+        }
         self.place_video(ui, rect);
         let playing = self.pb.current.as_ref().map(|c| c.item.id.clone());
         let mut env = Env {
@@ -552,6 +578,9 @@ impl App {
                         Dialog::Overview(..)
                             | Dialog::Shortcuts
                             | Dialog::Subtitles(_)
+                            | Dialog::Equalizer
+                            | Dialog::EditCollection(_)
+                            | Dialog::FillCollection(_)
                             | Dialog::Report(_)
                     );
                     if covered || long {
@@ -642,7 +671,7 @@ impl App {
         {
             log::warn!("could not start the removal: {e}");
             self.island.toast(
-                "The removal could not be started. Nothing was deleted.",
+                tr("The removal could not be started. Nothing was deleted."),
                 icon::WARNING_CIRCLE,
             );
             return;
@@ -655,7 +684,10 @@ impl App {
                 self.images.clear_disk();
                 Config::reset();
                 crate::local::clear_log();
+                // Nothing goes past Tor just because of a fresh start.
+                let tor = self.cfg.tor.clone();
                 self.cfg = Config::load();
+                self.cfg.tor = tor;
                 self.images.set_limit(self.cfg.artwork_mb);
                 self.island = Island::default();
                 self.dialog = None;
@@ -756,7 +788,8 @@ impl App {
             let cover = c
                 .item
                 .poster()
-                .filter(|_| self.cfg.show_titles)
+                // Windows would fetch it on its own, past Tor.
+                .filter(|_| self.cfg.show_titles && !self.cfg.tor.enabled)
                 .map(|i| format!("{}{}", client.base(), i.path(400)));
             let duration = self.pb.duration();
             let _ = m.set_metadata(MediaMetadata {
@@ -783,6 +816,59 @@ impl App {
                 MediaPlayback::Playing { progress }
             });
             self.media_shown = shown;
+        }
+    }
+
+    // --- Network ---
+
+    /// Follows the Tor switch and whatever happens to the connection.
+    fn network(&mut self) {
+        crate::tor::apply(&self.rt, &self.cfg.tor);
+        let status = crate::tor::status();
+        if let Status::GaveUp(_) = status {
+            self.cfg.tor.enabled = false;
+            crate::tor::apply(&self.rt, &self.cfg.tor);
+            self.tor_shown = Status::Off;
+            self.island.toast(
+                tr("Tor didn't work, so Tor mode is off now and GStream connects directly."),
+                icon::SHIELD_WARNING,
+            );
+        } else if status != self.tor_shown {
+            match (self.tor_shown, status) {
+                (Status::Connected(_), Status::Connected(_)) => {}
+                (Status::Checking, Status::Connected(_)) => self
+                    .island
+                    .toast(tr("Connected through Tor"), icon::SHIELD_CHECK),
+                (Status::Connected(_), Status::Off) => {
+                    self.island.toast(tr("Tor mode is off"), icon::SHIELD_SLASH)
+                }
+                (Status::Blocked(_), _) => {}
+                (_, Status::Blocked(_)) => self.island.toast(
+                    tr("Tor doesn't work right now. Everything is blocked until it does."),
+                    icon::SHIELD_WARNING,
+                ),
+                _ => {}
+            }
+            self.tor_shown = status;
+        }
+        let route = net::epoch();
+        let open = net::route() != net::Route::Closed;
+        if route != self.route {
+            self.route = route;
+            // Also what Windows shows, as its picture depends on the route.
+            self.media_shown = Default::default();
+            if let Gate::In(s) = &mut self.gate {
+                self.pb.rerouted(&s.client, &self.cfg);
+                if open {
+                    s.changed(None);
+                }
+            }
+            if open {
+                self.images.retry();
+            }
+        }
+        if open && std::mem::take(&mut self.update_due) {
+            self.update = check_update(&self.rt);
         }
     }
 
@@ -820,6 +906,8 @@ impl App {
             &mut self.actions,
         );
         self.media(&session.client);
+        let player = Some((&session.client, &self.pb));
+        self.discord.tick(&self.rt, &self.cfg.discord, player);
         if !was_playing && self.pb.is_video() {
             self.place = Place::Full;
             self.video.wake(now);
@@ -974,23 +1062,26 @@ impl App {
             match r {
                 Ok(Some((version, url))) if asked => {
                     self.island.toast(
-                        format!("GStream {version} is available"),
+                        tr_with("GStream {version} is available", &[("version", &version)]),
                         icon::DOWNLOAD_SIMPLE,
                     );
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 }
                 Ok(Some((version, _))) => {
                     self.island.toast(
-                        format!("GStream {version} is available. Get it in Settings › About."),
+                        tr_with(
+                            "GStream {version} is available. Get it in Settings › About.",
+                            &[("version", &version)],
+                        ),
                         icon::DOWNLOAD_SIMPLE,
                     );
                 }
                 Ok(None) if asked => self
                     .island
-                    .toast("You have the latest version", icon::CHECK_CIRCLE),
+                    .toast(tr("You have the latest version"), icon::CHECK_CIRCLE),
                 Err(_) if asked => self
                     .island
-                    .toast("Couldn't reach GitHub", icon::WARNING_CIRCLE),
+                    .toast(tr("Couldn't reach GitHub"), icon::WARNING_CIRCLE),
                 _ => {}
             }
         }
@@ -1045,12 +1136,16 @@ impl eframe::App for App {
     }
 
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.network();
         if let Gate::In(_) = &self.gate {
             let gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));
             let Gate::In(mut session) = gate else { return };
             self.tick(ctx, &mut session);
             self.gate = Gate::In(session);
+        } else {
+            self.discord.tick(&self.rt, &self.cfg.discord, None);
         }
+        self.taskbar.update(self.cfg.taskbar_progress, &self.pb);
         self.housekeeping(ctx);
     }
 
@@ -1060,6 +1155,10 @@ impl eframe::App for App {
             return;
         }
         let ctx = ui.ctx().clone();
+        if !matches!(self.gate, Gate::In(_)) {
+            crate::ui::tor::corner(&ctx, &mut self.cfg.tor);
+        }
+        crate::i18n::set(self.cfg.language);
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         w::set_card_size(self.cfg.card_size);
         self.images.begin_frame(ctx.input(|i| i.time));
@@ -1126,6 +1225,8 @@ impl eframe::App for App {
         if !self.leaving {
             self.save();
         }
+        // What was playing must not stay on the profile.
+        let _ = self.rt.finish(self.discord.close());
         if let Gate::In(s) = &self.gate {
             if s.sync.active() {
                 let _ = self.rt.finish(s.client.sync_command("Leave"));

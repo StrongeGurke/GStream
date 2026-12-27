@@ -1,5 +1,6 @@
 //! Live TV: channels, programme guide, recordings and scheduled timers.
 
+use crate::i18n::{tr, tr_with};
 use std::collections::HashMap;
 
 use chrono::{DateTime, Local, SecondsFormat, TimeDelta, Timelike, Utc};
@@ -8,10 +9,12 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, Timer};
 
 use super::motion;
+use super::symbol;
 use super::widgets::{
     self as w, Art, chip, empty, failed, grid, layout, line, page_title, pill, round, spinner,
 };
 use crate::cx::{Action, Cx};
+use crate::i18n;
 use crate::task::Load;
 use crate::theme::{self, FAINT, MUTED, RAISED, RED, TEXT, regular, semibold};
 
@@ -51,7 +54,7 @@ fn hm(t: DateTime<Utc>) -> String {
 /// Air dates are calendar days, so no time zone conversion.
 pub fn date(iso: &str) -> String {
     time(iso)
-        .map(|t| t.format("%b %-d, %Y").to_string())
+        .map(|t| i18n::date(&t, i18n::Date::Day))
         .unwrap_or_default()
 }
 
@@ -93,16 +96,16 @@ impl Live {
                 self.timers = Load::Idle;
                 self.programs = Load::Idle;
             }
-            Some(Err(e)) => cx.act(Action::Toast(e.to_string())),
+            Some(Err(e)) => cx.act(Action::Toast(crate::i18n::error(&e))),
             None => {}
         }
         w::page(ui, "live", |ui| {
-            page_title(ui, "Live TV");
+            page_title(ui, tr("Live TV"));
             let tabs = [
-                (Tab::Channels, "Channels"),
-                (Tab::Guide, "Guide"),
-                (Tab::Recordings, "Recordings"),
-                (Tab::Scheduled, "Scheduled"),
+                (Tab::Channels, tr("Channels")),
+                (Tab::Guide, tr("Guide")),
+                (Tab::Recordings, tr("Recordings")),
+                (Tab::Scheduled, tr("Scheduled")),
             ];
             motion::tabs(ui, "live", &mut self.tab, &tabs);
             ui.add_space(12.0);
@@ -120,8 +123,8 @@ impl Live {
                 empty(
                     ui,
                     icon::BROADCAST,
-                    "No channels",
-                    "Set up a tuner on your Jellyfin server to watch live TV here.",
+                    tr("No channels"),
+                    tr("Set up a tuner on your Jellyfin server to watch live TV here."),
                 );
                 return;
             }
@@ -150,8 +153,8 @@ impl Live {
             Load::Ready(r) if r.is_empty() => empty(
                 ui,
                 icon::RECORD,
-                "No recordings",
-                "Record a programme from the guide.",
+                tr("No recordings"),
+                tr("Record a programme from the guide."),
             ),
             Load::Ready(r) => grid(ui, cx, r.len(), Art::Wide, |i| r.get(i), |_| {}),
             Load::Failed(e) => {
@@ -184,13 +187,16 @@ impl Live {
             empty(
                 ui,
                 icon::CLOCK,
-                "Nothing scheduled",
-                "Record a programme from the guide.",
+                tr("Nothing scheduled"),
+                tr("Record a programme from the guide."),
             );
             return;
         }
         let mut cancel = None;
-        for (title, list, is_series) in [("Upcoming", timers, false), ("Series", series, true)] {
+        for (title, list, is_series) in [
+            (tr("Upcoming"), timers, false),
+            (tr("Series"), series, true),
+        ] {
             if list.is_empty() {
                 continue;
             }
@@ -198,7 +204,7 @@ impl Live {
             for t in list {
                 ui.push_id(&t.id, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(icon::RECORD).color(RED).size(18.0));
+                        symbol::alone(ui, icon::RECORD, regular(18.0), RED);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(RichText::new(&t.name).font(semibold(14.5)));
@@ -206,7 +212,7 @@ impl Live {
                                 (Some(a), Some(b)) if !is_series => {
                                     format!(
                                         "{} {} – {}  ·  ",
-                                        a.with_timezone(&Local).format("%a %b %-d,"),
+                                        i18n::date(&a.with_timezone(&Local), i18n::Date::Short),
                                         hm(a),
                                         hm(b)
                                     )
@@ -224,7 +230,7 @@ impl Live {
                                 .with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        round(ui, icon::X, "Cancel recording", 36.0, false)
+                                        round(ui, icon::X, tr("Cancel recording"), 36.0, false)
                                             .clicked()
                                     },
                                 )
@@ -242,7 +248,7 @@ impl Live {
             self.changing = cx.rt.load(async move {
                 c.cancel_timer(&id, is_series)
                     .await
-                    .map(|()| "Recording cancelled")
+                    .map(|()| tr("Recording cancelled"))
             });
         }
     }
@@ -252,18 +258,16 @@ impl Live {
         let from = *self.from.get_or_insert_with(|| half_hour(now));
         let mut shift = 0;
         ui.horizontal(|ui| {
-            if round(ui, icon::CARET_LEFT, "Earlier", 34.0, false).clicked() {
+            if round(ui, icon::CARET_LEFT, tr("Earlier"), 34.0, false).clicked() {
                 shift = -2;
             }
-            let day = from
-                .with_timezone(&Local)
-                .format("%A, %b %-d · %H:%M")
-                .to_string();
+            let day = i18n::date(&from.with_timezone(&Local), i18n::Date::Weekday);
+            let day = format!("{day} · {}", hm(from));
             ui.label(RichText::new(day).font(semibold(14.5)));
-            if round(ui, icon::CARET_RIGHT, "Later", 34.0, false).clicked() {
+            if round(ui, icon::CARET_RIGHT, tr("Later"), 34.0, false).clicked() {
                 shift = 2;
             }
-            if chip(ui, "Now", false).clicked() {
+            if chip(ui, tr("Now"), false).clicked() {
                 self.from = None;
                 self.programs = Load::Idle;
             }
@@ -342,8 +346,11 @@ impl Live {
                             side.left_center() + vec2(28.0, 0.0),
                             vec2(38.0, 38.0),
                         );
-                        cx.images
-                            .paint(&p, cx.client, logo, ch.poster().as_ref(), 8.0);
+                        let art = ch.poster();
+                        if !cx.images.paint(&p, cx.client, logo, art.as_ref(), 8.0) {
+                            let glyph = w::glyph_of(ch.kind);
+                            symbol::paint(&p, logo.center(), glyph, regular(18.0), FAINT);
+                        }
                         line(
                             &p,
                             side.min + vec2(56.0, 10.0),
@@ -364,7 +371,7 @@ impl Live {
                             egui::WidgetInfo::labeled(
                                 egui::Role::Button,
                                 true,
-                                format!("Watch {}", ch.name),
+                                tr_with("Watch {name}", &[("name", &ch.name)]),
                             )
                         });
                         if r.clicked() {
@@ -453,7 +460,9 @@ impl Live {
                                     let (o, _) = ui.allocate_exact_size(g.size(), Sense::hover());
                                     ui.painter().galley(o.min, g, MUTED);
                                     ui.horizontal_wrapped(|ui| {
-                                        if on_air && pill(ui, icon::PLAY, "Watch", true).clicked() {
+                                        if on_air
+                                            && pill(ui, icon::PLAY, tr("Watch"), true).clicked()
+                                        {
                                             cx.act(Action::Play {
                                                 item: ch.clone(),
                                                 from_start: false,
@@ -465,7 +474,7 @@ impl Live {
                                             return;
                                         }
                                         if recording {
-                                            if pill(ui, icon::X, "Cancel recording", false)
+                                            if pill(ui, icon::X, tr("Cancel recording"), false)
                                                 .clicked()
                                             {
                                                 let series = pr.timer_id.is_empty();
@@ -483,13 +492,13 @@ impl Live {
                                             return;
                                         }
                                         if b > now
-                                            && pill(ui, icon::RECORD, "Record", false).clicked()
+                                            && pill(ui, icon::RECORD, tr("Record"), false).clicked()
                                         {
                                             record = Some((pr.id.clone(), false, false));
                                             ui.close();
                                         }
                                         if pr.is_series
-                                            && pill(ui, icon::STACK, "Record series", false)
+                                            && pill(ui, icon::STACK, tr("Record series"), false)
                                                 .clicked()
                                         {
                                             record = Some((pr.id.clone(), true, false));
@@ -517,9 +526,11 @@ impl Live {
                 if cancel {
                     c.cancel_timer(&id, series)
                         .await
-                        .map(|()| "Recording cancelled")
+                        .map(|()| tr("Recording cancelled"))
                 } else {
-                    c.record(&id, series).await.map(|()| "Recording scheduled")
+                    c.record(&id, series)
+                        .await
+                        .map(|()| tr("Recording scheduled"))
                 }
             });
         }

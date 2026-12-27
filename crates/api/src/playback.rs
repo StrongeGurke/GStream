@@ -161,6 +161,7 @@ pub struct Stream {
     /// May contain credentials when transcoding. Never log.
     pub url: String,
     pub method: PlayMethod,
+    pub delivery: Delivery,
     pub source: MediaSource,
     pub session: String,
     /// The transcode already contains exactly one audio track and maybe burned-in subtitles.
@@ -169,6 +170,47 @@ pub struct Stream {
     pub unconfirmed: bool,
     /// Why the server converts, in its own terms.
     pub reasons: Vec<String>,
+}
+
+/// How the server gets hold of a file. The bytes always reach GStream through the server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Delivery {
+    /// Read from its own storage.
+    #[default]
+    File,
+    /// Fetched from an address that any player could open, as in most `.strm` files.
+    Remote,
+    /// Handed through by a plugin such as TorBoxfin or Protonfin. The address only works on the
+    /// server itself.
+    Relay,
+}
+
+impl Delivery {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::File => "File on the server",
+            Self::Remote => "Remote file through the server",
+            Self::Relay => "Plugin relay through the server",
+        }
+    }
+}
+
+impl MediaSource {
+    /// Relays turn off `IsRemote` and direct play after Jellyfin has decided, to keep players
+    /// from opening the address themselves. What gives them away is the protocol: a file on the
+    /// server's storage never has one of the network. For songs Jellyfin keeps naming the
+    /// `.strm` file itself.
+    pub fn delivery(&self) -> Delivery {
+        let network = match self.protocol.as_str() {
+            "" => self.path.contains("://"),
+            p => p != "File",
+        } || self.path.to_ascii_lowercase().ends_with(".strm");
+        match (self.is_remote, network) {
+            (true, _) => Delivery::Remote,
+            (false, true) => Delivery::Relay,
+            (false, false) => Delivery::File,
+        }
+    }
 }
 
 /// What a conversion on the server would do, read from the reasons in its URL.
@@ -209,9 +251,10 @@ fn conversion_kind(url: &str) -> (PlayMethod, Vec<String>) {
 /// over a subtitle it would have to burn in, it says no although the file plays fine here. So
 /// only real obstacles count.
 fn decide(r: &PlaybackRequest, s: &MediaSource) -> std::result::Result<(), Refusal> {
+    let local = s.delivery() == Delivery::File;
     // Never below a limit nobody set. The server ignores limits for remote sources, too.
-    let above = |limit: i64| limit > 0 && !s.is_remote && s.bitrate.unwrap_or(0) > limit;
-    if s.is_remote && r.policy.force_remote_source_transcoding {
+    let above = |limit: i64| limit > 0 && local && s.bitrate.unwrap_or(0) > limit;
+    if !local && r.policy.force_remote_source_transcoding {
         return Err(Refusal::ForcedConversion);
     }
     if s.supports_direct_play {
@@ -252,7 +295,7 @@ fn decide(r: &PlaybackRequest, s: &MediaSource) -> std::result::Result<(), Refus
         || s.container
             .split(',')
             .any(|c| r.capabilities.containers.iter().any(|x| x == c));
-    if known && sound && container && !burns_in && !s.is_remote && s.live_stream_id.is_empty() {
+    if known && sound && container && !burns_in && local && s.live_stream_id.is_empty() {
         // Nothing left on our side: this is the server's global limit, which only
         // administrators can read. It is not ours to get around.
         return Err(Refusal::ServerBitrate(None));
@@ -429,6 +472,7 @@ impl Client {
         let source = sources.swap_remove(index);
         let session = info.play_session_id;
         let live = source.is_infinite_stream;
+        let delivery = source.delivery();
         let Err(why) = decide(r, &source) else {
             let kind = if r.audio { "Audio" } else { "Videos" };
             // Always through the server, also for remote sources: it owns the upstream access.
@@ -448,7 +492,9 @@ impl Client {
             return Ok(Stream {
                 url,
                 method: PlayMethod::DirectPlay,
-                unconfirmed: !source.supports_direct_play,
+                // A relay says no on purpose, which is no doubt about the file.
+                unconfirmed: !source.supports_direct_play && delivery != Delivery::Relay,
+                delivery,
                 source,
                 session,
                 live,
@@ -466,6 +512,7 @@ impl Client {
         Ok(Stream {
             url: format!("{}{}", self.base(), source.transcoding_url),
             method,
+            delivery,
             source,
             session,
             live,
@@ -591,6 +638,76 @@ mod tests {
             let s = open(body, request()).await.unwrap();
             assert_eq!((s.method, s.unconfirmed), (PlayMethod::DirectPlay, true));
         }
+    }
+
+    /// Answers of a real Jellyfin 12.4 with both plugins, shortened. They turn off the flags after
+    /// Jellyfin's decision, so that players ask the server instead of opening an internal address.
+    const RELAYS: [&str; 2] = [
+        // TorBoxfin
+        r#""Id":"m1","Protocol":"Http","IsRemote":false,"Path":"http://127.0.0.1:8096/TorBoxfin/Stream/torrent/1/0/ab/video.mkv",
+            "VideoType":"VideoFile","Container":"mkv","Bitrate":20000000,"SupportsDirectPlay":false,"SupportsDirectStream":true,
+            "MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc"},{"Type":"Audio","Index":1,"Codec":"aac"}]"#,
+        // Protonfin
+        r#""Id":"m1","Protocol":"Http","IsRemote":false,"Path":"http://127.0.0.1:8765/s/ab/cd/Film.mp4",
+            "VideoType":"VideoFile","Container":"mov","Bitrate":20000000,"SupportsDirectPlay":false,"SupportsDirectStream":false,
+            "MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264"},{"Type":"Audio","Index":1,"Codec":"dts"}]"#,
+    ];
+
+    #[test]
+    fn relays_play_the_original_through_the_server() {
+        for json in RELAYS {
+            // Whatever the account may convert, and whatever limits apply to local files.
+            for (remux, limit, remote) in [
+                (false, None, 0),
+                (true, None, 0),
+                (true, Some(4_000_000), 8_000_000),
+            ] {
+                let mut r = request();
+                r.conversion.remux = remux;
+                r.max_bitrate = limit;
+                r.policy.remote_client_bitrate_limit = remote;
+                let info = crate::client::decode(
+                    format!(r#"{{"PlaySessionId":"ps","MediaSources":[{{{json}}}]}}"#).as_bytes(),
+                );
+                let s = Client::new("http://jf", device())
+                    .unwrap()
+                    .pick_stream(&r, info.unwrap())
+                    .unwrap();
+                assert_eq!(
+                    (s.method, s.delivery, s.unconfirmed),
+                    (PlayMethod::DirectPlay, Delivery::Relay, false)
+                );
+                // Never the internal address.
+                assert!(
+                    s.url
+                        .starts_with("http://jf/Videos/i1/stream?static=true&mediaSourceId=m1")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn relays_are_no_excuse_for_real_obstacles() {
+        let mut r = request();
+        let vvc = source(&format!("{{{}}}", RELAYS[0].replace("hevc", "vvc")));
+        assert_eq!(decide(&r, &vvc), Err(Refusal::Codec("vvc".into())));
+        r.policy.force_remote_source_transcoding = true;
+        let relay = source(&format!("{{{}}}", RELAYS[0]));
+        assert_eq!(decide(&r, &relay), Err(Refusal::ForcedConversion));
+    }
+
+    /// The same flags on a real file still mean what they say.
+    #[test]
+    fn local_files_are_not_taken_for_relays() {
+        let film = source(&format!("{{{FILM}}}"));
+        assert_eq!(film.delivery(), Delivery::File);
+        assert_eq!(decide(&request(), &film), Err(Refusal::ServerBitrate(None)));
+        let ok = source(&format!(r#"{{{FILM},"SupportsDirectPlay":true}}"#));
+        assert_eq!(decide(&request(), &ok), Ok(()));
+        let song = source(r#"{"Protocol":"File","Path":"E:\\Music\\Song.strm","Container":"mp3"}"#);
+        assert_eq!(song.delivery(), Delivery::Relay);
+        let remote = source(r#"{"Protocol":"Http","IsRemote":true}"#);
+        assert_eq!(remote.delivery(), Delivery::Remote);
     }
 
     #[tokio::test]

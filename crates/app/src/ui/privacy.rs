@@ -1,9 +1,11 @@
 //! Settings pages about privacy and local data, and the confirmation for deleting things.
 
+use crate::i18n::{tr, tr_count, tr_with};
 use eframe::egui::{self, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 
 use super::settings::{row, select, switch};
+use super::symbol;
 use super::widgets::{self as w, pill, toggle};
 use crate::cx::{Action, Cx, Dialog};
 use crate::local::{self, Copy, Erase, Usage, bytes};
@@ -21,7 +23,7 @@ fn off_thread<T: Send + 'static>(cx: &Cx, f: impl FnOnce() -> T + Send + 'static
     cx.rt.load(async move {
         tokio::task::spawn_blocking(f)
             .await
-            .map_err(|_| gstream_api::Error::Playback("That didn't work.".into()))
+            .map_err(|_| gstream_api::Error::Playback(tr("That didn't work.").into()))
     })
 }
 
@@ -33,55 +35,67 @@ fn heading(ui: &mut Ui, text: &str) {
 pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
     row(
         ui,
-        "No telemetry, no ads, no tracking",
-        "GStream has no server of its own and collects nothing.",
+        tr("No telemetry, no ads, no tracking"),
+        tr("GStream has no server of its own and collects nothing."),
         |ui| {
-            ui.label(
-                RichText::new(icon::SHIELD_CHECK)
-                    .font(regular(26.0))
-                    .color(GREEN),
-            );
+            symbol::alone(ui, icon::SHIELD_CHECK, regular(26.0), GREEN);
         },
     );
 
-    heading(ui, "Connections");
+    heading(ui, tr("Connections"));
     let base = cx.client.base().to_owned();
     let secure = base.starts_with("https://");
     let hint = if secure {
-        format!(
-            "{base}\nEncrypted. Windows checks the server's certificate, and there is no way around that."
+        tr_with(
+            "{base}\nEncrypted. Windows checks the server's certificate, and there is no way around that.",
+            &[("base", &base)],
         )
     } else {
-        format!(
-            "{base}\nNot encrypted. Fine inside your home network, but use HTTPS over the internet."
+        tr_with(
+            "{base}\nNot encrypted. Fine inside your home network, but use HTTPS over the internet.",
+            &[("base", &base)],
         )
     };
-    row(ui, "Your Jellyfin server", &hint, |ui| {
+    row(ui, tr("Your Jellyfin server"), &hint, |ui| {
         let (glyph, color) = if secure {
             (icon::LOCK_SIMPLE, GREEN)
         } else {
             (icon::LOCK_SIMPLE_OPEN, theme::AMBER)
         };
-        ui.label(RichText::new(glyph).font(regular(24.0)).color(color));
+        symbol::alone(ui, glyph, regular(24.0), color);
     });
     switch(
         ui,
-        "GitHub, for updates",
-        "One request per start for the latest version number. Off means GStream only talks to your server.",
+        tr("GitHub, for updates"),
+        tr("One request per start for the latest version number."),
         &mut cx.cfg.check_updates,
     );
-
-    heading(ui, "What others can see");
     switch(
         ui,
-        "Show titles in Windows",
-        "Media keys work either way. Off hides what is playing from the lock screen and the volume overlay.",
+        tr("Tor mode"),
+        tr("Takes both of these through the Tor network. Your server doesn't learn your address."),
+        &mut cx.cfg.tor.enabled,
+    );
+
+    heading(ui, tr("What others can see"));
+    switch(
+        ui,
+        tr("Discord status"),
+        tr("Hands what is playing to the Discord app on this PC, which shows it on your profile."),
+        &mut cx.cfg.discord.enabled,
+    );
+    switch(
+        ui,
+        tr("Show titles in Windows"),
+        tr(
+            "Media keys work either way. Off hides what is playing from the lock screen and the volume overlay.",
+        ),
         &mut cx.cfg.show_titles,
     );
     switch(
         ui,
-        "Tell the server this PC's name",
-        "Your server lists devices by name. Off shows “Windows PC” from the next sign-in on.",
+        tr("Tell the server this PC's name"),
+        tr("Your server lists devices by name. Off shows “Windows PC” from the next sign-in on."),
         &mut cx.cfg.share_device_name,
     );
 }
@@ -95,9 +109,9 @@ impl Data {
         let used = self.usage.ready().copied();
         let size = |f: fn(Usage) -> u64| used.map_or("…".into(), |u| bytes(f(u)));
 
-        heading(ui, "Stored on this PC");
+        heading(ui, tr("Stored on this PC"));
         let limits = [
-            ("Off", 0),
+            (tr("Off"), 0),
             ("100 MB", 100),
             ("200 MB", 200),
             ("400 MB", 400),
@@ -106,62 +120,91 @@ impl Data {
         let before = cx.cfg.artwork_mb;
         row(
             ui,
-            &format!("Artwork  ·  {}", size(|u| u.artwork)),
-            "Posters and backdrops, so pages open instantly. Videos and music are never stored.",
+            &tr_with("Artwork  ·  {size}", &[("size", &(size(|u| u.artwork)))]),
+            tr(
+                "Posters and backdrops, so pages open instantly. Videos and music are never stored.",
+            ),
             |ui| {
-                if pill(ui, icon::TRASH, "Clear", false).clicked() {
+                if pill(ui, icon::TRASH, tr("Clear"), false).clicked() {
                     cx.images.clear_disk();
                     self.usage = Load::Idle;
-                    cx.act(Action::Toast("Artwork cleared".into()));
+                    cx.act(Action::Toast(tr("Artwork cleared").into()));
                 }
             },
         );
-        select(ui, "Artwork limit", "", &mut cx.cfg.artwork_mb, &limits);
+        select(ui, tr("Artwork limit"), "", &mut cx.cfg.artwork_mb, &limits);
         if cx.cfg.artwork_mb != before {
             cx.images.set_limit(cx.cfg.artwork_mb);
             self.usage = Load::Idle;
         }
         row(
             ui,
-            &format!("Log  ·  {}", size(|u| u.log)),
-            "Errors of the current session. Starts empty every time, without addresses or tokens.",
+            &tr_with("Log  ·  {size}", &[("size", &(size(|u| u.log)))]),
+            tr(
+                "Errors of the current session. Starts empty every time, without addresses or tokens.",
+            ),
             |ui| {
-                if pill(ui, icon::TRASH, "Clear", false).clicked() {
+                if pill(ui, icon::TRASH, tr("Clear"), false).clicked() {
                     local::clear_log();
                     self.usage = Load::Idle;
-                    cx.act(Action::Toast("Log cleared".into()));
+                    cx.act(Action::Toast(tr("Log cleared").into()));
                 }
             },
         );
+        if used.is_some_and(|u| u.tor > 0) {
+            row(
+                ui,
+                &tr_with("Tor  ·  {size}", &[("size", &(size(|u| u.tor)))]),
+                tr("Its list of relays, so it starts faster. Nothing about you or your server."),
+                |ui| {
+                    // In use otherwise.
+                    let off = crate::tor::status() == gstream_tor::Status::Off;
+                    if off && pill(ui, icon::TRASH, tr("Clear"), false).clicked() {
+                        let _ = std::fs::remove_dir_all(crate::config::tor_dir());
+                        self.usage = Load::Idle;
+                    }
+                },
+            );
+        }
         row(
             ui,
-            &format!("Settings  ·  {}", size(|u| u.settings)),
-            "Your choices in this app and the list of accounts. A reset keeps the accounts.",
+            &tr_with("Settings  ·  {size}", &[("size", &(size(|u| u.settings)))]),
+            tr("Your choices in this app and the list of accounts. A reset keeps the accounts."),
             |ui| {
-                if pill(ui, icon::ARROW_COUNTER_CLOCKWISE, "Reset", false).clicked() {
+                if pill(ui, icon::ARROW_COUNTER_CLOCKWISE, tr("Reset"), false).clicked() {
                     cx.cfg.reset_choices();
                     cx.images.set_limit(cx.cfg.artwork_mb);
                     self.usage = Load::Idle;
-                    cx.act(Action::Toast("Settings are back to their defaults".into()));
+                    cx.act(Action::Toast(
+                        tr("Settings are back to their defaults").into(),
+                    ));
                 }
             },
         );
         let n = cx.cfg.accounts.len();
         row(
             ui,
-            &format!("Sign-ins  ·  {n} account{}", if n == 1 { "" } else { "s" }),
-            "Encrypted by the Windows Credential Manager. Passwords are never stored. Sign out in Account to remove one.",
+            &tr_count("Sign-ins  ·  {n} account", "Sign-ins  ·  {n} accounts", n),
+            tr(
+                "Encrypted by the Windows Credential Manager. Passwords are never stored. Sign out in Account to remove one.",
+            ),
             |_| {},
         );
 
-        heading(ui, "Help with problems");
+        heading(ui, tr("Help with problems"));
         let busy = self.report.is_pending();
         row(
             ui,
-            "Diagnostic report",
-            "Version, hardware, settings and the log, with names, addresses and ids removed. You see it before you share it.",
+            tr("Diagnostic report"),
+            tr(
+                "Version, hardware, settings and the log, with names, addresses and ids removed. You see it before you share it.",
+            ),
             |ui| {
-                let label = if busy { "Creating…" } else { "Create" };
+                let label = if busy {
+                    tr("Creating…")
+                } else {
+                    tr("Create")
+                };
                 if pill(ui, icon::FILE_TEXT, label, false).clicked() && !busy {
                     let (cfg, d) = (cx.cfg.clone(), decoder.map(str::to_owned));
                     self.report = off_thread(cx, move || local::report(&cfg, d.as_deref()));
@@ -172,20 +215,20 @@ impl Data {
             cx.act(Action::Dialog(Dialog::Report(text)));
         }
 
-        heading(ui, "Remove");
+        heading(ui, tr("Remove"));
         let copy = Copy::detect();
         for (kind, hint) in [
             (
                 Erase::Data,
-                "GStream stays installed and starts like new. Your server keeps everything.",
+                tr("GStream stays installed and starts like new. Your server keeps everything."),
             ),
             (
                 Erase::App,
-                "Settings and sign-ins stay for the next installation.",
+                tr("Settings and sign-ins stay for the next installation."),
             ),
             (
                 Erase::Everything,
-                "GStream and everything it has stored on this PC.",
+                tr("GStream and everything it has stored on this PC."),
             ),
         ] {
             row(ui, title(kind), hint, |ui| {
@@ -195,7 +238,7 @@ impl Data {
                     if r.clicked() {
                         cx.act(Action::Dialog(Dialog::Erase(kind)));
                     }
-                    r.on_disabled_hover_text("This is a development build.");
+                    r.on_disabled_hover_text(tr("This is a development build."));
                 });
             });
         }
@@ -204,17 +247,17 @@ impl Data {
 
 pub fn title(kind: Erase) -> &'static str {
     match kind {
-        Erase::Data => "Clear app data only",
-        Erase::App => "Remove app only",
-        Erase::Everything => "Complete uninstall",
+        Erase::Data => tr("Clear app data only"),
+        Erase::App => tr("Remove app only"),
+        Erase::Everything => tr("Complete uninstall"),
     }
 }
 
 fn verb(kind: Erase) -> &'static str {
     match kind {
-        Erase::Data => "Clear data",
-        Erase::App => "Remove app",
-        Erase::Everything => "Uninstall",
+        Erase::Data => tr("Clear data"),
+        Erase::App => tr("Remove app"),
+        Erase::Everything => tr("Uninstall"),
     }
 }
 
@@ -222,50 +265,54 @@ fn verb(kind: Erase) -> &'static str {
 /// Returns true once confirmed.
 pub fn confirm(ui: &mut Ui, cx: &mut Cx, kind: Erase, sure: &mut bool) -> bool {
     let n = cx.cfg.accounts.len();
-    let signs = format!("{n} saved sign-in{}", if n == 1 { "" } else { "s" });
-    let app = "The app, its shortcuts and its entry in Windows";
+    let signs = tr_count("{n} saved sign-in", "{n} saved sign-ins", n);
+    let app = tr("The app, its shortcuts and its entry in Windows");
     let portable = matches!(Copy::detect(), Copy::Portable(_));
     let app = if portable {
-        "The app's files in its folder"
+        tr("The app's files in its folder")
     } else {
         app
     };
     let (gone, kept): (Vec<&str>, Vec<&str>) = match kind {
         Erase::Data => (
-            vec![&signs, "All settings", "Artwork cache and log"],
-            vec!["The app", "Everything on your server"],
+            vec![&signs, tr("All settings"), tr("Artwork cache and log")],
+            vec![tr("The app"), tr("Everything on your server")],
         ),
         Erase::App => (
             vec![app],
-            vec![&signs, "Settings and cache", "Everything on your server"],
+            vec![
+                &signs,
+                tr("Settings and cache"),
+                tr("Everything on your server"),
+            ],
         ),
         Erase::Everything => (
-            vec![app, &signs, "All settings", "Artwork cache and log"],
-            vec!["Everything on your server"],
+            vec![app, &signs, tr("All settings"), tr("Artwork cache and log")],
+            vec![tr("Everything on your server")],
         ),
     };
     ui.spacing_mut().item_spacing.y = 6.0;
     for (name, list, glyph, color) in [
-        ("Will be deleted", gone, icon::TRASH, RED),
-        ("Stays", kept, icon::CHECK, GREEN),
+        (tr("Will be deleted"), gone, icon::TRASH, RED),
+        (tr("Stays"), kept, icon::CHECK, GREEN),
     ] {
         ui.label(RichText::new(name).font(semibold(13.0)).color(MUTED));
         for text in list {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(glyph).size(15.0).color(color));
+                symbol::label(ui, glyph, regular(15.0), color, regular(14.0));
                 w::wrapped(ui, text, regular(14.0), TEXT);
             });
         }
         ui.add_space(6.0);
     }
     if kind != Erase::Data {
-        let text = "GStream closes and Windows finishes the removal.";
+        let text = tr("GStream closes and Windows finishes the removal.");
         w::wrapped(ui, text, regular(12.5), MUTED);
     }
     let needs_check = kind != Erase::App;
     if needs_check {
         ui.horizontal(|ui| {
-            let label = "I understand that this can't be undone";
+            let label = tr("I understand that this can't be undone");
             toggle(ui, sure, label);
             ui.label(RichText::new(label).size(13.5));
         });
@@ -293,15 +340,15 @@ pub fn report(ui: &mut Ui, cx: &mut Cx, text: &str) {
                 });
         });
     ui.horizontal(|ui| {
-        if pill(ui, icon::DOWNLOAD_SIMPLE, "Save to Downloads", true).clicked() {
+        if pill(ui, icon::DOWNLOAD_SIMPLE, tr("Save to Downloads"), true).clicked() {
             cx.act(Action::Toast(match local::save_report(text) {
-                Ok(_) => "Report saved".into(),
-                Err(e) => format!("Could not save the report: {e}"),
+                Ok(_) => tr("Report saved").into(),
+                Err(e) => tr_with("Could not save the report: {e}", &[("e", &e)]),
             }));
         }
-        if pill(ui, icon::COPY, "Copy", false).clicked() {
+        if pill(ui, icon::COPY, tr("Copy"), false).clicked() {
             ui.ctx().copy_text(text.to_owned());
-            cx.act(Action::Toast("Report copied".into()));
+            cx.act(Action::Toast(tr("Report copied").into()));
         }
     });
 }

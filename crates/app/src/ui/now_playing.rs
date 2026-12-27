@@ -6,8 +6,10 @@ use gstream_api::from_ticks;
 use gstream_api::models::{Item, Kind};
 
 use super::motion;
+use super::symbol;
 use super::widgets::{self as w, Row, bar, clock, empty, layout, round};
-use crate::cx::{Action, Cx, Route};
+use crate::cx::{Action, Cx, Dialog, Route};
+use crate::i18n::tr;
 use crate::playback::{Playback, Repeat};
 use crate::theme::{self, BG, FAINT, MARGIN, MUTED, TEXT, alpha, display, semibold};
 
@@ -23,8 +25,8 @@ impl NowPlaying {
             empty(
                 ui,
                 icon::MUSIC_NOTES,
-                "Nothing is playing",
-                "Pick an album or a song to get started.",
+                tr("Nothing is playing"),
+                tr("Pick an album or a song to get started."),
             );
             return;
         };
@@ -75,9 +77,9 @@ impl NowPlaying {
             .is_some_and(|l| !l.lyrics.is_empty());
         r.horizontal(|ui| {
             let mut lyrics = self.lyrics && has_lyrics;
-            let tabs = [(false, "Up next"), (true, "Lyrics")];
+            let tabs = [(false, tr("Up next")), (true, tr("Lyrics"))];
             let tabs = &tabs[..if has_lyrics { 2 } else { 1 }];
-            if motion::tabs_in_row(ui, "now playing", &mut lyrics, tabs) {
+            if motion::tabs_in_row(ui, tr("now playing"), &mut lyrics, tabs) {
                 self.lyrics = lyrics;
                 self.line = usize::MAX;
             }
@@ -171,9 +173,9 @@ fn player(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
             .images
             .paint(&p, cx.client, art, item.poster().as_ref(), 22.0)
         {
-            p.text(
+            symbol::paint(
+                &p,
                 art.center(),
-                egui::Align2::CENTER_CENTER,
                 icon::MUSIC_NOTES,
                 theme::regular(80.0),
                 FAINT,
@@ -198,7 +200,7 @@ fn player(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
             }));
         }
         seek_bar(ui, pb, side);
-        ui.allocate_ui(vec2(296.0, 52.0), |ui| transport(ui, cx, pb, item));
+        ui.allocate_ui(vec2(324.0, 52.0), |ui| transport(ui, cx, pb, item));
     });
 }
 
@@ -209,7 +211,7 @@ pub fn seek_bar(ui: &mut Ui, pb: &mut Playback, width: f32) {
         width,
         (pb.state.position / duration) as f32,
         (pb.state.cached_until / duration) as f32,
-        "Position",
+        tr("Position"),
     );
     if (b.response.drag_stopped() || b.response.clicked())
         && let Some(f) = b.pointer
@@ -245,36 +247,40 @@ pub fn transport(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let shuffled = pb.is_shuffled();
-        if round(ui, icon::SHUFFLE, "Shuffle", 38.0, shuffled).clicked() {
+        if round(ui, icon::SHUFFLE, tr("Shuffle"), 38.0, shuffled).clicked() {
             pb.set_shuffle(!shuffled);
         }
-        if round(ui, icon::SKIP_BACK, "Previous", 42.0, true).clicked() {
+        if round(ui, icon::SKIP_BACK, tr("Previous"), 42.0, true).clicked() {
             pb.previous(cx.client, cx.cfg);
         }
         play_button(ui, pb, 52.0);
-        if round(ui, icon::SKIP_FORWARD, "Next", 42.0, true).clicked() {
+        if round(ui, icon::SKIP_FORWARD, tr("Next"), 42.0, true).clicked() {
             pb.next(cx.client, cx.cfg);
         }
         let (glyph, tip, next) = match pb.repeat {
-            Repeat::Off => (icon::REPEAT, "Repeat: off", Repeat::All),
-            Repeat::All => (icon::REPEAT, "Repeat: all", Repeat::One),
-            Repeat::One => (icon::REPEAT_ONCE, "Repeat: one", Repeat::Off),
+            Repeat::Off => (icon::REPEAT, tr("Repeat: off"), Repeat::All),
+            Repeat::All => (icon::REPEAT, tr("Repeat: all"), Repeat::One),
+            Repeat::One => (icon::REPEAT_ONCE, tr("Repeat: one"), Repeat::Off),
         };
         if round(ui, glyph, tip, 38.0, pb.repeat != Repeat::Off).clicked() {
             pb.repeat = next;
         }
-        let moon = round(ui, icon::MOON, "Sleep timer", 38.0, pb.sleep.is_some());
+        let moon = round(ui, icon::MOON, tr("Sleep timer"), 38.0, pb.sleep.is_some());
         super::motion::menu(&moon)
             .width(210.0)
             .show(|ui| super::video::sleep_choices(ui, pb));
+        let on = cx.cfg.player.equalizer.on;
+        if round(ui, icon::SLIDERS_HORIZONTAL, tr("Equalizer"), 38.0, on).clicked() {
+            cx.act(Action::Dialog(Dialog::Equalizer));
+        }
         let fav = cx.data_of(item).is_favorite;
         if round(
             ui,
             icon::HEART,
             if fav {
-                "Remove from favorites"
+                tr("Remove from favorites")
             } else {
-                "Add to favorites"
+                tr("Add to favorites")
             },
             38.0,
             fav,
@@ -295,7 +301,11 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
         size / 2.0 * (0.94 + 0.06 * t),
         Color32::WHITE,
     );
-    let label = if pb.state.paused { "Play" } else { "Pause" };
+    let label = if pb.state.paused {
+        tr("Play")
+    } else {
+        tr("Pause")
+    };
     if pb.state.buffering {
         w::spin(p, rect.center(), size * 0.22, Color32::BLACK);
     } else {
@@ -304,9 +314,9 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
         } else {
             icon::PAUSE
         };
-        p.text(
+        symbol::paint(
+            p,
             rect.center(),
-            egui::Align2::CENTER_CENTER,
             glyph,
             theme::filled(size * 0.44),
             Color32::BLACK,
@@ -352,7 +362,7 @@ pub fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
             }
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Point at a song and press Delete to remove it.")
+                RichText::new(tr("Point at a song and press Delete to remove it."))
                     .size(12.0)
                     .color(alpha(FAINT, 0.9)),
             );

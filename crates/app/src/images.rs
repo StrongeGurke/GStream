@@ -100,6 +100,12 @@ impl Images {
         self.blurs.clear();
     }
 
+    /// Failed ones get another chance, after the connection has changed.
+    pub fn retry(&mut self) {
+        self.entries
+            .retain(|_, e| !matches!(e.slot, Slot::Failed { .. }));
+    }
+
     fn evict(&mut self) {
         self.shrink(MEMORY_BUDGET, 2.0);
         if self.blurs.len() > 400 {

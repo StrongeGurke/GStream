@@ -3,6 +3,7 @@
 //! Every step only changes how this file is played, right now and on this PC. Settings stay as
 //! they are, and nothing here can ask the server to convert.
 
+use crate::i18n::{tr, tr_with};
 use gstream_api::models::MediaSource;
 use gstream_api::{Capabilities, Error, Refusal};
 use gstream_player::{Fault, HwDecoder, PlayerOptions, Upscaler};
@@ -39,22 +40,22 @@ impl Step {
     /// What the user reads once it worked.
     pub fn done(&self) -> String {
         match self {
-            Self::Retry => "The connection was interrupted and has been restored.".into(),
+            Self::Retry => tr("The connection was interrupted and has been restored.").into(),
             Self::Decoder(HwDecoder::Software) => {
-                "Your graphics card couldn't decode this video, so the processor does it now."
+                tr("Your graphics card couldn't decode this video, so the processor does it now.")
                     .into()
             }
-            Self::Decoder(_) => "This video now uses a more compatible hardware decoder.".into(),
-            Self::PlainPicture => "Upscaling and smooth motion are off for this video.".into(),
-            Self::PlainSound => "Sound now goes through the standard Windows output.".into(),
-            Self::Audio(_) => "The audio track couldn't be played, so another one is used.".into(),
-            Self::NoSubtitle => "The subtitle couldn't be loaded and is off.".into(),
+            Self::Decoder(_) => tr("This video now uses a more compatible hardware decoder.").into(),
+            Self::PlainPicture => tr("Upscaling and smooth motion are off for this video.").into(),
+            Self::PlainSound => tr("Sound now goes through the standard Windows output.").into(),
+            Self::Audio(_) => tr("The audio track couldn't be played, so another one is used.").into(),
+            Self::NoSubtitle => tr("The subtitle couldn't be loaded and is off.").into(),
             Self::Version { name, .. } if name.is_empty() => {
-                "Another version of this title is playing.".into()
+                tr("Another version of this title is playing.").into()
             }
-            Self::Version { name, .. } => format!("Another version is playing: {name}."),
+            Self::Version { name, .. } => tr_with("Another version is playing: {name}.", &[("name", &name)]),
             Self::Original => {
-                "Your bitrate limit needs conversion on the server, which isn't available. Playing the original.".into()
+                tr("Your bitrate limit needs conversion on the server, which isn't available. Playing the original.").into()
             }
         }
     }
@@ -62,15 +63,17 @@ impl Step {
     /// For the list of attempts.
     pub fn attempt(&self) -> String {
         match self {
-            Self::Retry => "Connected again".into(),
-            Self::Decoder(HwDecoder::Software) => "Decoding with the processor".into(),
-            Self::Decoder(_) => "Another hardware decoder".into(),
-            Self::PlainPicture => "Without picture enhancements".into(),
-            Self::PlainSound => "Standard audio output".into(),
-            Self::Audio(_) => "Another audio track".into(),
-            Self::NoSubtitle => "Without subtitles".into(),
-            Self::Version { name, .. } => format!("Version {name}").trim_end().to_owned(),
-            Self::Original => "Original quality".into(),
+            Self::Retry => tr("Connected again").into(),
+            Self::Decoder(HwDecoder::Software) => tr("Decoding with the processor").into(),
+            Self::Decoder(_) => tr("Another hardware decoder").into(),
+            Self::PlainPicture => tr("Without picture enhancements").into(),
+            Self::PlainSound => tr("Standard audio output").into(),
+            Self::Audio(_) => tr("Another audio track").into(),
+            Self::NoSubtitle => tr("Without subtitles").into(),
+            Self::Version { name, .. } => tr_with("Version {name}", &[("name", &name)])
+                .trim_end()
+                .to_owned(),
+            Self::Original => tr("Original quality").into(),
         }
     }
 }
@@ -120,6 +123,8 @@ pub struct Situation<'a> {
     pub source: &'a MediaSource,
     pub versions: &'a [MediaSource],
     pub audio: Option<i32>,
+    /// A television channel instead of a file.
+    pub live: bool,
 }
 
 /// Shown when nothing helped.
@@ -208,6 +213,8 @@ impl Assistant {
                 }
             }
             Cause::Engine(Fault::Subtitle) => return vec![Step::NoSubtitle],
+            // Nothing else depends on it.
+            Cause::Engine(Fault::SecondSubtitle) => return out,
             Cause::Engine(Fault::Http(404 | 410) | Fault::Format) => {}
             Cause::Engine(Fault::Http(401 | 403)) => {
                 if self.retries() == 0 {
@@ -261,66 +268,103 @@ impl Assistant {
             .next()
             .map_or(String::new(), |v| v.codec.to_uppercase());
         let (why, advice): (String, &str) = match cause {
+            // Jellyfin hides the tuner's own answer behind a plain error 500.
+            Cause::Request(Error::Server(_) | Error::NotFound)
+            | Cause::Engine(Fault::Http(_) | Fault::Format | Fault::Nothing)
+                if s.live =>
+            {
+                (
+                    tr("The tuner delivers no picture for this channel.").into(),
+                    tr(
+                        "Either there is no signal, the channel is encrypted, or all tuners are in use by recordings and other viewers. Other channels may work.",
+                    ),
+                )
+            }
+            Cause::EndedEarly | Cause::Engine(Fault::Connection) if s.live => (
+                tr("The broadcast broke off.").into(),
+                tr(
+                    "The signal may be weak, or a recording took over the tuner. Try again in a moment.",
+                ),
+            ),
             Cause::Engine(Fault::Http(401 | 403)) => (
-                "The server refused access to the file.".into(),
-                "Sign in again. If that doesn't help, your account may lack the permission to play media.",
+                tr("The server refused access to the file.").into(),
+                tr(
+                    "Sign in again. If that doesn't help, your account may lack the permission to play media.",
+                ),
             ),
             Cause::Engine(Fault::Http(404 | 410)) => (
-                "The server knows this title, but its file is gone.".into(),
-                "The file was moved or its link has expired. The server's owner can check the storage or scan the library again.",
+                tr("The server knows this title, but its file is gone.").into(),
+                tr(
+                    "The file was moved or its link has expired. The server's owner can check the storage or scan the library again.",
+                ),
             ),
             Cause::Engine(Fault::Http(code)) => (
-                format!("The server couldn't deliver the file (error {code})."),
-                "Remote storage behind the server may be busy or unavailable. Try again in a few minutes.",
+                tr_with(
+                    "The server couldn't deliver the file (error {code}).",
+                    &[("code", &code)],
+                ),
+                tr(
+                    "Remote storage behind the server may be busy or unavailable. Try again in a few minutes.",
+                ),
             ),
             Cause::Engine(Fault::Connection) => (
-                "The connection to the file broke off.".into(),
-                "Check your network. For remote files the server has to reach their storage as well.",
+                tr("The connection to the file broke off.").into(),
+                tr(
+                    "Check your network. For remote files the server has to reach their storage as well.",
+                ),
             ),
             Cause::EndedEarly => (
-                "The stream keeps ending too early.".into(),
-                "The file is incomplete, or its storage cuts the connection. Another version may work.",
+                tr("The stream keeps ending too early.").into(),
+                tr(
+                    "The file is incomplete, or its storage cuts the connection. Another version may work.",
+                ),
             ),
             Cause::Engine(Fault::Format) => (
-                "This isn't a readable media file.".into(),
-                "The file is damaged or incomplete, so converting it wouldn't help either.",
+                tr("This isn't a readable media file.").into(),
+                tr("The file is damaged or incomplete, so converting it wouldn't help either."),
             ),
             Cause::Engine(Fault::VideoDecoder | Fault::Nothing) => (
                 if codec.is_empty() {
-                    "None of the decoders on this PC can play this video.".into()
+                    tr("None of the decoders on this PC can play this video.").into()
                 } else {
-                    format!("None of the decoders on this PC can play this {codec} video.")
+                    tr_with(
+                        "None of the decoders on this PC can play this {codec} video.",
+                        &[("codec", &codec)],
+                    )
                 },
-                "Playing it takes another version of the file or conversion on the server.",
+                tr("Playing it takes another version of the file or conversion on the server."),
             ),
             Cause::Engine(Fault::VideoOutput) => (
-                "The video output couldn't be started.".into(),
-                "Update the graphics driver, or pick another graphics card in Settings.",
+                tr("The video output couldn't be started.").into(),
+                tr("Update the graphics driver, or pick another graphics card in Settings."),
             ),
             Cause::Engine(_) => (
-                "The player stopped unexpectedly.".into(),
-                "Try again. If it keeps happening, create a diagnostic report in Settings.",
+                tr("The player stopped unexpectedly.").into(),
+                tr("Try again. If it keeps happening, create a diagnostic report in Settings."),
             ),
             Cause::Request(Error::Refused(r)) => (
                 r.to_string(),
                 match r {
-                    Refusal::ServerBitrate(_) => {
-                        "Only the server's owner can change this limit. On the same network as the server it doesn't apply."
-                    }
-                    Refusal::Disc | Refusal::Manifest => {
-                        "Your account isn't allowed to have files repackaged, or it is turned off in Settings. A plain file (MKV or MP4) would play directly."
-                    }
-                    Refusal::ForcedConversion => {
-                        "The server's owner can turn off \u{201c}Force transcoding of remote media sources\u{201d} for your account."
-                    }
-                    Refusal::Codec(_) => {
-                        "Playing it takes another version of the file or conversion on the server."
-                    }
-                    Refusal::TooManyStreams => "Stop playback on another device first.",
-                    _ => "The server's owner can check your account's permissions.",
+                    Refusal::ServerBitrate(_) => tr(
+                        "Only the server's owner can change this limit. On the same network as the server it doesn't apply.",
+                    ),
+                    Refusal::Disc | Refusal::Manifest => tr(
+                        "Your account isn't allowed to have files repackaged, or it is turned off in Settings. A plain file (MKV or MP4) would play directly.",
+                    ),
+                    Refusal::ForcedConversion => tr(
+                        "The server's owner can turn off “Force transcoding of remote media sources” for your account.",
+                    ),
+                    Refusal::Codec(_) => tr(
+                        "Playing it takes another version of the file or conversion on the server.",
+                    ),
+                    Refusal::TooManyStreams => tr("Stop playback on another device first."),
+                    _ => tr("The server's owner can check your account's permissions."),
                 },
             ),
-            Cause::Request(e) => (e.to_string(), "Check the connection and try again."),
+            Cause::Request(e) => (
+                crate::i18n::error(e),
+                tr("Check the connection and try again."),
+            ),
         };
         let mut tried: Vec<String> = Vec::new();
         for t in self.tried.iter().map(Step::attempt) {
@@ -401,6 +445,7 @@ mod tests {
                 source: &versions[0],
                 versions,
                 audio: Some(1),
+                live: false,
             };
             match a.next(cause, &s) {
                 Some(x) => steps.push(x),
@@ -433,6 +478,24 @@ mod tests {
         assert!(failure.why.contains("HEVC") && failure.tried.len() == 4);
         // The user's own settings are untouched.
         assert_eq!(o.upscaler, Upscaler::Nvidia);
+    }
+
+    #[test]
+    fn channels_without_signal_blame_the_tuner() {
+        let s = Situation {
+            options: &PlayerOptions::default(),
+            capabilities: &Capabilities::default(),
+            source: &MediaSource::default(),
+            versions: &[],
+            audio: None,
+            live: true,
+        };
+        let cause = Cause::Request(Error::Server(500));
+        let mut a = Assistant::default();
+        while a.next(&cause, &s).is_some() {}
+        assert!(a.failure(&cause, &s).why.contains("tuner"));
+        let film = Situation { live: false, ..s };
+        assert!(!a.failure(&cause, &film).why.contains("tuner"));
     }
 
     #[test]

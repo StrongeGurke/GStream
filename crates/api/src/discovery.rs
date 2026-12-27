@@ -16,6 +16,10 @@ pub struct Discovered {
 /// Jellyfin's UDP auto-discovery (port 7359).
 pub async fn discover(wait: Duration) -> Vec<Discovered> {
     let mut found: Vec<Discovered> = Vec::new();
+    // A shout into the local network, which no proxy can carry.
+    if crate::net::route() != crate::net::Route::Direct {
+        return found;
+    }
     let Ok(socket) = UdpSocket::bind("0.0.0.0:0").await else {
         return found;
     };

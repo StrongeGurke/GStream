@@ -1,13 +1,18 @@
 # Architecture and development notes
 
 ## Project map
-- `crates/api` – Jellyfin REST + WebSocket, no UI. `client.rs` transport/auth, `library.rs` queries, `playback.rs` device profile/stream negotiation, `socket.rs` events, `models.rs` DTOs.
+- `crates/api` – Jellyfin REST + WebSocket, no UI. `client.rs` transport/auth, `library.rs` queries, `playback.rs` device profile/stream negotiation, `socket.rs` events, `models.rs` DTOs. `net.rs` is the only way to the network: every request, socket and stream starts there. `relay.rs` hands media to mpv in Tor mode.
 - `crates/player` – libmpv. `ffi.rs` loads the DLL, `player.rs` worker thread + state, `options.rs` settings → mpv properties, `host.rs` child window.
+- `crates/tor` – Arti inside of the app. `lib.rs` decides the route in `net`, `gateway.rs` is a SOCKS5 proxy on this PC that needs a password. Why: `docs/decisions/0005-tor.md`.
 - `crates/app` – `app.rs` main loop/shortcuts/actions, `session.rs` page stack + server events, `playback.rs` queue/reporting, `sync.rs` SyncPlay, `cx.rs` what pages may use, `ui/*` one file per page, `ui/widgets.rs` shared controls, `ui/island.rs` navigation, `theme.rs` colors/fonts.
 - `crates/app`, this PC – `hardware.rs` GPU/decoder detection and profiles, `local.rs` stored data, diagnostics and removal, `system.rs` Windows calls, `config.rs` settings, `secrets.rs` tokens.
 - `crates/app/src/ui` – `island.rs` shape and modes, `dashboard.rs` its panels, `setup.rs` first run, `settings.rs` + `privacy.rs` settings pages.
 - Playback problems: `caps.rs` what libmpv can decode, `recovery.rs` causes and steps, `analyzer.rs` server check, `resolve.rs` queue and version choice.
-- `finder.rs` progressive search with cache, `book.rs` EPUB/CBZ, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
+- `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
+- Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
+- Tor in the app: `tor.rs` setting ↔ `crates/tor`, `ui/tor.rs`. Discord: `presence.rs` texts, templates, privacy (no I/O), `discord.rs` named pipe, `ui/discord.rs`. Both share the card in `ui/status.rs`. Why: `docs/decisions/0006-discord.md`.
+- Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.
+- Languages: `i18n.rs` with `tr`, `tr_with`, `tr_count` and `mark`, tables in `crates/app/lang/*.json`. The English text is the key. A test fails if a table misses a text, has an unused one or other placeholders.
 - What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Release: bump version + `CHANGELOG.md`, push tag `vX.Y.Z` (CI builds installer, zip, checksums).
 
 ## Commands
@@ -15,10 +20,21 @@
 - `scripts/fetch-mpv.ps1` gets the pinned libmpv, `scripts/package.ps1` builds `dist/`.
 - `scripts/perf.sh [label]` measures CPU, GPU, memory and frames in fixed situations. Compare before and after changes to rendering.
 - Look at the real app: `scripts/drive.sh start|do …|stop` (debug builds, separate profile in `target/`). `scripts/mock_server.py` adds subtitles, segments and Live TV to the public demo server.
-
-- `scripts/test_server.py` runs a real Jellyfin with generated media on port 8098 (users `full`, `direct` without conversion, `limited`; `--many` for search). Then `cargo test --workspace -- --ignored`.
+- `scripts/test_server.py` runs a real Jellyfin with generated media on port 8098 (users `full`, `direct` without conversion, `limited`; `--many` for search). Then `cargo test --workspace -- --ignored`. It also emulates an HDHomeRun tuner with a guide.
+- `scripts/test_plugins.py [--direct]` is the same server with TorBoxfin and Protonfin, for `relayed_media_plays`. Tests of the relay through the Tor gateway are in the same group.
+- Real Tor network: `cargo test -p gstream-tor -- --ignored`. `scripts/connections.sh HOST` lists what a debug GStream is connected to.
+- `scripts/discord.ps1 [-Refuse]` stands in for Discord. Always start the app with `GSTREAM_DISCORD_PIPE=gstream-mock`, or the status lands on a real profile.
+- `python scripts/symbols.py target/PROFILE shot.png` measures the symbols on a screenshot of `drive.sh`.
+- `test_server.py` also uses port 8097, so `mock_server.py` and `perf.sh` can't run at the same time. `scripts/taskbar.ps1` and `scripts/pick.ps1` look at the taskbar and fill file dialogs.
 
 ## Rules learned the hard way
+- Never create a `reqwest::Client`, socket or mpv URL outside of `net` and `relay`, it would go past Tor. mpv gets only loopback addresses in Tor mode.
+- Draw icons with `symbol::paint`, `label` or `alone`, never as text. Fonts center by line height, not by shape.
+- What goes to Discord passes `presence::compose`, which checks it for private data. Don't send anything else.
+- Tests that talk to a server share one runtime. The HTTP client is global, and its connections die with the runtime that opened them.
+- Never translate what goes to the server (`"Leave"`, `"Video"`, `"Playlist"`), and don't search in translated text. Try new things once in another language.
+- egui keeps arrow keys for a control only once a frame has seen its focus: `request_repaint` after `request_focus`.
+- Files from plugins say `SupportsDirectPlay: false` although their static stream works. Try it before believing the flag.
 - An idle app draws no frames, so elapsed time says nothing about whether something was visible. Compare frame numbers.
 - Automatic egui ids contain the position. Anything dragged or reordered needs `Id::unique` with the item's id.
 - Open menus with `motion::menu`, not `egui::Popup`. Dropped `task::Load`s from `Rt::fetch` cancel their request; `Rt::load` lets changes finish.

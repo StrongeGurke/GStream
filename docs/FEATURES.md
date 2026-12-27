@@ -1,27 +1,85 @@
 # Feature overview
 
-State of 0.3.0, compared with the official Jellyfin web client and the server's API. Server administration is out of scope.
+State of the current code, compared with the official Jellyfin web client and the server's API. Server administration is out of scope.
 
 | Area | Works | Missing or limited |
 | --- | --- | --- |
 | Accounts | Password, Quick Connect, several servers and accounts, password and picture, language and subtitle preferences | Display preferences of the web client |
 | Video | Direct play, remux and transcoding by permission, versions, chapters, timeline previews, media segments, next episode, speed, section repeat, picture saving, sleep timer | Disc folders need a converting server |
-| Troubleshooting | Playback recovery, server analysis for every account, playback info | |
-| Audio | Track choice, output device, exclusive mode, passthrough, downmix, loudness, bass and treble, delay | Full equalizer |
-| Subtitles | Embedded and external, second track, style, delay, search and download through the server | Second track only for text subtitles inside the file |
-| Library | Movies, shows, collections, playlists, people, genres, favorites, recommendations, history, statistics, filters, sorting | Editing metadata, deleting media |
+| Troubleshooting | Playback recovery, server analysis for every account, playback info. Files relayed by TorBoxfin and Protonfin | |
+| Audio | Track choice, output device, exclusive mode, passthrough, downmix, loudness, ten band equalizer with preamp and own presets, delay | No equalizer with passthrough |
+| Subtitles | Embedded and external, second track, style, delay, search and download through the server | Image subtitles can't be the second track. No teletext, the engine has no decoder for it |
+| Library | Movies, shows, collections, playlists, people, genres, favorites, recommendations, history, statistics, filters, sorting | Editing metadata other than that of collections, deleting media. Name, description, order and picture of a collection need an administrator, that is a rule of the server |
 | Music | Queue, shuffle, repeat, lyrics, instant mix, continues with similar music | Crossfade |
-| Books | EPUB, CBZ, audiobooks, position shared with the web client | PDF, CBR, CB7, MOBI. Reading needs the download permission |
+| Books | EPUB, PDF, CBZ, CBR, audiobooks, position shared with the web client | CB7, MOBI. PDF without search and outline. PDF and CBR with a password, CBR in several parts or with RAR 7 compression. Reading needs the download permission |
 | Photos | Viewer, zoom, slideshow, videos | |
-| Live TV | Channels, guide, recordings, timers | Not tested with a real tuner |
-| Together | SyncPlay, remote control in both directions, volume, messages | |
-| Windows | Media controls, picture-in-picture, reduced motion and text size | Taskbar progress, jump list |
-| Interface | Home rows, poster size, scale, keyboard control | English only |
+| Live TV | Channels, guide, recordings, timers, deinterlacing | Not tested with a real tuner |
+| Together | SyncPlay with named groups, remote control in both directions, volume, messages | Renaming only while alone in the group, the server has no command for it |
+| Windows | Media controls, taskbar progress, picture-in-picture, reduced motion and text size | Jump list |
+| Tor mode | One switch for everything GStream loads, playback included. Kill switch, check of the real exit, new route, onion addresses | Servers in the home network can't be reached through Tor. Slow start of films. No bridges, so it doesn't work where Tor is blocked |
+| Discord status | Movies, series, music, live TV, own texts with placeholders, templates, covers, links, privacy per kind and library | Needs an application ID that you create at Discord |
+| Interface | English, German, French, Spanish, home rows, poster size, scale, keyboard control | Translations not yet reviewed by native speakers. Titles, descriptions and track names come from the server in its language |
 
 **Not planned:** offline downloads ([why](decisions/0002-no-offline-downloads.md)) · server administration ·
 plugins that change the web interface, which no native client can run · deleting media files, which is too easy to regret.
 
+## Tor mode
+
+**Settings → Tor**, the panel of your account, or the button on the sign-in page.
+
+- **What goes through Tor:** sign-in, libraries, pictures, films, music, subtitles, remote control, watching together and the
+  update check. That includes redirects to other servers, which never get your token. Names are resolved inside of Tor.
+- **Kill switch** (on by default): while Tor doesn't work, GStream stays offline until it works again or you turn Tor mode off.
+  Without it, Tor mode turns itself off after 90 seconds and says so.
+- **"Connected"** only appears after an answer has come back through a Tor exit, not when Tor has merely started.
+- **Unencrypted servers** are refused, because the exit could read your password. Onion addresses are fine. You can allow it.
+- **Not covered:** links that open in your browser, the Discord app, your server's own connections, other programs.
+  GStream changes no proxy, route, VPN or firewall setting of Windows.
+- **Not anonymity:** your server still knows your account. Tor hides your address from it, and the server from your provider.
+
+## Discord status
+
+Off until you turn it on. Discord accepts programs only with an application ID, and GStream doesn't come with one:
+
+1. Sign in at [discord.com/developers/applications](https://discord.com/developers/applications) and choose **New Application**. Its name is what Discord shows, so call it GStream.
+2. Copy the **Application ID** from **General Information**. It is public, not a password.
+3. Paste it under **Settings → Discord**.
+
+Whoever builds GStream can include an ID by setting `GSTREAM_DISCORD_APP` at build time.
+
+- **Texts** take placeholders such as `{title}`, `{series}`, `{code}`, `{artist}`, `{quality}` or `{remaining}`. Text in `[square brackets]`
+  disappears if a value in it is missing.
+- **Covers** are public addresses from databases your server knows (TMDB, TheTVDB, fanart.tv, Cover Art Archive, TheAudioDB, TVmaze).
+  Discord loads them itself. Pictures from your server are never used.
+- **Never sent:** server address, file paths, tokens, private links. Own texts and links are checked as well.
+- **Hiding:** everything, per kind of media, single details, whole libraries, titles rated 18 and up, or "Keep it private for now".
+
 ## How it was tested
 
-A real Jellyfin 12.4 with generated files (`scripts/test_server.py`) and accounts without administrator rights, one of
-them without transcoding and remuxing. Not tested: AMD and Intel graphics, HDR displays, a real tuner.
+**On real hardware:** NVIDIA GeForce RTX 5060 Ti, three SDR displays with 60 and 165 Hz, Windows 11. All eight decoders,
+playback of every generated format, deinterlacing, tone mapping of HDR10 to SDR, taskbar, equalizer (measured level).
+
+**With a real Jellyfin 12.4 and generated files** (`scripts/test_server.py`): everything in the table, with accounts
+without administrator rights, one of them without transcoding and remuxing.
+
+**With the real Tor network and the public Jellyfin demo server:** exit confirmed by the Tor project's check service, sign-in,
+pictures, films with seeking, WebSocket, switching on and off during playback. No connection of GStream went past Tor
+(`scripts/connections.sh`). Windows proxy, routes, DNS, VPN and firewall were the same before and during it, and other
+programs kept their direct connection.
+
+**With stand-ins:**
+- TorBoxfin 1.3.1.1 and Protonfin 1.3.0.1 are the released plugins, but TorBox and Proton Drive are replaced by small
+  local servers (`scripts/test_plugins.py`). Relaying and redirects are both covered.
+- Live TV uses an emulated HDHomeRun network tuner behind Jellyfin's own tuner driver: 1080i H.264, 576i MPEG-2, no signal,
+  recording. No antenna, cable or satellite, and no encrypted channels.
+- Tor outages are simulated by letting every connection fail. TorBoxfin and Protonfin through the Tor gateway use a stand-in
+  for the network behind it, because the plugins run on this PC and Tor can't reach it.
+- Discord is a stand-in on a named pipe that writes down what it gets (`scripts/discord.ps1`). The real Discord app was only
+  asked with an invalid ID, which it refused as documented.
+- AMD and Intel are covered by unit tests of the detection and the choice of the decoder only. They use the same D3D11VA
+  path as NVIDIA.
+
+**Symbols:** `scripts/symbols.py` measures on screenshots how far each symbol is from its center. All pages at 100, 125, 150 and
+175 % interface scale stay within about one pixel. The Windows display setting itself wasn't changed, it leads to the same factor.
+
+**Not tested:** how Discord shows the status on a real profile, Tor in networks that block it, AMD and Intel graphics, HDR displays, a real tuner, real TorBox and Proton Drive accounts.

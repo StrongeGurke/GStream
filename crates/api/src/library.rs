@@ -84,6 +84,23 @@ impl SortBy {
     }
 }
 
+/// What can be edited about a collection.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CollectionInfo {
+    pub name: String,
+    pub overview: String,
+    pub order: CollectionOrder,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CollectionOrder {
+    #[default]
+    Release,
+    Name,
+    /// In the order the titles were added.
+    Added,
+}
+
 /// Parameters of a library query. Empty values are not sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemQuery {
@@ -246,6 +263,32 @@ impl Client {
 
     pub async fn item(&self, id: &str) -> Result<Item> {
         self.get(&format!("/Items/{id}"), &self.user_query()).await
+    }
+
+    /// Everything an item is in, up to its library.
+    pub async fn ancestors(&self, id: &str) -> Result<Vec<Item>> {
+        self.get(&format!("/Items/{id}/Ancestors"), &self.user_query())
+            .await
+    }
+
+    /// Where on the internet the server would get a cover from. These are addresses of databases
+    /// such as TMDB, not of the server. Nothing is downloaded.
+    pub async fn public_covers(&self, id: &str) -> Result<Vec<String>> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Images {
+            #[serde(default)]
+            images: Vec<Image>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Image {
+            #[serde(default)]
+            url: Option<String>,
+        }
+        let q = [("type", "Primary".into()), ("limit", "3".into())];
+        let found: Images = self.get(&format!("/Items/{id}/RemoteImages"), &q).await?;
+        Ok(found.images.into_iter().filter_map(|i| i.url).collect())
     }
 
     /// In the given order; ids that no longer exist are skipped.
@@ -549,6 +592,63 @@ impl Client {
             Method::DELETE,
             &format!("/Collections/{id}/Items"),
             &[("ids", item.to_owned())],
+            None,
+        )
+        .await
+    }
+
+    /// Titles in the order the collection asks for.
+    pub async fn collection_items(&self, id: &str) -> Result<Vec<Item>> {
+        let mut q = self.user_query();
+        q.extend([("parentId", id.to_owned()), ("fields", LIST_FIELDS.into())]);
+        Ok(self.get::<ItemList>("/Items", &q).await?.items)
+    }
+
+    pub async fn collection(&self, id: &str) -> Result<CollectionInfo> {
+        let all: Value = self
+            .get(&format!("/Items/{id}"), &self.user_query())
+            .await?;
+        let text = |key: &str| all[key].as_str().unwrap_or_default().to_owned();
+        Ok(CollectionInfo {
+            name: text("Name"),
+            overview: text("Overview"),
+            order: match all["DisplayOrder"].as_str() {
+                Some("SortName") => CollectionOrder::Name,
+                Some("Default") => CollectionOrder::Added,
+                _ => CollectionOrder::Release,
+            },
+        })
+    }
+
+    /// Only administrators may do this.
+    pub async fn update_collection(&self, id: &str, info: &CollectionInfo) -> Result<()> {
+        let path = format!("/Items/{id}");
+        // The server replaces everything, so what we don't know has to go back as it came.
+        let mut all: Value = self.get(&path, &self.user_query()).await?;
+        if all["Type"] != "BoxSet" || info.name.trim().is_empty() {
+            return Err(Error::Forbidden);
+        }
+        all["Name"] = info.name.trim().into();
+        all["Overview"] = info.overview.trim().into();
+        all["DisplayOrder"] = match info.order {
+            CollectionOrder::Release => "PremiereDate",
+            CollectionOrder::Name => "SortName",
+            CollectionOrder::Added => "Default",
+        }
+        .into();
+        self.send(Method::POST, &path, &[], Some(all)).await
+    }
+
+    pub async fn set_item_picture(&self, id: &str, bytes: &[u8], kind: &str) -> Result<()> {
+        self.upload(&format!("/Items/{id}/Images/Primary"), &[], bytes, kind)
+            .await
+    }
+
+    pub async fn remove_item_picture(&self, id: &str) -> Result<()> {
+        self.send(
+            Method::DELETE,
+            &format!("/Items/{id}/Images/Primary"),
+            &[],
             None,
         )
         .await

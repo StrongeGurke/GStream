@@ -1,12 +1,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::{Method, RequestBuilder, StatusCode, header};
+use reqwest::{Method, StatusCode, header};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
 use crate::models::{AuthResult, QuickConnect, ServerInfo, User};
+use crate::net::{self, Answer, Request};
 
 /// How this installation identifies itself to servers.
 #[derive(Clone, Debug)]
@@ -18,7 +19,6 @@ pub struct DeviceInfo {
 }
 
 struct Inner {
-    http: reqwest::Client,
     base: String,
     device: DeviceInfo,
     token: String,
@@ -33,14 +33,7 @@ pub type Query<'a> = Vec<(&'a str, String)>;
 
 impl Client {
     pub fn new(base: &str, device: DeviceInfo) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(format!("GStream/{}", device.version))
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(30))
-            .pool_idle_timeout(Duration::from_secs(90))
-            .build()?;
         Ok(Self(Arc::new(Inner {
-            http,
             base: base.trim_end_matches('/').to_owned(),
             device,
             token: String::new(),
@@ -50,7 +43,6 @@ impl Client {
 
     pub fn with_session(&self, token: &str, user_id: &str) -> Self {
         Self(Arc::new(Inner {
-            http: self.0.http.clone(),
             base: self.0.base.clone(),
             device: self.0.device.clone(),
             token: token.to_owned(),
@@ -90,14 +82,12 @@ impl Client {
         out
     }
 
-    pub(crate) fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        self.0
-            .http
-            .request(method, format!("{}{path}", self.0.base))
+    pub(crate) fn request(&self, method: Method, path: &str) -> Request {
+        net::request(method, &format!("{}{path}", self.0.base))
             .header(header::AUTHORIZATION, self.authorization())
     }
 
-    pub(crate) async fn json<T: DeserializeOwned>(&self, req: RequestBuilder) -> Result<T> {
+    pub(crate) async fn json<T: DeserializeOwned>(&self, req: Request) -> Result<T> {
         let bytes = check(req.send().await?)?.bytes().await?;
         decode(&bytes)
     }
@@ -131,10 +121,9 @@ impl Client {
 
     /// Raw bytes, for images.
     pub async fn bytes(&self, path: &str) -> Result<Vec<u8>> {
-        Ok(check(self.request(Method::GET, path).send().await?)?
+        check(self.request(Method::GET, path).send().await?)?
             .bytes()
-            .await?
-            .to_vec())
+            .await
     }
 
     // --- Authentication ---
@@ -202,7 +191,7 @@ impl Client {
     }
 }
 
-pub(crate) fn check(res: reqwest::Response) -> Result<reqwest::Response> {
+pub(crate) fn check(res: Answer) -> Result<Answer> {
     match res.status() {
         s if s.is_success() => Ok(res),
         StatusCode::UNAUTHORIZED => Err(Error::Unauthorized),
@@ -247,7 +236,15 @@ pub async fn probe(input: &str, device: DeviceInfo) -> Result<(String, ServerInf
     for task in tasks {
         match task.await {
             Ok(Ok(found)) => return Ok(found),
-            Ok(Err(e @ (Error::Unreachable | Error::Timeout))) => best = e,
+            Ok(Err(
+                e @ (Error::Unreachable
+                | Error::Timeout
+                | Error::Blocked
+                | Error::Exposed
+                | Error::Local),
+            )) => {
+                best = e;
+            }
             _ => {}
         }
     }
@@ -260,7 +257,10 @@ async fn probe_one(base: &str, device: DeviceInfo) -> Result<(String, ServerInfo
     let res = check(
         client
             .request(Method::GET, PATH)
-            .timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(match net::route() {
+                net::Route::Proxy(_) => 60,
+                _ => 10,
+            }))
             .send()
             .await?,
     )?;
@@ -327,6 +327,18 @@ pub(crate) mod tests {
         status: &'static str,
         body: &'static str,
     ) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        serve_raw(format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ))
+        .await
+    }
+
+    /// The same with a complete answer, headers included.
+    pub async fn serve_raw(
+        answer: impl Into<String>,
+    ) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let answer = answer.into();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -335,11 +347,7 @@ pub(crate) mod tests {
                 let mut buf = vec![0; 16384];
                 let n = s.read(&mut buf).await.unwrap_or(0);
                 let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned());
-                let msg = format!(
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = s.write_all(msg.as_bytes()).await;
+                let _ = s.write_all(answer.as_bytes()).await;
             }
         });
         (format!("http://{addr}"), rx)

@@ -1,5 +1,6 @@
 //! Browsing a library, genre, studio or the favorites with sorting and filters.
 
+use crate::i18n::{tr, tr_with};
 use std::collections::HashMap;
 
 use eframe::egui::{
@@ -93,9 +94,9 @@ impl Library {
         };
         let tabs = match view.collection_type.as_str() {
             "movies" => vec![
-                tab("Movies", "Movie", Art::Poster, &base),
+                tab(tr("Movies"), "Movie", Art::Poster, &base),
                 tab(
-                    "Collections",
+                    tr("Collections"),
                     "BoxSet",
                     Art::Poster,
                     &ItemQuery {
@@ -103,45 +104,45 @@ impl Library {
                         ..base.clone()
                     },
                 ),
-                tab("Favorites", "Movie", Art::Poster, &favorite),
-                special("Genres", Source::Genres, Art::Wide),
+                tab(tr("Favorites"), "Movie", Art::Poster, &favorite),
+                special(tr("Genres"), Source::Genres, Art::Wide),
             ],
             "tvshows" => vec![
-                tab("Shows", "Series", Art::Poster, &base),
-                special("Upcoming", Source::Upcoming, Art::Wide),
-                tab("Favorites", "Series", Art::Poster, &favorite),
-                special("Genres", Source::Genres, Art::Wide),
+                tab(tr("Shows"), "Series", Art::Poster, &base),
+                special(tr("Upcoming"), Source::Upcoming, Art::Wide),
+                tab(tr("Favorites"), "Series", Art::Poster, &favorite),
+                special(tr("Genres"), Source::Genres, Art::Wide),
             ],
             "music" => vec![
-                tab("Albums", "MusicAlbum", Art::Square, &base),
-                special("Artists", Source::Artists, Art::Square),
+                tab(tr("Albums"), "MusicAlbum", Art::Square, &base),
+                special(tr("Artists"), Source::Artists, Art::Square),
                 Tab {
                     list: true,
-                    ..tab("Songs", "Audio", Art::Square, &base)
+                    ..tab(tr("Songs"), "Audio", Art::Square, &base)
                 },
                 Tab {
                     list: true,
-                    ..tab("Favorites", "Audio", Art::Square, &favorite)
+                    ..tab(tr("Favorites"), "Audio", Art::Square, &favorite)
                 },
-                special("Genres", Source::Genres, Art::Wide),
+                special(tr("Genres"), Source::Genres, Art::Wide),
             ],
-            "musicvideos" => vec![tab("Music videos", "MusicVideo", Art::Wide, &base)],
-            "boxsets" => vec![tab("Collections", "BoxSet", Art::Poster, &base)],
-            "playlists" => vec![tab("Playlists", "Playlist", Art::Square, &base)],
+            "musicvideos" => vec![tab(tr("Music videos"), "MusicVideo", Art::Wide, &base)],
+            "boxsets" => vec![tab(tr("Collections"), "BoxSet", Art::Poster, &base)],
+            "playlists" => vec![tab(tr("Playlists"), "Playlist", Art::Square, &base)],
             "books" => vec![
-                tab("Books", "Book", Art::Poster, &base),
-                tab("Audiobooks", "AudioBook", Art::Square, &base),
-                folders("Folders", &base),
-                tab("Favorites", "Book,AudioBook", Art::Poster, &favorite),
+                tab(tr("Books"), "Book", Art::Poster, &base),
+                tab(tr("Audiobooks"), "AudioBook", Art::Square, &base),
+                folders(tr("Folders"), &base),
+                tab(tr("Favorites"), "Book,AudioBook", Art::Poster, &favorite),
             ],
             "homevideos" | "photos" => vec![
-                folders("Folders", &base),
-                tab("Photos", "Photo", Art::Square, &base),
-                tab("Videos", "Video", Art::Wide, &base),
-                tab("Favorites", "Photo,Video", Art::Square, &favorite),
+                folders(tr("Folders"), &base),
+                tab(tr("Photos"), "Photo", Art::Square, &base),
+                tab(tr("Videos"), "Video", Art::Wide, &base),
+                tab(tr("Favorites"), "Photo,Video", Art::Square, &favorite),
             ],
             // Mixed folders are browsed as folders.
-            _ => vec![folders("All", &base)],
+            _ => vec![folders(tr("All"), &base)],
         };
         Self {
             key: view.id.clone(),
@@ -157,16 +158,16 @@ impl Library {
         };
         let tabs = if music {
             vec![
-                tab("Albums", "MusicAlbum", Art::Square, &base),
+                tab(tr("Albums"), "MusicAlbum", Art::Square, &base),
                 Tab {
                     list: true,
-                    ..tab("Songs", "Audio", Art::Square, &base)
+                    ..tab(tr("Songs"), "Audio", Art::Square, &base)
                 },
             ]
         } else {
             vec![
-                tab("Movies", "Movie", Art::Poster, &base),
-                tab("Shows", "Series", Art::Poster, &base),
+                tab(tr("Movies"), "Movie", Art::Poster, &base),
+                tab(tr("Shows"), "Series", Art::Poster, &base),
             ]
         };
         Self::with_tabs(name.into(), tabs, music)
@@ -179,7 +180,7 @@ impl Library {
         };
         Self::with_tabs(
             name.into(),
-            vec![tab("All", "Movie,Series", Art::Poster, &base)],
+            vec![tab(tr("All"), "Movie,Series", Art::Poster, &base)],
             false,
         )
     }
@@ -190,21 +191,21 @@ impl Library {
             ..Default::default()
         };
         let tabs = vec![
-            tab("Movies", "Movie", Art::Poster, &base),
-            tab("Shows", "Series", Art::Poster, &base),
-            tab("Episodes", "Episode", Art::Wide, &base),
-            tab("Albums", "MusicAlbum", Art::Square, &base),
+            tab(tr("Movies"), "Movie", Art::Poster, &base),
+            tab(tr("Shows"), "Series", Art::Poster, &base),
+            tab(tr("Episodes"), "Episode", Art::Wide, &base),
+            tab(tr("Albums"), "MusicAlbum", Art::Square, &base),
             Tab {
                 list: true,
-                ..tab("Songs", "Audio", Art::Square, &base)
+                ..tab(tr("Songs"), "Audio", Art::Square, &base)
             },
-            tab("Artists", "MusicArtist", Art::Square, &base),
-            tab("Collections", "BoxSet", Art::Poster, &base),
-            tab("Playlists", "Playlist", Art::Square, &base),
+            tab(tr("Artists"), "MusicArtist", Art::Square, &base),
+            tab(tr("Collections"), "BoxSet", Art::Poster, &base),
+            tab(tr("Playlists"), "Playlist", Art::Square, &base),
         ];
         Self {
             key: "favorites".into(),
-            ..Self::with_tabs("Favorites".into(), tabs, false)
+            ..Self::with_tabs(tr("Favorites").into(), tabs, false)
         }
     }
 
@@ -216,15 +217,15 @@ impl Library {
             ..Default::default()
         };
         let tabs = vec![
-            tab("Everything", "Movie,Episode,Video", Art::Wide, &base),
-            tab("Movies", "Movie", Art::Poster, &base),
-            tab("Episodes", "Episode", Art::Wide, &base),
+            tab(tr("Everything"), "Movie,Episode,Video", Art::Wide, &base),
+            tab(tr("Movies"), "Movie", Art::Poster, &base),
+            tab(tr("Episodes"), "Episode", Art::Wide, &base),
             Tab {
                 list: true,
-                ..tab("Songs", "Audio", Art::Square, &base)
+                ..tab(tr("Songs"), "Audio", Art::Square, &base)
             },
         ];
-        Self::with_tabs("History".into(), tabs, false)
+        Self::with_tabs(tr("History").into(), tabs, false)
     }
 
     fn with_tabs(title: String, tabs: Vec<Tab>, music: bool) -> Self {
@@ -348,8 +349,8 @@ impl Library {
                                 empty(
                                     ui,
                                     icon::TRAY,
-                                    "Nothing here yet",
-                                    "New content shows up automatically.",
+                                    tr("Nothing here yet"),
+                                    tr("New content shows up automatically."),
                                 );
                             } else if source == Source::Genres {
                                 genres(ui, cx, items, &self.query.parent, self.music);
@@ -404,13 +405,13 @@ impl Library {
         let current = SortBy::MENU
             .iter()
             .find(|(s, _)| *s == self.query.sort)
-            .map_or("Name", |(_, n)| n);
+            .map_or(tr("Name"), |(_, n)| n);
         let arrow = if self.query.descending {
             icon::SORT_DESCENDING
         } else {
             icon::SORT_ASCENDING
         };
-        motion::menu(&chip(ui, &format!("{arrow}  {current}"), false)).show(|ui| {
+        motion::menu(&w::chip_with(ui, arrow, current, "", false)).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             let kinds = self.query.kinds;
             for (sort, name) in SortBy::MENU.into_iter().filter(|(s, _)| s.fits(kinds)) {
@@ -433,9 +434,9 @@ impl Library {
                 ui,
                 icon::ARROWS_DOWN_UP,
                 if self.query.descending {
-                    "Ascending"
+                    tr("Ascending")
                 } else {
-                    "Descending"
+                    tr("Descending")
                 },
             ) {
                 self.query.descending = !self.query.descending;
@@ -457,11 +458,11 @@ impl Library {
             + usize::from(q.subtitles)
             + usize::from(!q.language.is_empty());
         let label = if active > 0 {
-            format!("{}  Filters · {active}", icon::FUNNEL)
+            tr_with("Filters · {active}", &[("active", &active)])
         } else {
-            format!("{}  Filters", icon::FUNNEL)
+            tr("Filters").to_owned()
         };
-        let button = chip(ui, &label, active > 0);
+        let button = w::chip_with(ui, icon::FUNNEL, &label, "", active > 0);
         if button.clicked() && self.filters.is_idle() {
             let (client, parent, kinds) = (
                 cx.client.clone(),
@@ -488,8 +489,8 @@ impl Library {
                     });
             });
         if active > 0
-            && chip(ui, icon::X, false)
-                .on_hover_text("Clear filters")
+            && w::chip_with(ui, icon::X, "", "", false)
+                .on_hover_text(tr("Clear filters"))
                 .clicked()
         {
             let base = self.tabs[self.tab].query.clone();
@@ -508,7 +509,7 @@ impl Library {
             ..Default::default()
         };
         if (self.has_photos() || kinds == "Photo")
-            && chip(ui, &format!("{}  Slideshow", icon::SLIDESHOW), false).clicked()
+            && w::chip_with(ui, icon::SLIDESHOW, tr("Slideshow"), "", false).clicked()
         {
             cx.act(Action::Photos {
                 from: parent,
@@ -520,7 +521,7 @@ impl Library {
             "Movie" | "Series" | "Movie,Series" | "MusicAlbum" | "Book"
         ) && self.total.is_some_and(|t| t > 1)
         {
-            let dice = w::round(ui, icon::DICE_FIVE, "Surprise me", 34.0, false);
+            let dice = w::round(ui, icon::DICE_FIVE, tr("Surprise me"), 34.0, false);
             if dice.clicked() {
                 let (client, q) = (
                     cx.client.clone(),
@@ -542,10 +543,10 @@ impl Library {
                     cx.go(Route::Detail(i));
                 }
             }
-            Some(Err(e)) => cx.act(Action::Toast(e.to_string())),
+            Some(Err(e)) => cx.act(Action::Toast(crate::i18n::error(&e))),
             None => {}
         }
-        if self.tabs[self.tab].list && pill(ui, icon::SHUFFLE, "Shuffle", false).clicked() {
+        if self.tabs[self.tab].list && pill(ui, icon::SHUFFLE, tr("Shuffle"), false).clicked() {
             let (client, q) = (
                 cx.client.clone(),
                 ItemQuery {
@@ -583,30 +584,30 @@ impl Library {
         let q = &mut self.query;
         let section =
             |ui: &mut Ui, text: &str| ui.label(RichText::new(text).size(12.0).color(MUTED));
-        section(ui, "Status");
+        section(ui, tr("Status"));
         ui.horizontal_wrapped(|ui| {
             let video = matches!(q.kinds, "Movie" | "Series" | "Episode" | "Video");
-            if q.kinds == "Movie" && chip(ui, "In progress", q.started).clicked() {
+            if q.kinds == "Movie" && chip(ui, tr("In progress"), q.started).clicked() {
                 q.started = !q.started;
             }
             let names = if video {
-                ["Unwatched", "Watched"]
+                [tr("Unwatched"), tr("Watched")]
             } else {
-                ["New to you", "Played"]
+                [tr("New to you"), tr("Played")]
             };
             for (name, value) in names.into_iter().zip([Some(false), Some(true)]) {
                 if chip(ui, name, q.played == value).clicked() {
                     q.played = if q.played == value { None } else { value };
                 }
             }
-            if chip(ui, "Favorites", q.favorite).clicked() {
+            if chip(ui, tr("Favorites"), q.favorite).clicked() {
                 q.favorite = !q.favorite;
             }
         });
         if q.kinds == "Series" {
-            section(ui, "Series");
+            section(ui, tr("Series"));
             ui.horizontal_wrapped(|ui| {
-                for (name, status) in [("Continuing", "Continuing"), ("Ended", "Ended")] {
+                for (name, status) in [(tr("Continuing"), "Continuing"), (tr("Ended"), "Ended")] {
                     if chip(ui, name, q.status == status).clicked() {
                         q.status = if q.status == status { "" } else { status };
                     }
@@ -614,18 +615,18 @@ impl Library {
             });
         }
         if q.kinds == "Movie" {
-            section(ui, "Media");
+            section(ui, tr("Media"));
             ui.horizontal_wrapped(|ui| {
                 if chip(ui, "4K", q.uhd).clicked() {
                     q.uhd = !q.uhd;
                 }
-                if chip(ui, "Has subtitles", q.subtitles).clicked() {
+                if chip(ui, tr("Has subtitles"), q.subtitles).clicked() {
                     q.subtitles = !q.subtitles;
                 }
             });
         }
         if matches!(q.kinds, "Movie" | "Series" | "Movie,Series") {
-            section(ui, "Community rating");
+            section(ui, tr("Community rating"));
             ui.horizontal_wrapped(|ui| {
                 for r in [5, 6, 7, 8, 9] {
                     if chip(ui, &format!("{r}+"), q.min_rating == Some(r)).clicked() {
@@ -653,12 +654,17 @@ impl Library {
                 }
             });
         };
-        text_filter(ui, "Genres", &f.genres, &mut q.genre);
-        text_filter(ui, "Parental rating", &f.official_ratings, &mut q.rating);
+        text_filter(ui, tr("Genres"), &f.genres, &mut q.genre);
+        text_filter(
+            ui,
+            tr("Parental rating"),
+            &f.official_ratings,
+            &mut q.rating,
+        );
         // Some libraries have thousands of tags.
-        text_filter(ui, "Tags", &f.tags[..f.tags.len().min(60)], &mut q.tag);
+        text_filter(ui, tr("Tags"), &f.tags[..f.tags.len().min(60)], &mut q.tag);
         if !f.audio_languages.is_empty() {
-            section(ui, "Audio language");
+            section(ui, tr("Audio language"));
             ui.horizontal_wrapped(|ui| {
                 for l in &f.audio_languages {
                     let on = q.language == l.value;
@@ -669,7 +675,7 @@ impl Library {
             });
         }
         if !f.years.is_empty() {
-            section(ui, "Year");
+            section(ui, tr("Year"));
             ui.horizontal_wrapped(|ui| {
                 for y in f.years.iter().rev() {
                     if chip(ui, &y.to_string(), q.year == Some(*y)).clicked() {
@@ -689,8 +695,8 @@ impl Library {
             empty(
                 ui,
                 icon::TRAY,
-                "Nothing here",
-                "Try other filters, or add media to this library on your server.",
+                tr("Nothing here"),
+                tr("Try other filters, or add media to this library on your server."),
             );
             return;
         }
@@ -789,7 +795,7 @@ impl Library {
                 egui::WidgetInfo::labeled(
                     egui::Role::Button,
                     true,
-                    format!("Titles starting with {l}"),
+                    tr_with("Titles starting with {l}", &[("l", &l)]),
                 )
             });
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
