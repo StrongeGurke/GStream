@@ -506,6 +506,7 @@ impl Island {
                     {
                         cx.go(Route::Favorites);
                     }
+                    super::update::badge(ui, cx);
                     if cx.cfg.tor.enabled && super::tor::badge(ui).clicked() {
                         self.host(Dialog::Tor, false);
                     }

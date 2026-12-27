@@ -76,6 +76,7 @@ pub struct Env<'a> {
     pub images: &'a mut Images,
     pub cfg: &'a mut Config,
     pub gpus: &'a [Gpu],
+    pub updates: &'a mut crate::update::Updater,
     pub actions: &'a mut Vec<Action>,
 }
 
@@ -119,11 +120,13 @@ impl Session {
 
     pub fn go(&mut self, route: Route) {
         // The check belongs into settings that may be open already.
-        if matches!(route, Route::Analyzer | Route::Tor | Route::Discord)
-            && self
-                .pages
-                .last()
-                .is_some_and(|p| matches!(p.view, View::Settings(_)))
+        if matches!(
+            route,
+            Route::Analyzer | Route::Tor | Route::Discord | Route::Updates
+        ) && self
+            .pages
+            .last()
+            .is_some_and(|p| matches!(p.view, View::Settings(_)))
         {
             self.pages.pop();
         }
@@ -239,6 +242,12 @@ impl Session {
                 String::new(),
                 false,
             ),
+            Route::Updates => (
+                View::Settings(Box::new(Settings::updates())),
+                tr("Settings").into(),
+                String::new(),
+                false,
+            ),
             Route::NowPlaying => (
                 View::NowPlaying(NowPlaying::default()),
                 tr("Now playing").into(),
@@ -326,6 +335,7 @@ impl Session {
             playing,
             gpus: env.gpus,
             epoch: self.epoch,
+            updates: env.updates,
             actions: env.actions,
         }
     }

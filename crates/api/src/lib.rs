@@ -14,7 +14,7 @@ mod playback;
 mod relay;
 mod session;
 mod socket;
-mod update;
+pub mod update;
 
 pub use check::ServerSettings;
 pub use client::{Client, DeviceInfo, probe};
@@ -27,7 +27,7 @@ pub use playback::{
 };
 pub use relay::Relay;
 pub use socket::{ServerEvent, SyncCommand, SyncCommandKind, SyncUpdate, listen};
-pub use update::newer_release;
+pub use update::{Release, Source, releases};
 
 /// Jellyfin measures time in 100 ns ticks.
 pub const TICKS_PER_SECOND: f64 = 10_000_000.0;

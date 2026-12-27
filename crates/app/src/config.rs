@@ -61,6 +61,8 @@ pub struct Config {
     pub start_fullscreen: bool,
     pub taskbar_progress: bool,
     pub check_updates: bool,
+    /// Load and check a new version without being asked. Installing always takes a click.
+    pub prepare_updates: bool,
     /// Space for posters and backdrops on disk.
     pub artwork_mb: u32,
     /// Tell Windows what is playing.
@@ -171,6 +173,7 @@ impl Default for Config {
             start_fullscreen: false,
             taskbar_progress: true,
             check_updates: true,
+            prepare_updates: false,
             artwork_mb: 400,
             show_titles: true,
             share_device_name: true,

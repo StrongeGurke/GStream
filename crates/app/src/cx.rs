@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::images::Images;
 use crate::local::Erase;
 use crate::task::Rt;
+use crate::update::Updater;
 
 #[derive(Clone, Debug)]
 pub enum Route {
@@ -34,6 +35,8 @@ pub enum Route {
     Tor,
     /// Settings, at what Discord shows.
     Discord,
+    /// Settings, at the versions of GStream.
+    Updates,
     NowPlaying,
 }
 
@@ -106,6 +109,8 @@ pub enum Action {
     /// Fresh account data from the server.
     Me(Box<User>),
     CheckUpdates,
+    /// Close and come back as the new version.
+    Restart,
     Erase(Erase),
     ToggleFullscreen,
     ToggleStats,
@@ -125,6 +130,7 @@ pub struct Cx<'a> {
     pub gpus: &'a [Gpu],
     /// Increases whenever watch progress changed, so pages know to refresh.
     pub epoch: u64,
+    pub updates: &'a mut Updater,
     pub actions: &'a mut Vec<Action>,
 }
 

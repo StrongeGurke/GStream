@@ -166,6 +166,54 @@ pub fn screen_mode(device: &[u16; 32]) -> (u32, u32, u32) {
     (mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency)
 }
 
+/// Changes the version in the list of installed programs, if the entry belongs to this folder.
+pub fn set_installed_version(home: &std::path::Path, version: &str) {
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
+    };
+    // `AppId` of installer/gstream.iss.
+    let key = wide(
+        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E7C1B-6F0B-4C43-9C41-0B8D3C3D7A52}_is1",
+    );
+    let mut folder = [0u16; 1024];
+    let mut size = size_of_val(&folder) as u32;
+    // SAFETY: NUL-terminated names and a buffer of the given size.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            wide("InstallLocation").as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            folder.as_mut_ptr().cast(),
+            &raw mut size,
+        )
+    };
+    let len = folder.iter().position(|c| *c == 0).unwrap_or(0);
+    let folder = String::from_utf16_lossy(&folder[..len]);
+    let same = |p: &std::path::Path| std::fs::canonicalize(p).ok();
+    if rc != 0 || same(std::path::Path::new(&folder)) != same(home) {
+        return;
+    }
+    for (name, value) in [
+        ("DisplayVersion", version.to_owned()),
+        ("DisplayName", format!("GStream {version}")),
+    ] {
+        let value = wide(&value);
+        // SAFETY: NUL-terminated names, and the value is as long as stated.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                wide(name).as_ptr(),
+                REG_SZ,
+                value.as_ptr().cast(),
+                size_of_val(&value[..]) as u32,
+            )
+        };
+    }
+}
+
 /// For diagnostics, like `Windows 11 Pro, build 26100`.
 pub fn windows_version() -> String {
     const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";

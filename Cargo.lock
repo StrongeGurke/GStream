@@ -2566,6 +2566,7 @@ name = "gstream"
 version = "0.4.0"
 dependencies = [
  "chrono",
+ "ed25519-dalek",
  "eframe",
  "egui-phosphor",
  "egui-wgpu",
@@ -2579,6 +2580,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "skrifa",
  "souvlaki",
  "tokio",

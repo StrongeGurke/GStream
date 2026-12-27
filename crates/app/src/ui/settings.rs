@@ -29,6 +29,7 @@ enum Section {
     Tor,
     Discord,
     Data,
+    Updates,
     About,
 }
 
@@ -75,6 +76,13 @@ impl Settings {
         }
     }
 
+    pub fn updates() -> Self {
+        Self {
+            section: Section::Updates,
+            ..Self::default()
+        }
+    }
+
     /// `decoder` describes what the last video used.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         let before = cx.cfg.clone();
@@ -93,6 +101,7 @@ impl Settings {
                 (Section::Tor, "Tor"),
                 (Section::Discord, "Discord"),
                 (Section::Data, tr("Data")),
+                (Section::Updates, tr("Updates")),
                 (Section::About, tr("About")),
             ];
             motion::tabs(ui, "settings", &mut self.section, &tabs);
@@ -134,6 +143,7 @@ impl Settings {
                     Section::Tor => super::tor::settings(ui, cx),
                     Section::Discord => super::discord::settings(ui, cx),
                     Section::Data => self.data.show(ui, cx, decoder),
+                    Section::Updates => super::update::settings(ui, cx),
                     Section::About => about(ui, cx),
                 },
             );
@@ -811,9 +821,6 @@ fn about(ui: &mut Ui, cx: &mut Cx) {
         |ui| {
             if pill(ui, icon::GITHUB_LOGO, "GitHub", false).clicked() {
                 cx.act(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").into()));
-            }
-            if pill(ui, icon::ARROW_CLOCKWISE, tr("Check for updates"), false).clicked() {
-                cx.act(Action::CheckUpdates);
             }
         },
     );

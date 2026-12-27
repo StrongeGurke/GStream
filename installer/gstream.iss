@@ -42,6 +42,10 @@ Source: "target\package\GStream\*"; DestDir: "{app}"; Flags: recursesubdirs igno
 Name: "{autoprograms}\GStream"; Filename: "{app}\GStream.exe"
 Name: "{autodesktop}\GStream"; Filename: "{app}\GStream.exe"; Tasks: desktopicon
 
+[UninstallDelete]
+; Left by an update that was interrupted.
+Type: filesandordirs; Name: "{app}\.update"
+
 [Run]
 Filename: "{app}\GStream.exe"; Description: "{cm:LaunchProgram,GStream}"; Flags: nowait postinstall skipifsilent
 

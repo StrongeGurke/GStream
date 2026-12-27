@@ -17,6 +17,15 @@ jobs:
           grep -q "^version = \"$v\"" Cargo.toml
           awk -v v="$v" '/^## /{p=index($0,"## " v)==1; next} p' CHANGELOG.md > notes.md
           test -s notes.md
+      # Without this, installed versions would refuse the release.
+      - name: Check that the signing key matches the one in the program
+        shell: bash
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          test -n "$UPDATE_KEY" || { echo "::error::The secret UPDATE_KEY is missing, see scripts/update-key.ps1"; exit 1; }
+          public=$(openssl pkey -pubout -outform DER <<< "$UPDATE_KEY" | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          test "$public" = "$(tr -d '[:space:]' < assets/update.pub)" || { echo "::error::UPDATE_KEY doesn't belong to assets/update.pub"; exit 1; }
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - run: cargo test --workspace --locked
       - run: cargo build --release -p gstream --locked
@@ -27,6 +36,15 @@ jobs:
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - run: ./scripts/package.ps1
         shell: pwsh
+      - name: Sign the checksums
+        shell: bash
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/key.pem"' EXIT
+          printf '%s\n' "$UPDATE_KEY" > "$RUNNER_TEMP/key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in dist/SHA256SUMS.txt -out dist/SHA256SUMS.txt.sig
+          test "$(stat -c %s dist/SHA256SUMS.txt.sig)" = 64
       - name: Publish
         shell: bash
         env:
