@@ -14,6 +14,7 @@ pub enum Error {
     Decode(String),
     NotJellyfin,
     Playback(String),
+    Refused(crate::Refusal),
 }
 
 impl fmt::Display for Error {
@@ -32,6 +33,7 @@ impl fmt::Display for Error {
             Self::Decode(what) => write!(f, "The server sent an unexpected response ({what})."),
             Self::NotJellyfin => f.write_str("No Jellyfin server found at this address."),
             Self::Playback(why) => f.write_str(why),
+            Self::Refused(why) => why.fmt(f),
         }
     }
 }

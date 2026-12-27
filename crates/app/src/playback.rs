@@ -5,11 +5,17 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use gstream_api::models::{Item, Lyrics, MediaStream, Segment};
-use gstream_api::{Client, Error, PlayMethod, PlaybackReport, PlaybackRequest, Stream, from_ticks};
+use gstream_api::models::{MediaSource, UserPolicy};
+use gstream_api::{
+    Client, Conversion, Error, PlayMethod, PlaybackReport, PlaybackRequest, Stream, from_ticks,
+};
 use gstream_player::host::HostWindow;
-use gstream_player::{EndReason, Event, LoadRequest, Player, State, Track, TrackKind};
+use gstream_player::{
+    EndReason, Event, Fault, LoadRequest, Player, PlayerOptions, State, Track, TrackKind,
+};
 
 use crate::config::{Config, SkipMode};
+use crate::recovery::{Assistant, Cause, Failure, Situation, Step};
 use crate::resolve::Queue;
 use crate::task::{Load, Rt};
 
@@ -37,13 +43,25 @@ pub struct Current {
     pub loaded: bool,
     started: bool,
     start: f64,
-    fell_back: bool,
     skipped: Vec<i64>,
+    assistant: Assistant,
+    /// Position of the last interruption.
+    broke_at: f64,
+    /// The audio stream the engine was told to start with.
+    opened_with: Option<i32>,
 }
 
 impl Current {
     pub fn is_audio(&self) -> bool {
         self.item.is_audio()
+    }
+
+    /// All files of this title, as far as they are known.
+    pub fn versions(&self) -> &[MediaSource] {
+        match self.detail.ready() {
+            Some(d) if !d.media_sources.is_empty() => &d.media_sources,
+            _ => &self.item.media_sources,
+        }
     }
 
     fn active_segment(&self, position: f64) -> Option<&Segment> {
@@ -78,6 +96,14 @@ pub struct Playback {
     pub repeat: Repeat,
     pub current: Option<Current>,
     opening: Load<Stream>,
+    /// The engine was given the file again while handling its events.
+    restarted: bool,
+    /// Negotiate again at this time.
+    retry_at: Option<Instant>,
+    /// Set when the title can't be played, until the user decides what to do.
+    pub failure: Option<Failure>,
+    /// What the server allows the signed-in user.
+    pub policy: UserPolicy,
     pub state: State,
     /// Overrides the configured limit until playback ends.
     pub bitrate: Option<Option<i64>>,
@@ -112,6 +138,10 @@ impl Playback {
             repeat: Repeat::Off,
             current: None,
             opening: Load::Idle,
+            restarted: false,
+            retry_at: None,
+            failure: None,
+            policy: UserPolicy::default(),
             state: State::default(),
             bitrate: None,
             speed: 1.0,
@@ -189,20 +219,47 @@ impl Playback {
         }
         c.item = item;
         self.current = Some(c);
-        self.negotiate(client, cfg, start, false);
+        self.negotiate(client, cfg, start);
+    }
+
+    /// Conversion the user wants and may use. Picking a lower quality is asking for it.
+    pub fn conversion(&self, cfg: &Config) -> Conversion {
+        let wish = cfg.account().map(|a| a.conversion).unwrap_or_default();
+        let audio = self.is_audio();
+        let may = if audio {
+            self.policy.enable_audio_playback_transcoding
+        } else {
+            self.policy.enable_video_playback_transcoding
+        };
+        Conversion {
+            remux: wish.remux && (self.policy.enable_playback_remuxing || may),
+            transcode: may && (wish.transcode || self.max_bitrate(cfg).is_some()),
+        }
+    }
+
+    fn max_bitrate(&self, cfg: &Config) -> Option<i64> {
+        let original = |c: &Current| c.assistant.overrides.original;
+        if self.current.as_ref().is_some_and(original) {
+            return None;
+        }
+        self.bitrate.unwrap_or(cfg.max_bitrate)
     }
 
     /// Asks the server for a stream of the current item.
-    fn negotiate(&mut self, client: &Client, cfg: &Config, start: f64, force_transcode: bool) {
+    fn negotiate(&mut self, client: &Client, cfg: &Config, start: f64) {
+        let (max_bitrate, conversion) = (self.max_bitrate(cfg), self.conversion(cfg));
+        let policy = self.policy.clone();
+        self.retry_at = None;
+        self.failure = None;
         let Some(c) = &mut self.current else { return };
         c.loaded = false;
         c.start = start;
-        let request = PlaybackRequest {
+        let mut request = PlaybackRequest {
             item: c.item.id.clone(),
             audio: c.is_audio(),
             source: (!c.stream.source.id.is_empty()).then(|| c.stream.source.id.clone()),
             start,
-            max_bitrate: self.bitrate.unwrap_or(cfg.max_bitrate),
+            max_bitrate,
             audio_stream: c.audio,
             // -1 tells the server that subtitles are off on purpose.
             subtitle_stream: if c.started {
@@ -210,8 +267,10 @@ impl Playback {
             } else {
                 None
             },
-            force_transcode,
             allow_hevc: cfg.allow_hevc,
+            conversion,
+            policy,
+            ..Default::default()
         };
         let client = client.clone();
         self.state = State {
@@ -219,9 +278,13 @@ impl Playback {
             position: start,
             ..State::default()
         };
-        self.opening = self
-            .rt
-            .load(async move { client.open_stream(&request).await });
+        self.opening = self.rt.load(async move {
+            // Asks the engine only once, but that takes a moment.
+            request.capabilities = tokio::task::spawn_blocking(crate::caps::capabilities)
+                .await
+                .unwrap_or_default();
+            client.open_stream(&request).await
+        });
     }
 
     /// Restarts the stream at the current position, e.g. for another quality or version.
@@ -234,7 +297,7 @@ impl Playback {
             c.stream.source.id = id;
             (c.audio, c.sub, c.started) = (None, None, false);
         }
-        self.negotiate(client, cfg, position, false);
+        self.negotiate(client, cfg, position);
     }
 
     pub fn stop(&mut self, client: &Client) {
@@ -246,6 +309,8 @@ impl Playback {
             h.set_visible(false);
         }
         self.current = None;
+        self.failure = None;
+        self.retry_at = None;
         self.opening = Load::Idle;
         self.state = State::default();
         self.speed = 1.0;
@@ -257,14 +322,23 @@ impl Playback {
         self.notices.push(Notice::Closed);
     }
 
+    /// The user's options with the changes the assistant made for this title.
+    fn options(&self, cfg: &Config) -> PlayerOptions {
+        self.current.as_ref().map_or_else(
+            || cfg.player.clone(),
+            |c| c.assistant.overrides.apply(&cfg.player),
+        )
+    }
+
     fn load(&mut self, client: &Client, cfg: &Config, stream: Stream) {
+        let options = self.options(cfg);
         if self.player.is_none() {
             self.host = HostWindow::new(self.hwnd);
             let ctx = self.rt.ctx.clone();
             let agent = format!("GStream/{}", env!("CARGO_PKG_VERSION"));
             match Player::new(
                 self.host.as_ref().map(HostWindow::wid),
-                &cfg.player,
+                &options,
                 &agent,
                 move || ctx.request_repaint(),
             ) {
@@ -280,9 +354,10 @@ impl Playback {
                 }
             }
         }
-        let (Some(p), Some(c)) = (&self.player, &mut self.current) else {
+        let (Some(p), Some(c)) = (&mut self.player, &mut self.current) else {
             return;
         };
+        p.apply(&options);
         if c.audio.is_none() {
             c.audio = stream.source.default_audio_stream_index;
         }
@@ -292,12 +367,35 @@ impl Playback {
                 .default_subtitle_stream_index
                 .filter(|i| *i >= 0);
         }
-        log::info!("playing: {}", stream.method.label());
+        log::info!(
+            "playing: {}, container {}{}",
+            stream.method.label(),
+            stream.source.container,
+            if stream.unconfirmed {
+                ", although the server has doubts"
+            } else {
+                ""
+            }
+        );
+        if !stream.reasons.is_empty() {
+            log::info!(
+                "the server converts because of {}",
+                stream.reasons.join(", ")
+            );
+        }
+        // Known in advance, so that no other track is opened first. A broken one must be tried only
+        // once, or its second failure would be blamed on the replacement.
+        let first = c
+            .audio
+            .filter(|_| stream.method == PlayMethod::DirectPlay && !stream.live)
+            .and_then(|a| nth_embedded(&stream.source.media_streams, "Audio", a));
+        c.opened_with = first.and(c.audio);
         p.load(&LoadRequest {
             url: stream.url.clone(),
             start: if stream.live { 0.0 } else { c.start },
             authorization: Some(client.authorization()),
             audio_only: c.is_audio(),
+            audio: first.map(|n| n as i64 + 1),
             paused: self.hold,
         });
         if (self.speed - 1.0).abs() > 0.01 {
@@ -329,11 +427,17 @@ impl Playback {
     pub fn tick(&mut self, client: &Client, cfg: &mut Config) -> Vec<Notice> {
         match self.opening.take() {
             Some(Ok(stream)) => self.load(client, cfg, stream),
-            Some(Err(e)) => {
-                self.notices.push(Notice::Error(e.to_string()));
-                self.stop(client);
-            }
+            Some(Err(e)) => self.recover(client, cfg, Cause::Request(e)),
             None => {}
+        }
+        if let Some(at) = self.retry_at {
+            let now = Instant::now();
+            if now >= at {
+                let start = self.current.as_ref().map_or(0.0, |c| c.start);
+                self.negotiate(client, cfg, start);
+            } else {
+                self.rt.ctx.request_repaint_after(at - now);
+            }
         }
         if let Some(c) = &mut self.current {
             c.detail.poll();
@@ -345,8 +449,10 @@ impl Playback {
             while let Some(e) = p.poll() {
                 events.push(e);
             }
-            if self.opening.is_idle() && self.current.is_some() {
+            if self.opening.is_idle() && self.retry_at.is_none() && self.current.is_some() {
                 self.state = p.state();
+                // The stopped engine still reports its last wait.
+                self.state.buffering &= self.failure.is_none();
                 if !self.state.decoder.is_empty() && !self.state.codec.is_empty() {
                     let how = match self.state.decoder.as_str() {
                         "no" => "decoded by the CPU".to_owned(),
@@ -357,15 +463,27 @@ impl Playback {
             }
         }
         for e in events {
+            // Fixing something may have started over, then the rest is about the past.
+            if self.restarted {
+                break;
+            }
             match e {
                 Event::Loaded => self.on_loaded(client),
                 // `Stopped` also arrives whenever a new file replaces the old one.
                 Event::Ended(EndReason::Stopped) => {}
-                Event::Ended(_) if !self.opening.is_idle() => {}
+                _ if !self.opening.is_idle() || self.retry_at.is_some() => {}
+                Event::Ended(EndReason::Finished) if self.ended_early() => {
+                    self.recover(client, cfg, Cause::EndedEarly);
+                }
                 Event::Ended(EndReason::Finished) => self.on_finished(client, cfg),
-                Event::Ended(EndReason::Error(why)) => self.on_error(client, cfg, &why),
+                Event::Ended(EndReason::Error(fault)) => {
+                    self.recover(client, cfg, Cause::Engine(fault));
+                }
+                Event::Trouble(fault) => self.recover(client, cfg, Cause::Engine(fault)),
             }
         }
+        self.restarted = false;
+        self.confirm();
         self.auto_skip(cfg);
         self.report(client);
         std::mem::take(&mut self.notices)
@@ -375,7 +493,7 @@ impl Playback {
         let Some(c) = &mut self.current else { return };
         c.loaded = true;
         c.started = true;
-        self.apply_tracks(client);
+        self.pick_tracks(client, false);
         if let Some(r) = self.make_report() {
             self.last_report = Instant::now();
             let client = client.clone();
@@ -385,25 +503,156 @@ impl Playback {
         self.notices.push(Notice::Loaded);
     }
 
-    fn on_error(&mut self, client: &Client, cfg: &Config, why: &str) {
-        let Some(c) = &mut self.current else { return };
-        log::warn!("playback failed: {why}");
-        if c.stream.method != PlayMethod::Transcode && !c.fell_back && !c.is_audio() {
-            c.fell_back = true;
-            let at = if c.loaded {
-                self.state.position
-            } else {
-                c.start
-            };
-            self.notices.push(Notice::Info(
-                "Direct play failed, trying a transcode".into(),
-            ));
-            self.negotiate(client, cfg, at, true);
-        } else {
-            self.notices
-                .push(Notice::Error(format!("Playback failed: {why}")));
-            self.stop(client);
+    /// The engine reports a broken connection as the end of the file.
+    fn ended_early(&self) -> bool {
+        let Some(c) = &self.current else { return false };
+        let duration = self.duration();
+        !c.stream.live
+            && duration > 0.0
+            && self.state.position < duration - (duration * 0.05).clamp(5.0, 60.0)
+    }
+
+    /// Says what was fixed once the picture really moves again.
+    fn confirm(&mut self) {
+        let position = self.state.position;
+        let Some(c) = self.current.as_mut().filter(|c| c.loaded) else {
+            return;
+        };
+        if !self.state.buffering && !self.state.seeking && position > c.start + 1.0 {
+            if let Some(step) = c.assistant.pending.take() {
+                log::info!("playback fixed: {}", step.attempt());
+                self.notices.push(Notice::Info(step.done()));
+            }
+            if position > c.broke_at + 60.0 {
+                c.assistant.stable();
+            }
         }
+    }
+
+    /// The Playback Recovery Assistant: tries the next sensible thing or explains the problem.
+    fn recover(&mut self, client: &Client, cfg: &Config, cause: Cause) {
+        let (options, capabilities) = (self.options(cfg), crate::caps::known());
+        let position = self.state.position;
+        // Late messages of a file that was already given up.
+        if self.failure.is_some() {
+            return;
+        }
+        let Some(c) = &mut self.current else { return };
+        log::warn!("playback problem: {cause:?}");
+        if c.loaded {
+            c.start = position;
+        }
+        let at = c.start;
+        // Whatever comes next, this attempt didn't fix it.
+        c.assistant.pending = None;
+        c.broke_at = at;
+        let mut assistant = std::mem::take(&mut c.assistant);
+        let source = c.stream.source.clone();
+        let situation = Situation {
+            options: &options,
+            capabilities: &capabilities,
+            source: &source,
+            versions: c.versions(),
+            audio: c.audio,
+        };
+        let step = assistant.next(&cause, &situation);
+        let failure = step
+            .is_none()
+            .then(|| assistant.failure(&cause, &situation));
+        c.assistant = assistant;
+        let Some(step) = step else {
+            self.give_up(client, &cause, failure);
+            return;
+        };
+        log::info!("trying: {}", step.attempt());
+        match step {
+            Step::Retry => {
+                self.report_stop(client);
+                let tries = self.current.as_ref().map_or(1, |c| {
+                    c.assistant
+                        .tried
+                        .iter()
+                        .filter(|s| **s == Step::Retry)
+                        .count()
+                });
+                self.state.buffering = true;
+                let wait = Duration::from_secs(tries as u64);
+                self.retry_at = Some(Instant::now() + wait);
+                self.rt.ctx.request_repaint_after(wait);
+            }
+            Step::Decoder(_) | Step::PlainPicture | Step::PlainSound => {
+                // The same stream again with other options.
+                let stream = c.stream.clone();
+                c.loaded = false;
+                self.state.buffering = true;
+                self.restarted = true;
+                self.load(client, cfg, stream);
+            }
+            Step::Audio(index) => self.set_audio(client, cfg, index),
+            Step::NoSubtitle => {
+                c.sub = None;
+                self.apply_tracks(client);
+            }
+            Step::Version { id, .. } => {
+                self.report_stop(client);
+                if let Some(c) = &mut self.current {
+                    c.stream.source.id = id;
+                    (c.audio, c.sub, c.started) = (None, None, false);
+                }
+                self.negotiate(client, cfg, at);
+            }
+            Step::Original => self.negotiate(client, cfg, at),
+        }
+    }
+
+    fn give_up(&mut self, client: &Client, cause: &Cause, failure: Option<Failure>) {
+        // Playback goes on without this part.
+        let missing = match cause {
+            Cause::Engine(Fault::AudioOutput) => Some("Windows offers no working audio output."),
+            Cause::Engine(Fault::AudioDecoder) => Some("There is no audio track this PC can play."),
+            Cause::Engine(Fault::Subtitle) => Some("The subtitle couldn't be loaded."),
+            _ => None,
+        };
+        if let Some(text) = missing {
+            self.notices.push(Notice::Error(text.into()));
+            return;
+        }
+        let Some(failure) = failure else { return };
+        log::warn!("playback failed: {}", failure.why);
+        self.report_stop(client);
+        // Sound has no surface of its own to explain things on.
+        if self.is_audio() || self.group.is_some() {
+            self.notices.push(Notice::Error(failure.why));
+            self.stop(client);
+            return;
+        }
+        if let Some(p) = &self.player {
+            p.stop();
+        }
+        if let Some(h) = &mut self.host {
+            h.set_visible(false);
+        }
+        keep_awake(false);
+        self.state.buffering = false;
+        self.failure = Some(failure);
+    }
+
+    /// Starts over after a failure, with nothing ruled out.
+    pub fn try_again(&mut self, client: &Client, cfg: &Config, source: Option<String>) {
+        let Some(c) = &mut self.current else { return };
+        c.assistant = Assistant::default();
+        if let Some(id) = source {
+            c.stream.source.id = id;
+            (c.audio, c.sub, c.started) = (None, None, false);
+        }
+        let at = c.start;
+        self.negotiate(client, cfg, at);
+    }
+
+    /// What the assistant changed for this title.
+    pub fn fixes(&self) -> Vec<String> {
+        let tried = |c: &Current| c.assistant.tried.iter().map(Step::attempt).collect();
+        self.current.as_ref().map(tried).unwrap_or_default()
     }
 
     fn on_finished(&mut self, client: &Client, cfg: &Config) {
@@ -609,7 +858,13 @@ impl Playback {
             self.host = None;
         }
         if let Some(p) = &mut self.player {
-            p.apply(&cfg.player);
+            p.apply(
+                &self
+                    .current
+                    .as_ref()
+                    .map_or_else(Default::default, |c| c.assistant.overrides.clone())
+                    .apply(&cfg.player),
+            );
         }
     }
 
@@ -644,6 +899,11 @@ impl Playback {
     }
 
     fn apply_tracks(&mut self, client: &Client) {
+        self.pick_tracks(client, true);
+    }
+
+    /// `loaded_before` is false right after opening, when the engine has the audio track already.
+    fn pick_tracks(&mut self, client: &Client, loaded_before: bool) {
         let (Some(c), Some(p)) = (&self.current, &self.player) else {
             return;
         };
@@ -654,6 +914,7 @@ impl Playback {
             && !c.stream.live
             && let Some(id) = c
                 .audio
+                .filter(|a| loaded_before || Some(*a) != c.opened_with)
                 .and_then(|a| engine_track(streams, &tracks, "Audio", a))
         {
             p.select(TrackKind::Audio, Some(id));
@@ -794,16 +1055,21 @@ fn segment_label(kind: &str, cfg: &Config) -> Option<(&'static str, SkipMode)> {
     })
 }
 
-/// Jellyfin numbers all streams of a file, including external subtitles; mpv numbers each kind
-/// on its own. Both keep the file's order, so the n-th embedded stream of a kind is the same.
-fn engine_track(streams: &[MediaStream], tracks: &[Track], kind: &str, index: i32) -> Option<i64> {
+/// Position of a stream among those of its kind inside the file.
+fn nth_embedded(streams: &[MediaStream], kind: &str, index: i32) -> Option<usize> {
     let mut embedded: Vec<i32> = streams
         .iter()
         .filter(|s| s.kind == kind && !s.is_external)
         .map(|s| s.index)
         .collect();
     embedded.sort_unstable();
-    let nth = embedded.iter().position(|i| *i == index)?;
+    embedded.iter().position(|i| *i == index)
+}
+
+/// Jellyfin numbers all streams of a file, including external subtitles; mpv numbers each kind
+/// on its own. Both keep the file's order, so the n-th embedded stream of a kind is the same.
+fn engine_track(streams: &[MediaStream], tracks: &[Track], kind: &str, index: i32) -> Option<i64> {
+    let nth = nth_embedded(streams, kind, index)?;
     let kind = if kind == "Audio" {
         TrackKind::Audio
     } else {
@@ -891,5 +1157,112 @@ mod tests {
         assert_ne!(v, (0..100).collect::<Vec<_>>());
         v.sort_unstable();
         assert_eq!(v, (0..100).collect::<Vec<_>>());
+    }
+
+    /// Plays every title of `scripts/test_server.py` through negotiation, engine and assistant,
+    /// for an account that may neither transcode nor remux.
+    #[test]
+    #[ignore = "needs scripts/test_server.py and libmpv-2.dll"]
+    fn restricted_account_plays_originals() {
+        let _ = env_logger::builder()
+            .is_test(true)
+            .filter_level(log::LevelFilter::Info)
+            .try_init();
+        let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        let mut cfg = Config::default();
+        let device = gstream_api::DeviceInfo {
+            // Signing in again on the same device would end the other session.
+            id: format!("gstream-test-{}", std::process::id()),
+            ..cfg.device()
+        };
+        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
+        let auth = rt.finish(guest.login("direct", "test")).unwrap().unwrap();
+        let client = guest.with_session(&auth.access_token, &auth.user.id);
+        let policy = auth.user.policy;
+        assert!(!policy.is_administrator && !policy.enable_video_playback_transcoding);
+        assert!(!policy.enable_playback_remuxing && !policy.enable_audio_playback_transcoding);
+        cfg.accounts.push(Default::default());
+        cfg.active = Some(0);
+        let query = gstream_api::ItemQuery {
+            kinds: "Movie",
+            ..Default::default()
+        };
+        let items = rt.finish(client.items(&query)).unwrap().unwrap().items;
+        assert!(items.len() >= 20, "test library incomplete");
+        let mut report = Vec::new();
+        // Pick a few with e.g. TITLES="Bad audio".
+        let only = std::env::var("TITLES").unwrap_or_default();
+        for item in items.into_iter().filter(|i| i.name.contains(&only)) {
+            let mut pb = Playback::new(rt.clone(), std::ptr::null_mut());
+            pb.policy = policy.clone();
+            let name = item.name.clone();
+            // A leftover limit the server can't serve must not get in the way either.
+            cfg.max_bitrate = (name.starts_with("H264 AAC")).then_some(1_000_000);
+            pb.play(
+                &client,
+                &cfg,
+                Queue {
+                    items: vec![item],
+                    index: 0,
+                    start: 5.0,
+                },
+            );
+            if name.starts_with("Remote flaky") {
+                pb.speed = 4.0;
+            }
+            let begin = Instant::now();
+            let mut notes = Vec::new();
+            loop {
+                for n in pb.tick(&client, &mut cfg) {
+                    if let Notice::Info(t) | Notice::Error(t) = n {
+                        notes.push(t);
+                    }
+                }
+                let playing = pb.current.as_ref().is_some_and(|c| {
+                    let far = if name.starts_with("Remote flaky") {
+                        40.0
+                    } else {
+                        6.5
+                    };
+                    c.loaded && c.assistant.pending.is_none() && pb.state.position > far
+                });
+                if playing || pb.failure.is_some() || begin.elapsed().as_secs() > 45 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let c = pb.current.as_ref().unwrap();
+            println!(
+                "{name:28} {:>5} ms  {:12} {:10} {} {} {notes:?} {:?}",
+                begin.elapsed().as_millis(),
+                c.stream.method.label(),
+                pb.state.codec,
+                if c.stream.unconfirmed {
+                    "unconfirmed"
+                } else {
+                    ""
+                },
+                pb.state.decoder,
+                pb.failure.as_ref().map(|f| (&f.why, &f.tried)),
+            );
+            assert_eq!(c.stream.method, PlayMethod::DirectPlay, "{name}");
+            assert!(c.stream.reasons.is_empty());
+            if name.starts_with("Bad video codec") {
+                assert_eq!(pb.state.codec, "h264");
+            }
+            if name.starts_with("Bad audio codec") {
+                assert_eq!(
+                    notes,
+                    ["The audio track couldn't be played, so another one is used."]
+                );
+                assert_eq!(c.audio, Some(2));
+            }
+            report.push((name, pb.failure.is_none() && c.loaded));
+            pb.stop(&client);
+        }
+        for (name, played) in &report {
+            let broken = name.starts_with("Broken") || name.starts_with("Remote gone");
+            assert_eq!(*played, !broken, "{name}");
+        }
     }
 }

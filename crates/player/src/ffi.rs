@@ -10,6 +10,7 @@ pub const FORMAT_DOUBLE: c_int = 5;
 
 pub const EVENT_SHUTDOWN: c_int = 1;
 pub const EVENT_LOG: c_int = 2;
+pub const EVENT_COMMAND_REPLY: c_int = 5;
 pub const EVENT_START_FILE: c_int = 6;
 pub const EVENT_END_FILE: c_int = 7;
 pub const EVENT_FILE_LOADED: c_int = 8;

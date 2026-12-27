@@ -1166,7 +1166,10 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
         ui.add_space(14.0);
         heading(ui, "Media");
         let mut facts = vec![s.container.to_uppercase()];
-        if let Some(size) = s.size {
+        if s.container.eq_ignore_ascii_case("strm") {
+            // The size would be that of the link.
+            facts = vec!["Linked file".into()];
+        } else if let Some(size) = s.size {
             facts.push(format!("{:.2} GB", size as f64 / 1e9));
         }
         if let Some(b) = s.bitrate {

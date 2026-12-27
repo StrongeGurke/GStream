@@ -2,6 +2,7 @@ use eframe::egui::{self, Slider, Ui};
 use egui_phosphor::regular as icon;
 use gstream_player::{HwDecoder, Quality, Upscaler};
 
+use super::analyzer::Analyzer;
 use super::hardware::Optimizer;
 use super::privacy::{self, Data};
 use super::video::qualities;
@@ -14,6 +15,7 @@ use crate::theme::{self, MUTED, TEXT, regular, semibold};
 enum Section {
     #[default]
     Playback,
+    Server,
     Video,
     Audio,
     Subtitles,
@@ -28,6 +30,7 @@ enum Section {
 pub struct Settings {
     section: Section,
     optimizer: Optimizer,
+    analyzer: Analyzer,
     data: Data,
 }
 
@@ -40,6 +43,15 @@ pub fn auto_quality(cx_gpus: &[crate::cx::Gpu]) -> Quality {
 }
 
 impl Settings {
+    /// Opens at the server section and starts the check.
+    pub fn analyzer() -> Self {
+        Self {
+            section: Section::Server,
+            analyzer: Analyzer::starting(),
+            ..Self::default()
+        }
+    }
+
     /// `decoder` describes what the last video used.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         let before = cx.cfg.clone();
@@ -49,6 +61,7 @@ impl Settings {
             ui.horizontal_wrapped(|ui| {
                 for (s, name) in [
                     (Section::Playback, "Playback"),
+                    (Section::Server, "Server"),
                     (Section::Video, "Video & GPU"),
                     (Section::Audio, "Audio"),
                     (Section::Subtitles, "Subtitles"),
@@ -65,7 +78,8 @@ impl Settings {
             });
             ui.add_space(14.0);
             match self.section {
-                Section::Playback => playback(ui, cx.cfg),
+                Section::Playback => playback(ui, cx),
+                Section::Server => self.analyzer.show(ui, cx),
                 Section::Video => {
                     self.optimizer.show(ui, cx.rt, cx.cfg);
                     video(ui, cx, decoder);
@@ -151,20 +165,35 @@ pub fn select<T: PartialEq + Copy>(
     });
 }
 
-fn playback(ui: &mut Ui, cfg: &mut Config) {
-    select(
-        ui,
-        "Streaming quality",
-        "“Original” plays files untouched and decodes them on your GPU. Lower limits make the server transcode.",
-        &mut cfg.max_bitrate,
-        qualities(),
-    );
-    switch(
-        ui,
-        "Allow HEVC when transcoding",
-        "Better picture at the same bitrate, if the server can encode it.",
-        &mut cfg.allow_hevc,
-    );
+fn playback(ui: &mut Ui, cx: &mut Cx) {
+    let converts = cx.me.policy.enable_video_playback_transcoding;
+    let cfg = &mut *cx.cfg;
+    if converts || cfg.max_bitrate.is_some() {
+        select(
+            ui,
+            "Streaming quality",
+            "“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert.",
+            &mut cfg.max_bitrate,
+            qualities(),
+        );
+    } else {
+        row(
+            ui,
+            "Streaming quality",
+            "This server doesn't convert video for your account, so everything plays untouched and is decoded on this PC.",
+            |ui| {
+                ui.label(egui::RichText::new("Original").color(MUTED));
+            },
+        );
+    }
+    if converts {
+        switch(
+            ui,
+            "Allow HEVC when converting",
+            "Better picture at the same bitrate, if the server can encode it.",
+            &mut cfg.allow_hevc,
+        );
+    }
     switch(
         ui,
         "Play next episode automatically",
@@ -225,6 +254,7 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
             ("D3D11VA", HwDecoder::D3d11va),
             ("NVDEC (NVIDIA)", HwDecoder::Nvdec),
             ("Vulkan Video", HwDecoder::Vulkan),
+            ("Compatible (copy)", HwDecoder::Copy),
             ("Software (CPU)", HwDecoder::Software),
         ],
     );

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gstream_api::{DeviceInfo, SortBy};
+use gstream_api::{Conversion, DeviceInfo, SortBy};
 use gstream_player::{PlayerOptions, Quality};
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +15,10 @@ pub struct Account {
     pub user_id: String,
     pub user_name: String,
     pub image_tag: Option<String>,
+    /// Work this server may do for this user. Only counts where the user has the permission.
+    pub conversion: Conversion,
+    /// Result of the last server check.
+    pub checked: Option<String>,
 }
 
 impl Account {
@@ -217,8 +221,18 @@ impl Config {
                 self.accounts.push(Account::default());
                 self.accounts.len() - 1
             });
-        self.accounts[i] = a;
+        let known = std::mem::replace(&mut self.accounts[i], a);
+        self.accounts[i].conversion = known.conversion;
+        self.accounts[i].checked = known.checked;
         self.active = Some(i);
+    }
+
+    pub fn account(&self) -> Option<&Account> {
+        self.accounts.get(self.active?)
+    }
+
+    pub fn account_mut(&mut self) -> Option<&mut Account> {
+        self.accounts.get_mut(self.active?)
     }
 
     pub fn forget(&mut self, key: &str) {

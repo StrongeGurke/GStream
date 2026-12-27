@@ -259,6 +259,7 @@ mod tests {
             user_id: "0123456789abcdef0123456789abcdef".into(),
             user_name: "Mia".into(),
             image_tag: None,
+            ..Default::default()
         });
         let private = private_words(&cfg);
         for line in [

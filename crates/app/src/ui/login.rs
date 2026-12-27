@@ -298,6 +298,7 @@ impl Login {
                     user_id: auth.user.id,
                     user_name: auth.user.name,
                     image_tag: auth.user.primary_image_tag,
+                    ..Default::default()
                 };
                 done = Some(Done::SignedIn {
                     account,

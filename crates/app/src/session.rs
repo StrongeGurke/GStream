@@ -112,6 +112,15 @@ impl Session {
     // --- Navigation ---
 
     pub fn go(&mut self, route: Route) {
+        // The check belongs into settings that may be open already.
+        if matches!(route, Route::Analyzer)
+            && self
+                .pages
+                .last()
+                .is_some_and(|p| matches!(p.view, View::Settings(_)))
+        {
+            self.pages.pop();
+        }
         let top = self.pages.last();
         // Pages that exist once: going there again changes nothing.
         let already = top.is_some_and(|p| {
@@ -195,6 +204,12 @@ impl Session {
             ),
             Route::Settings => (
                 View::Settings(Box::default()),
+                "Settings".into(),
+                String::new(),
+                false,
+            ),
+            Route::Analyzer => (
+                View::Settings(Box::new(Settings::analyzer())),
                 "Settings".into(),
                 String::new(),
                 false,

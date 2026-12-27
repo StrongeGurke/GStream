@@ -202,7 +202,7 @@ impl Client {
     }
 }
 
-fn check(res: reqwest::Response) -> Result<reqwest::Response> {
+pub(crate) fn check(res: reqwest::Response) -> Result<reqwest::Response> {
     match res.status() {
         s if s.is_success() => Ok(res),
         StatusCode::UNAUTHORIZED => Err(Error::Unauthorized),

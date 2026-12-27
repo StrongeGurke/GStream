@@ -14,6 +14,10 @@ macro_rules! dto {
     };
 }
 
+fn yes() -> bool {
+    true
+}
+
 dto! {
     ServerInfo { id: String, server_name: String, version: String }
     User { id: String, name: String, primary_image_tag: Option<String>, has_password: bool, policy: UserPolicy,
@@ -22,6 +26,11 @@ dto! {
     UserPolicy {
         is_administrator: bool, enable_collection_management: bool, enable_subtitle_management: bool,
         enable_live_tv_access: bool, enable_live_tv_management: bool, sync_play_access: String,
+        #[serde(default = "yes")] enable_media_playback: bool, enable_audio_playback_transcoding: bool,
+        enable_video_playback_transcoding: bool, enable_playback_remuxing: bool, force_remote_source_transcoding: bool,
+        remote_client_bitrate_limit: i64, max_active_sessions: i32, enable_content_downloading: bool, enable_content_deletion: bool,
+        enable_all_folders: bool, enabled_folders: Vec<String>, enable_remote_control_of_other_users: bool,
+        enable_shared_device_control: bool, enable_lyric_management: bool, enable_user_preference_access: bool,
     }
     AuthResult { access_token: String, user: User }
     QuickConnect { authenticated: bool, secret: String, code: String }
@@ -66,6 +75,7 @@ dto! {
         id: String, name: String, container: String, size: Option<i64>, bitrate: Option<i64>, run_time_ticks: i64,
         #[serde(rename = "ETag")] etag: String, supports_direct_play: bool, supports_direct_stream: bool,
         supports_transcoding: bool, transcoding_url: String, live_stream_id: String, is_infinite_stream: bool,
+        is_remote: bool, protocol: String, video_type: String,
         default_audio_stream_index: Option<i32>, default_subtitle_stream_index: Option<i32>, media_streams: Vec<MediaStream>,
     }
     MediaStream {

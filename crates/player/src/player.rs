@@ -76,12 +76,33 @@ const STATS: [(&str, &str); 12] = [
 pub enum EndReason {
     Finished,
     Stopped,
-    Error(String),
+    Error(Fault),
+}
+
+/// What went wrong, as far as the engine tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// The server answered with this status instead of the file.
+    Http(u16),
+    /// No connection, or it broke before the file ended.
+    Connection,
+    /// Not a media file, or damaged beyond recognition.
+    Format,
+    VideoDecoder,
+    AudioDecoder,
+    AudioOutput,
+    VideoOutput,
+    Subtitle,
+    /// Neither picture nor sound could be played.
+    Nothing,
+    Other,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Loaded,
+    /// Playback goes on, but without a part of it.
+    Trouble(Fault),
     Ended(EndReason),
 }
 
@@ -93,6 +114,8 @@ pub struct LoadRequest {
     /// Sent as `Authorization`; never part of the URL, so it can't leak through logs.
     pub authorization: Option<String>,
     pub audio_only: bool,
+    /// Number of the audio track to start with, counted from 1. `None` lets the engine pick.
+    pub audio: Option<i64>,
     pub paused: bool,
 }
 
@@ -131,6 +154,105 @@ unsafe fn text(p: *const c_char) -> String {
     } else {
         unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
     }
+}
+
+/// Marks replies to `sub-add`.
+const SUB_ADD: u64 = 1;
+
+/// Understands the messages mpv has no error codes for. Checked against libmpv 0.42.
+fn fault(prefix: &str, msg: &str) -> Option<Fault> {
+    if let Some(code) = msg.strip_prefix("HTTP error ") {
+        return Some(Fault::Http(code.trim().parse().unwrap_or(0)));
+    }
+    let failed = msg.contains("Failed to initialize a decoder");
+    match prefix {
+        "curl" => Some(Fault::Connection),
+        "vd" if failed => Some(Fault::VideoDecoder),
+        "ad" if failed => Some(Fault::AudioDecoder),
+        "cplayer" if msg.contains("-> no sound") => Some(Fault::AudioOutput),
+        _ if msg.contains("initializing/selecting video output") => Some(Fault::VideoOutput),
+        _ => None,
+    }
+}
+
+/// Codecs and containers of the bundled engine, by FFmpeg's names. Takes a moment, so never
+/// call it on the UI thread.
+#[derive(Clone, Debug, Default)]
+pub struct Support {
+    pub codecs: Vec<String>,
+    pub containers: Vec<String>,
+    /// Version of libmpv.
+    pub version: String,
+    /// Name for the engine and description of every audio output.
+    pub audio_devices: Vec<(String, String)>,
+}
+
+impl Support {
+    pub fn detect() -> Option<Self> {
+        let api = Api::load().ok()?;
+        // SAFETY: no preconditions; null is handled.
+        let ctx = unsafe { (api.mpv_create)() };
+        if ctx.is_null() {
+            return None;
+        }
+        let shared = Shared {
+            api,
+            ctx,
+            state: Mutex::default(),
+            quit: AtomicBool::new(false),
+            want_stats: AtomicBool::new(false),
+        };
+        for (k, v) in [
+            (c"config", c"no"),
+            (c"load-scripts", c"no"),
+            (c"vo", c"null"),
+            (c"ytdl", c"no"),
+        ] {
+            // SAFETY: valid handle and strings.
+            unsafe { (shared.api.mpv_set_option_string)(ctx, k.as_ptr(), v.as_ptr()) };
+        }
+        // SAFETY: valid handle.
+        let ready = unsafe { (shared.api.mpv_initialize)(ctx) } >= 0;
+        let found = ready.then(|| {
+            // A JSON list of objects; all values are plain names.
+            let decoders = shared.get("decoder-list").unwrap_or_default();
+            let count = shared.number("audio-device-list/count").unwrap_or(0.0) as usize;
+            Self {
+                codecs: values(&decoders, "codec"),
+                containers: shared
+                    .get("demuxer-lavf-list")
+                    .unwrap_or_default()
+                    .split(',')
+                    .map(str::to_owned)
+                    .collect(),
+                version: shared.get("mpv-version").unwrap_or_default(),
+                audio_devices: (0..count)
+                    .filter_map(|i| {
+                        Some((
+                            shared.get(&format!("audio-device-list/{i}/name"))?,
+                            shared.get(&format!("audio-device-list/{i}/description"))?,
+                        ))
+                    })
+                    .collect(),
+            }
+        });
+        // SAFETY: the handle isn't used afterwards, and without a window nothing waits for us.
+        unsafe { (shared.api.mpv_terminate_destroy)(ctx) };
+        found
+    }
+}
+
+/// All values of a key in simple JSON, without duplicates.
+fn values(json: &str, key: &str) -> Vec<String> {
+    let mut out: Vec<String> = json
+        .split(&format!("\"{key}\":\""))
+        .skip(1)
+        .filter_map(|p| p.split('"').next())
+        .map(str::to_owned)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 impl Player {
@@ -287,15 +409,16 @@ impl Player {
             ..State::default()
         };
         drop(s);
-        let header = r
-            .authorization
-            .as_ref()
-            .map(|a| format!("Authorization: {a}"))
-            .unwrap_or_default();
-        self.set("http-header-fields", &header);
+        // Setting the property would split the header at its commas and cut off the token.
+        self.command(&["change-list", "http-header-fields", "clr", ""]);
+        if let Some(a) = &r.authorization {
+            let header = format!("Authorization: {a}");
+            self.command(&["change-list", "http-header-fields", "append", &header]);
+        }
         self.set("vid", if r.audio_only { "no" } else { "auto" });
-        // Unset tracks: `Loaded` is the point where the caller picks them.
-        self.set("aid", "auto");
+        let audio = r.audio.map_or("auto".to_owned(), |n| n.to_string());
+        self.set("aid", &audio);
+        // `Loaded` is the point where the caller picks subtitles.
         self.set("sid", "no");
         self.set("speed", "1");
         self.set("sub-delay", "0");
@@ -348,7 +471,7 @@ impl Player {
     }
 
     pub fn add_subtitle(&self, url: &str) {
-        self.command(&["sub-add", url, "select"]);
+        self.command_with(SUB_ADD, &["sub-add", url, "select"]);
     }
 
     /// Runtime property, for delays, aspect and the like.
@@ -391,12 +514,17 @@ impl Player {
     }
 
     fn command(&self, args: &[&str]) {
+        self.command_with(0, args);
+    }
+
+    /// `id` comes back with the reply.
+    fn command_with(&self, id: u64, args: &[&str]) {
         let owned: Vec<CString> = args.iter().map(|a| cstr(a)).collect();
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
         ptrs.push(std::ptr::null());
         // SAFETY: null-terminated argument vector that mpv copies before returning.
         let rc =
-            unsafe { (self.shared.api.mpv_command_async)(self.shared.ctx, 0, ptrs.as_mut_ptr()) };
+            unsafe { (self.shared.api.mpv_command_async)(self.shared.ctx, id, ptrs.as_mut_ptr()) };
         if rc < 0 {
             log::warn!("mpv command {} failed: {}", args[0], self.shared.error(rc));
         }
@@ -466,8 +594,15 @@ impl Shared {
     }
 }
 
+/// So many undecodable frames in one file mean the decoder is the problem.
+const BAD_FRAMES: i32 = 40;
+
 fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
     let mut stats_at: Option<Instant> = None;
+    // The most telling message since the file was opened.
+    let mut hint: Option<Fault> = None;
+    let mut opened = false;
+    let mut bad_frames = 0;
     while !shared.quit.load(Ordering::Acquire) {
         let stats = shared.want_stats.load(Ordering::Acquire);
         // SAFETY: only this thread waits for events; the event is valid until the next call.
@@ -484,13 +619,26 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
         }
         match ev.event_id {
             ffi::EVENT_SHUTDOWN => break,
-            ffi::EVENT_START_FILE => shared.state().loaded = false,
+            ffi::EVENT_START_FILE => {
+                (hint, opened, bad_frames) = (None, false, 0);
+                shared.state().loaded = false;
+            }
+            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == SUB_ADD && ev.error < 0 => {
+                let _ = tx.send(Event::Trouble(Fault::Subtitle));
+                wake();
+            }
             ffi::EVENT_FILE_LOADED => {
                 let tracks = shared.tracks();
                 let mut s = shared.state();
                 s.tracks = tracks;
                 s.loaded = true;
                 drop(s);
+                opened = true;
+                // Decoders are set up before this event, so their failures were seen already.
+                // Sent first, so that nobody selects the broken track again.
+                if let Some(f @ (Fault::VideoDecoder | Fault::AudioDecoder)) = hint {
+                    let _ = tx.send(Event::Trouble(f));
+                }
                 let _ = tx.send(Event::Loaded);
                 wake();
             }
@@ -506,7 +654,18 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
                 let end = unsafe { &*(ev.data as *const ffi::RawEndFile) };
                 let reason = match end.reason {
                     0 => EndReason::Finished,
-                    4 => EndReason::Error(shared.error(end.error)),
+                    4 => {
+                        log::warn!("playback ended: {}", shared.error(end.error));
+                        EndReason::Error(match end.error {
+                            // MPV_ERROR_LOADING_FAILED and the ones after it.
+                            -13 => hint.unwrap_or(Fault::Connection),
+                            -14 => Fault::AudioOutput,
+                            -15 => Fault::VideoOutput,
+                            -16 => Fault::Nothing,
+                            -17 => Fault::Format,
+                            _ => hint.unwrap_or(Fault::Other),
+                        })
+                    }
                     _ => EndReason::Stopped,
                 };
                 let _ = tx.send(Event::Ended(reason));
@@ -517,8 +676,31 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
                 let l = unsafe { &*(ev.data as *const ffi::RawLog) };
                 // SAFETY: both are valid strings. URLs can hold item ids, so only show the module.
                 let (prefix, msg) = unsafe { (text(l.prefix), text(l.text)) };
-                if !msg.contains("://") {
-                    log::warn!("[mpv/{prefix}] {}", msg.trim_end());
+                let msg = msg.trim();
+                // Damaged files repeat themselves for every frame.
+                let bad_frame = prefix == "vd" && msg.starts_with("Error while decoding frame");
+                bad_frames += i32::from(bad_frame);
+                if !msg.is_empty()
+                    && !msg.contains("://")
+                    && !prefix.starts_with("ffmpeg/")
+                    && (!bad_frame || bad_frames <= 3)
+                {
+                    log::warn!("[mpv/{prefix}] {msg}");
+                }
+                let found = if bad_frames == BAD_FRAMES {
+                    Some(Fault::VideoDecoder)
+                } else {
+                    fault(&prefix, msg)
+                };
+                if let Some(f) = found {
+                    // A broken connection in the middle shows itself by how playback ends.
+                    let telling = !matches!(f, Fault::Http(_) | Fault::Connection);
+                    if opened && telling {
+                        let _ = tx.send(Event::Trouble(f));
+                        wake();
+                    } else if !opened {
+                        hint = Some(f);
+                    }
                 }
             }
             ffi::EVENT_PROPERTY_CHANGE => {
@@ -583,4 +765,36 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
         _ => return false,
     }
     matches!(name, "duration" | "volume" | "speed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn understands_engine_messages() {
+        assert_eq!(fault("curl", "HTTP error 404"), Some(Fault::Http(404)));
+        assert_eq!(
+            fault("curl", "error: Could not connect to server"),
+            Some(Fault::Connection)
+        );
+        assert_eq!(
+            fault("vd", "Failed to initialize a decoder for codec 'x'."),
+            Some(Fault::VideoDecoder)
+        );
+        assert_eq!(
+            fault(
+                "cplayer",
+                "Could not open/initialize audio device -> no sound."
+            ),
+            Some(Fault::AudioOutput)
+        );
+        assert_eq!(fault("mkv", "Corrupt file detected."), None);
+    }
+
+    #[test]
+    fn reads_names_from_the_decoder_list() {
+        let json = r#"[{"codec":"hevc","driver":"hevc"},{"codec":"hevc","driver":"hevc_cuvid"},{"codec":"aac","driver":"aac"}]"#;
+        assert_eq!(values(json, "codec"), ["aac", "hevc"]);
+    }
 }

@@ -9,4 +9,6 @@ mod options;
 mod player;
 
 pub use options::{HwDecoder, PlayerOptions, Quality, Upscaler};
-pub use player::{EndReason, Event, LoadRequest, Player, PlayerError, State, Track, TrackKind};
+pub use player::{
+    EndReason, Event, Fault, LoadRequest, Player, PlayerError, State, Support, Track, TrackKind,
+};

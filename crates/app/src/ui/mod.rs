@@ -1,3 +1,4 @@
+pub mod analyzer;
 pub mod dashboard;
 pub mod detail;
 pub mod dialogs;
@@ -9,6 +10,7 @@ pub mod live;
 pub mod login;
 pub mod now_playing;
 pub mod privacy;
+pub mod recovery;
 pub mod search;
 pub mod settings;
 pub mod setup;

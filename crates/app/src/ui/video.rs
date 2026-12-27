@@ -160,7 +160,9 @@ impl VideoUi {
                 item.backdrop().or_else(|| item.wide()).as_ref(),
                 0.0,
             );
-            w::spin(&p, rect.center(), 24.0, TEXT);
+            if pb.failure.is_none() {
+                w::spin(&p, rect.center(), 24.0, TEXT);
+            }
         } else if pb.state.buffering {
             w::spin(&p, rect.center(), 24.0, TEXT);
         }
@@ -202,7 +204,9 @@ impl VideoUi {
                 );
             }
         }
-        if !small {
+        if pb.failure.is_some() && !small {
+            super::recovery::show(ui, cx, pb, &mut out);
+        } else if !small {
             self.prompts(ui, cx, pb);
         }
         pb.show_stats(self.stats);
@@ -733,6 +737,13 @@ impl VideoUi {
         egui::containers::menu::SubMenuButton::new(format!("{}  Quality", icon::MONITOR_PLAY)).ui(
             ui,
             |ui| {
+                if !cx.me.policy.enable_video_playback_transcoding {
+                    ui.set_width(250.0);
+                    choice(ui, "", "Original", true);
+                    let text = "This server doesn't convert video for your account, so everything plays in original quality.";
+                    ui.label(RichText::new(text).size(12.0).color(MUTED));
+                    return;
+                }
                 for (name, value) in QUALITIES {
                     if choice(ui, "", name, limit == value) {
                         pb.bitrate = Some(value);
@@ -1026,6 +1037,11 @@ fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
     let mut rows: Vec<(String, String)> = vec![("Method".into(), c.stream.method.label().into())];
     if c.stream.method != PlayMethod::DirectPlay {
         rows.push(("Source".into(), c.stream.source.container.clone()));
+        rows.push(("Reason".into(), c.stream.reasons.join(", ")));
+    }
+    let fixes = pb.fixes();
+    if !fixes.is_empty() {
+        rows.push(("Adjusted".into(), fixes.join(", ")));
     }
     for (name, value) in &pb.state.stats {
         let value = match *name {

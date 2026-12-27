@@ -1,6 +1,7 @@
 //! Async Jellyfin API client. Endpoints were checked against the OpenAPI document of
 //! Jellyfin 12.4; older servers are untested.
 
+mod check;
 mod client;
 mod discovery;
 mod error;
@@ -12,11 +13,15 @@ mod session;
 mod socket;
 mod update;
 
+pub use check::ServerSettings;
 pub use client::{Client, DeviceInfo, probe};
 pub use discovery::{Discovered, discover};
 pub use error::{Error, Result};
 pub use library::{ItemQuery, SortBy};
-pub use playback::{PlayMethod, PlaybackReport, PlaybackRequest, Stream, device_profile};
+pub use playback::{
+    Capabilities, Conversion, PlayMethod, PlaybackReport, PlaybackRequest, Refusal, Stream,
+    device_profile,
+};
 pub use socket::{ServerEvent, SyncCommand, SyncCommandKind, SyncUpdate, listen};
 pub use update::newer_release;
 

@@ -27,6 +27,8 @@ pub enum Route {
     History,
     LiveTv,
     Settings,
+    /// Settings, with the server check running.
+    Analyzer,
     NowPlaying,
 }
 
@@ -78,6 +80,8 @@ pub enum Action {
     SignOut,
     /// Save the user's preferences on the server.
     Configure(serde_json::Map<String, serde_json::Value>),
+    /// Fresh account data from the server.
+    Me(Box<User>),
     CheckUpdates,
     Erase(Erase),
     ToggleFullscreen,

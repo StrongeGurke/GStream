@@ -7,6 +7,9 @@ pub enum HwDecoder {
     D3d11va,
     Nvdec,
     Vulkan,
+    /// Decodes on the GPU but hands frames over through memory. Slower, but gets along with
+    /// more drivers.
+    Copy,
     Software,
 }
 
@@ -18,6 +21,7 @@ impl HwDecoder {
             Self::D3d11va => "d3d11va,d3d11va-copy",
             Self::Nvdec => "nvdec,nvdec-copy",
             Self::Vulkan => "vulkan,vulkan-copy",
+            Self::Copy => "d3d11va-copy,nvdec-copy,auto-copy-safe",
             Self::Software => "no",
         }
     }
@@ -80,6 +84,10 @@ pub struct PlayerOptions {
     pub hdr: bool,
     pub smooth_motion: bool,
     pub passthrough: bool,
+    /// Output as the engine names it, `auto` follows Windows.
+    pub audio_device: String,
+    /// Keeps other apps silent and avoids the Windows mixer.
+    pub exclusive: bool,
     /// Down-mix everything to stereo.
     pub stereo: bool,
     pub normalize: bool,
@@ -103,6 +111,8 @@ impl Default for PlayerOptions {
             hdr: true,
             smooth_motion: false,
             passthrough: false,
+            audio_device: "auto".into(),
+            exclusive: false,
             stereo: false,
             normalize: false,
             cache_mb: 256,
@@ -147,6 +157,8 @@ impl PlayerOptions {
                 }
                 .to_owned(),
             ),
+            ("audio-device", self.audio_device.clone()),
+            ("audio-exclusive", yes_no(self.exclusive)),
             (
                 "audio-channels",
                 if self.stereo { "stereo" } else { "auto-safe" }.to_owned(),

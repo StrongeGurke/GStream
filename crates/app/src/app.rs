@@ -253,6 +253,7 @@ impl App {
                     ..account.clone()
                 };
                 self.cfg.remember(account);
+                self.pb.policy = me.policy.clone();
                 let s = Session::new(client.clone(), me, views, &self.rt);
                 self.gate = Gate::In(Box::new(s));
                 ui.ctx().request_repaint();
@@ -436,7 +437,7 @@ impl App {
             actions: &mut self.actions,
         };
         let mut cx = session.cx(&mut env, playing.as_deref());
-        let out = self
+        let mut out = self
             .video
             .show(ui, &mut cx, &mut self.pb, fullscreen, self.place);
         if let Some((text, glyph)) = self.video.flash.take() {
@@ -460,6 +461,8 @@ impl App {
                 self.set_fullscreen(&ctx, false);
             }
             self.place = Place::Mini;
+            // There is nothing to keep playing.
+            out.close |= self.pb.failure.is_some();
         }
         if out.close {
             self.pb.stop(&session.client);
@@ -584,6 +587,10 @@ impl App {
                 }
                 Action::Erase(kind) => self.erase(ctx, kind, &session.client),
                 Action::Configure(c) => session.configure(&self.rt, c),
+                Action::Me(me) => {
+                    self.pb.policy = me.policy.clone();
+                    session.me = *me;
+                }
                 Action::CheckUpdates => {
                     self.update_asked = true;
                     self.update = check_update(&self.rt);
