@@ -11,9 +11,14 @@
 - `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
 - Tor in the app: `tor.rs` setting ↔ `crates/tor`, `ui/tor.rs`. Discord: `presence.rs` texts, templates, privacy (no I/O), `discord.rs` named pipe, `ui/discord.rs`. Both share the card in `ui/status.rs`. Why: `docs/decisions/0006-discord.md`.
+- Updates: `crates/api/src/update.rs` releases, signature, checksum; `crates/app/src/update.rs` steps, helper process, way back; `ui/update.rs` page. Why: `docs/decisions/0007-updates.md`.
+- Trakt: `crates/api/src/trakt.rs` the plugin's endpoints, `ui/trakt.rs` page and rating. The plugin's configuration holds the tokens of all accounts: read it, change only the own entry, never log it.
+- `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
 - Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.
 - Languages: `i18n.rs` with `tr`, `tr_with`, `tr_count` and `mark`, tables in `crates/app/lang/*.json`. The English text is the key. A test fails if a table misses a text, has an unused one or other placeholders.
-- What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Release: bump version + `CHANGELOG.md`, push tag `vX.Y.Z` (CI builds installer, zip, checksums).
+- Stupid Mode: `stupid.rs` and `lang/stupid.json` (English key → en, de, fr, es), shown through `widgets::wrapped`, tooltips and toasts. Rename a text and its entry has to follow, a test tells.
+- SyncPlay: joining and two accounts are tested by `two_accounts_watch_together` in `sync.rs` (`test_server.py`).
+- What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Releasing and the signing key: `docs/RELEASING.md`.
 
 ## Commands
 - Local GNU toolchain: `. scripts/env.sh` first (Git Bash), then `cargo clippy --workspace --all-targets`, `cargo test --workspace`, `cargo build`.
@@ -22,6 +27,10 @@
 - Look at the real app: `scripts/drive.sh start|do …|stop` (debug builds, separate profile in `target/`). `scripts/mock_server.py` adds subtitles, segments and Live TV to the public demo server.
 - `scripts/test_server.py` runs a real Jellyfin with generated media on port 8098 (users `full`, `direct` without conversion, `limited`; `--many` for search). Then `cargo test --workspace -- --ignored`. It also emulates an HDHomeRun tuner with a guide.
 - `scripts/test_plugins.py [--direct]` is the same server with TorBoxfin and Protonfin, for `relayed_media_plays`. Tests of the relay through the Tor gateway are in the same group.
+- Waiting times: `test_server.py --speed`, `scripts/latency.py`, then the ignored test `waiting_times`. It measures and checks nothing.
+- `scripts/test_update.py` stands in for GitHub Releases, `scripts/test_trakt.py` is a real Jellyfin with the Trakt plugin and a stand-in for trakt.tv.
+- Start the playback tests a few seconds apart if they run side by side: the server fails when two streams create its transcode folder at once.
+- Secrets: `gitleaks git --log-opts=--all .`, known false findings are in `.gitleaksignore`.
 - Real Tor network: `cargo test -p gstream-tor -- --ignored`. `scripts/connections.sh HOST` lists what a debug GStream is connected to.
 - `scripts/discord.ps1 [-Refuse]` stands in for Discord. Always start the app with `GSTREAM_DISCORD_PIPE=gstream-mock`, or the status lands on a real profile.
 - `python scripts/symbols.py target/PROFILE shot.png` measures the symbols on a screenshot of `drive.sh`.

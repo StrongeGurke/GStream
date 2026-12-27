@@ -51,6 +51,16 @@ fn hm(t: DateTime<Utc>) -> String {
     t.with_timezone(&Local).format("%H:%M").to_string()
 }
 
+/// A moment in the past, like `Dec 27, 2026, 14:05`.
+pub fn moment(iso: &str) -> String {
+    time(iso)
+        .map(|t| {
+            let day = i18n::date(&t.with_timezone(&Local), i18n::Date::Day);
+            format!("{day}, {}", hm(t))
+        })
+        .unwrap_or_default()
+}
+
 /// Air dates are calendar days, so no time zone conversion.
 pub fn date(iso: &str) -> String {
     time(iso)

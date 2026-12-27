@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::images::Images;
 use crate::local::Erase;
 use crate::task::Rt;
+use crate::update::Updater;
 
 #[derive(Clone, Debug)]
 pub enum Route {
@@ -34,6 +35,8 @@ pub enum Route {
     Tor,
     /// Settings, at what Discord shows.
     Discord,
+    /// Settings, at the versions of GStream.
+    Updates,
     NowPlaying,
 }
 
@@ -51,9 +54,13 @@ pub enum Dialog {
     /// Remote control; with an item it can be sent to a device.
     Devices(Option<Item>),
     SyncPlay,
+    /// What Stupid Mode sounds like.
+    Stupid,
     Equalizer,
     QuickConnect,
     Subtitles(Item),
+    /// Rate on trakt.tv, through the plugin of the server.
+    TraktRating(Item),
     Overview(String, String),
     /// Asks before deleting local data or the app.
     Erase(Erase),
@@ -67,6 +74,8 @@ pub enum Dialog {
 #[derive(Clone, Debug)]
 pub enum Action {
     Go(Route),
+    /// Open the search with this text.
+    Search(String),
     Back,
     Play {
         item: Item,
@@ -106,6 +115,8 @@ pub enum Action {
     /// Fresh account data from the server.
     Me(Box<User>),
     CheckUpdates,
+    /// Close and come back as the new version.
+    Restart,
     Erase(Erase),
     ToggleFullscreen,
     ToggleStats,
@@ -125,6 +136,7 @@ pub struct Cx<'a> {
     pub gpus: &'a [Gpu],
     /// Increases whenever watch progress changed, so pages know to refresh.
     pub epoch: u64,
+    pub updates: &'a mut Updater,
     pub actions: &'a mut Vec<Action>,
 }
 

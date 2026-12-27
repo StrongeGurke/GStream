@@ -127,7 +127,7 @@ fn equalizer_changes_the_sound_by_what_it_says() {
         s.spawn(|| {
             let level = play_tone("seek", &flat, |p| {
                 p.apply(&cut);
-                p.seek(2.0);
+                p.seek(2.0, true);
             });
             near("after a seek", level, -9.0);
         });

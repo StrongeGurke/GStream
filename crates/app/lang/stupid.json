@@ -1,0 +1,1478 @@
+{
+ "Can't reach the server. Check the address and your connection.": [
+  "You shouted at the server and only your echo answered. Either the address is wrong or the internet between you two has wandered off.",
+  "Du hast nach dem Server gerufen und nur dein Echo kam zurück. Entweder stimmt die Adresse nicht, oder das Internet zwischen euch ist spazieren gegangen.",
+  "Vous avez appelé le serveur et seul votre écho a répondu. Soit l'adresse est fausse, soit l'internet entre vous deux est parti se promener.",
+  "Has llamado al servidor y solo te ha contestado el eco. O la dirección está mal, o el internet que hay entre los dos se ha ido de paseo."
+ ],
+ "The server took too long to respond.": [
+  "The server is thinking. And thinking. We stopped waiting before it grew a beard.",
+  "Der Server überlegt. Und überlegt. Wir haben aufgehört zu warten, bevor ihm ein Bart wächst.",
+  "Le serveur réfléchit. Encore et encore. Nous avons arrêté d'attendre avant qu'il ait une barbe.",
+  "El servidor está pensando. Y pensando. Hemos dejado de esperar antes de que le salga barba."
+ ],
+ "Your session has expired or the credentials are wrong.": [
+  "Your wristband for the club has expired, or the name and password don't match. The bouncer wants to see you sign in again.",
+  "Dein Festivalbändchen ist abgelaufen, oder Name und Passwort passen nicht. Der Türsteher will, dass du dich neu anmeldest.",
+  "Votre bracelet d'entrée a expiré, ou le nom et le mot de passe ne vont pas ensemble. Le videur veut que vous vous reconnectiez.",
+  "Tu pulsera de entrada ha caducado, o el nombre y la contraseña no cuadran. El portero quiere que vuelvas a iniciar sesión."
+ ],
+ "Your account isn't allowed to do this.": [
+  "The server is being a bouncer right now. You have a ticket, but not for this room. Only the server's owner can change the guest list.",
+  "Der Server ist gerade Türsteher. Du hast ein Ticket, aber nicht für diesen Raum. Die Gästeliste ändert nur, wem der Server gehört.",
+  "Le serveur fait le videur. Vous avez un billet, mais pas pour cette salle. Seul le propriétaire du serveur peut changer la liste des invités.",
+  "El servidor está haciendo de portero. Tienes entrada, pero no para esta sala. La lista de invitados solo la cambia quien administra el servidor."
+ ],
+ "This item no longer exists on the server.": [
+  "You point at the shelf, and the shelf is empty. This title has left the server.",
+  "Du zeigst ins Regal, und da ist nur Staub. Diesen Titel gibt es auf dem Server nicht mehr.",
+  "Vous montrez l'étagère, et il n'y a que de la poussière. Ce titre n'est plus sur le serveur.",
+  "Señalas la estantería y solo hay polvo. Este título ya no está en el servidor."
+ ],
+ "The server reported an error ({code}).": [
+  "The server fell over its own feet and only mumbled the number {code}. That's its problem, not yours.",
+  "Der Server ist über seine eigenen Füße gestolpert und murmelt nur noch die Zahl {code}. Das ist sein Problem, nicht deins.",
+  "Le serveur s'est pris les pieds dans le tapis et marmonne le nombre {code}. C'est son problème, pas le vôtre.",
+  "El servidor ha tropezado con sus propios pies y solo balbucea el número {code}. El problema es suyo, no tuyo."
+ ],
+ "The server sent an unexpected response ({what}).": [
+  "We asked for a pizza and the server handed us a garden gnome ({what}). Nobody knows why.",
+  "Wir haben eine Pizza bestellt, und der Server hat uns einen Gartenzwerg gereicht ({what}). Keiner weiß, warum.",
+  "Nous avons commandé une pizza et le serveur nous a tendu un nain de jardin ({what}). Personne ne sait pourquoi.",
+  "Pedimos una pizza y el servidor nos dio un enano de jardín ({what}). Nadie sabe por qué."
+ ],
+ "No Jellyfin server found at this address.": [
+  "Somebody lives at this address, but it isn't Jellyfin. Check the house number.",
+  "An dieser Adresse wohnt vielleicht jemand, aber kein Jellyfin. Prüf die Hausnummer.",
+  "Quelqu'un habite peut-être à cette adresse, mais pas Jellyfin. Vérifiez le numéro.",
+  "Puede que en esta dirección viva alguien, pero no Jellyfin. Revisa el número."
+ ],
+ "This file is too large to open here.": [
+  "This file is a whale and the door is made for cats.",
+  "Diese Datei ist ein Wal, und unsere Tür ist eine Katzenklappe.",
+  "Ce fichier est une baleine et notre porte est une chatière.",
+  "Este archivo es una ballena y nuestra puerta es una gatera."
+ ],
+ "The connection was changed. Try again.": [
+  "Someone moved the road while we were driving on it. Please start again.",
+  "Jemand hat die Straße verlegt, während wir drauf fuhren. Bitte nochmal losfahren.",
+  "Quelqu'un a déplacé la route pendant que nous roulions dessus. Recommencez.",
+  "Alguien ha movido la carretera mientras íbamos por ella. Vuelve a intentarlo."
+ ],
+ "This server is in your home network, which Tor can't reach.": [
+  "Tor is a world traveller and can't find your living room. This server lives in your home network.",
+  "Tor ist Weltreisender und findet dein Wohnzimmer nicht. Dieser Server steht in deinem Heimnetz.",
+  "Tor fait le tour du monde mais ne trouve pas votre salon. Ce serveur est dans votre réseau domestique.",
+  "Tor da la vuelta al mundo pero no encuentra tu salón. Este servidor está en tu red de casa."
+ ],
+ "This server isn't encrypted. Over Tor, strangers could read your password and everything else.": [
+  "That would be shouting your password across a crowded market. Over Tor, strangers could really read it, so we don't.",
+  "Das wäre, als würdest du dein Passwort quer über den Wochenmarkt brüllen. Über Tor könnten Fremde es wirklich lesen, also lassen wir das.",
+  "Ce serait comme crier votre mot de passe au milieu du marché. Via Tor, des inconnus pourraient vraiment le lire, alors on ne le fait pas.",
+  "Sería como gritar tu contraseña en mitad del mercado. Por Tor, unos desconocidos podrían leerla de verdad, así que no."
+ ],
+ "Blocked until Tor is connected.": [
+  "The drawbridge stays up until Tor has arrived. Nothing gets out, not even a pigeon.",
+  "Die Zugbrücke bleibt oben, bis Tor da ist. Raus kommt nichts, nicht mal eine Taube.",
+  "Le pont-levis reste levé jusqu'à l'arrivée de Tor. Rien ne sort, pas même un pigeon.",
+  "El puente levadizo sigue subido hasta que llegue Tor. No sale nada, ni una paloma."
+ ],
+ "Your account isn't allowed to play this.": [
+  "The server is the bouncer. You have a ticket, but it still won't let you in. Only its owner can put you on the list.",
+  "Der Server ist gerade der Türsteher. Du hast ein Ticket, aber er lässt dich trotzdem nicht rein. Auf die Liste setzen kann dich nur, wem der Server gehört.",
+  "Le serveur joue au videur. Vous avez un billet, mais il ne vous laisse pas entrer. Seul son propriétaire peut vous mettre sur la liste.",
+  "El servidor está de portero. Tienes entrada, pero no te deja pasar. Solo quien lo administra puede apuntarte en la lista."
+ ],
+ "Too many active streams. Try again later.": [
+  "The server is a waiter with too many plates. Wait until someone else has finished eating.",
+  "Der Server ist ein Kellner mit zu vielen Tellern. Warte, bis jemand anderes aufgegessen hat.",
+  "Le serveur est un garçon de café avec trop d'assiettes. Attendez que quelqu'un ait fini de manger.",
+  "El servidor es un camarero con demasiados platos. Espera a que alguien termine de comer."
+ ],
+ "The server has no playable file for this.": [
+  "The menu says lasagne, the kitchen is empty. The server has nothing it can play here.",
+  "Auf der Karte steht Lasagne, die Küche ist leer. Der Server hat hier nichts Abspielbares.",
+  "La carte annonce des lasagnes, la cuisine est vide. Le serveur n'a rien de lisible ici.",
+  "La carta anuncia lasaña, la cocina está vacía. El servidor no tiene nada que se pueda reproducir."
+ ],
+ "The file is above the limit of {mbit} Mbit/s set in GStream, and the server doesn't convert it.": [
+  "You told GStream: nothing thicker than {mbit} Mbit/s. This film is thicker, and the server won't put it on a diet.",
+  "Du hast GStream gesagt: nichts Dickeres als {mbit} Mbit/s. Dieser Film ist dicker, und der Server setzt ihn nicht auf Diät.",
+  "Vous avez dit à GStream : rien de plus gros que {mbit} Mbit/s. Ce film est plus gros et le serveur refuse de le mettre au régime.",
+  "Le dijiste a GStream: nada más gordo que {mbit} Mbit/s. Esta película es más gorda y el servidor no la pone a dieta."
+ ],
+ "The server limits your connection to {mbit} Mbit/s, which this file exceeds.": [
+  "The server gave you a drinking straw of {mbit} Mbit/s. This film is a whole milkshake. Only the owner can give you a bigger straw.",
+  "Der Server hat dir einen Strohhalm mit {mbit} Mbit/s gegeben. Dieser Film ist ein ganzer Milchshake. Einen dickeren Halm gibt nur der Besitzer raus.",
+  "Le serveur vous a donné une paille de {mbit} Mbit/s. Ce film est un milk-shake entier. Seul le propriétaire peut donner une plus grosse paille.",
+  "El servidor te ha dado una pajita de {mbit} Mbit/s. Esta película es un batido entero. Solo quien administra puede darte una pajita más gorda."
+ ],
+ "The server doesn't offer the original file, most likely because of its bitrate limit for connections from outside.": [
+  "The server keeps the original in the back room, probably because you're calling from outside and it rations the pipe.",
+  "Der Server lässt das Original im Hinterzimmer, wahrscheinlich weil du von draußen kommst und er die Leitung rationiert.",
+  "Le serveur garde l'original dans l'arrière-boutique, sans doute parce que vous venez de l'extérieur et qu'il rationne le tuyau.",
+  "El servidor guarda el original en la trastienda, seguramente porque vienes de fuera y raciona la tubería."
+ ],
+ "The server only plays remote files converted for your account, but conversion isn't available.": [
+  "The server says: for you only as a smoothie. Sadly the blender is switched off.",
+  "Der Server sagt: für dich nur als Smoothie. Blöd nur, dass der Mixer aus ist.",
+  "Le serveur dit : pour vous, uniquement en smoothie. Dommage, le mixeur est éteint.",
+  "El servidor dice: para ti solo en batido. Lástima que la batidora esté apagada."
+ ],
+ "This is a DVD or Blu-ray folder, which only plays after repackaging on the server.": [
+  "This is a whole disc poured into a folder. The server has to wrap it up neatly before anyone can watch.",
+  "Das ist eine ganze Disc, in einen Ordner gekippt. Der Server muss sie erst ordentlich einpacken, bevor man sie gucken kann.",
+  "C'est un disque entier versé dans un dossier. Le serveur doit d'abord l'emballer proprement pour qu'on puisse le regarder.",
+  "Es un disco entero volcado en una carpeta. El servidor tiene que envolverlo bien antes de poder verlo."
+ ],
+ "This stream consists of segments and only plays after repackaging on the server.": [
+  "The film arrives as confetti. The server has to glue it together first.",
+  "Der Film kommt als Konfetti an. Der Server muss ihn erst zusammenkleben.",
+  "Le film arrive en confettis. Le serveur doit d'abord le recoller.",
+  "La película llega en confeti. El servidor tiene que pegarla primero."
+ ],
+ "GStream has no decoder for {codec}.": [
+  "The film speaks {codec}. Nobody here speaks {codec}. Not even the cat.",
+  "Der Film spricht {codec}. Hier spricht niemand {codec}. Nicht mal die Katze.",
+  "Le film parle {codec}. Personne ici ne parle {codec}. Pas même le chat.",
+  "La película habla {codec}. Aquí nadie habla {codec}. Ni siquiera el gato."
+ ],
+ "The server refused to play this.": [
+  "The server crossed its arms and said no. It didn't say much else.",
+  "Der Server hat die Arme verschränkt und Nein gesagt. Mehr kam nicht.",
+  "Le serveur a croisé les bras et dit non. Rien de plus.",
+  "El servidor se ha cruzado de brazos y ha dicho que no. Nada más."
+ ],
+ "The server refused access to the file.": [
+  "The server holds the file behind its back and pretends not to see you.",
+  "Der Server versteckt die Datei hinter dem Rücken und tut, als wärst du Luft.",
+  "Le serveur cache le fichier derrière son dos et fait comme si vous n'existiez pas.",
+  "El servidor esconde el archivo a la espalda y finge que no te ve."
+ ],
+ "The server knows this title, but its file is gone.": [
+  "The server remembers the film fondly. The file, however, has left the building.",
+  "Der Server erinnert sich liebevoll an den Film. Die Datei allerdings ist ausgezogen.",
+  "Le serveur se souvient du film avec tendresse. Le fichier, lui, a déménagé.",
+  "El servidor recuerda la película con cariño. El archivo, en cambio, se ha mudado."
+ ],
+ "The server couldn't deliver the file (error {code}).": [
+  "The parcel service of the server dropped the film somewhere. Note on the door: error {code}.",
+  "Der Paketdienst des Servers hat den Film irgendwo fallen lassen. Zettel an der Tür: Fehler {code}.",
+  "Le livreur du serveur a laissé tomber le film quelque part. Mot sur la porte : erreur {code}.",
+  "El repartidor del servidor ha dejado caer la película en algún sitio. Nota en la puerta: error {code}."
+ ],
+ "The server couldn't deliver the file.": [
+  "The server tried to throw you the film and missed.",
+  "Der Server wollte dir den Film zuwerfen und hat daneben geworfen.",
+  "Le serveur a voulu vous lancer le film et a raté.",
+  "El servidor intentó lanzarte la película y falló."
+ ],
+ "The file is damaged or incomplete, so converting it wouldn't help either.": [
+  "The film has holes, like a cheese. A blender doesn't fill holes, so converting won't help.",
+  "Der Film hat Löcher wie ein Käse. Ein Mixer stopft keine Löcher, Umwandeln hilft also auch nicht.",
+  "Le film a des trous comme un fromage. Un mixeur ne bouche pas les trous : convertir n'aiderait pas.",
+  "La película tiene agujeros como un queso. Una batidora no los tapa, así que convertirla no ayudaría."
+ ],
+ "The file is incomplete, or its storage cuts the connection. Another version may work.": [
+  "Either half the film is missing or the warehouse keeps hanging up. Maybe another copy behaves.",
+  "Entweder fehlt der halbe Film, oder das Lager legt ständig auf. Vielleicht benimmt sich eine andere Version.",
+  "Soit il manque la moitié du film, soit l'entrepôt raccroche sans cesse. Une autre version sera peut-être plus sage.",
+  "O falta media película o el almacén cuelga todo el rato. Quizá otra versión se porte mejor."
+ ],
+ "The connection to the file broke off.": [
+  "The cable to the film snapped, metaphorically. Nobody tripped over anything, hopefully.",
+  "Die Leitung zum Film ist gerissen, sinnbildlich. Hoffentlich ist niemand drübergestolpert.",
+  "Le fil vers le film a cassé, au figuré. Personne n'a trébuché, espérons-le.",
+  "El cable hacia la película se ha roto, en sentido figurado. Ojalá nadie haya tropezado."
+ ],
+ "The stream keeps ending too early.": [
+  "The film keeps shouting “The End” in the middle of the story.",
+  "Der Film ruft ständig mitten in der Handlung „Ende!“.",
+  "Le film n'arrête pas de crier « Fin » au milieu de l'histoire.",
+  "La película grita «Fin» a mitad de la historia una y otra vez."
+ ],
+ "The player stopped unexpectedly.": [
+  "The projectionist fainted. Nothing you did.",
+  "Der Filmvorführer ist umgekippt. Du bist nicht schuld.",
+  "Le projectionniste s'est évanoui. Vous n'y êtes pour rien.",
+  "El proyeccionista se ha desmayado. No es culpa tuya."
+ ],
+ "The video output couldn't be started.": [
+  "The picture wants to come out, but it can't find the screen.",
+  "Das Bild will raus, findet aber den Bildschirm nicht.",
+  "L'image veut sortir mais ne trouve pas l'écran.",
+  "La imagen quiere salir, pero no encuentra la pantalla."
+ ],
+ "Windows offers no working audio output.": [
+  "Windows has no mouth right now: no speaker or headphones that work.",
+  "Windows hat gerade keinen Mund: kein Lautsprecher und kein Kopfhörer, der funktioniert.",
+  "Windows n'a pas de bouche pour l'instant : aucun haut-parleur ni casque qui fonctionne.",
+  "Windows no tiene boca ahora mismo: ningún altavoz ni auricular que funcione."
+ ],
+ "Your graphics card couldn't decode this video, so the processor does it now.": [
+  "The graphics card gave up on this video, so the processor is carrying the sofa alone. It may sweat a bit.",
+  "Die Grafikkarte hat bei diesem Video aufgegeben, jetzt schleppt der Prozessor das Sofa allein. Er könnte schwitzen.",
+  "La carte graphique a jeté l'éponge : le processeur porte le canapé tout seul. Il risque de transpirer.",
+  "La tarjeta gráfica ha tirado la toalla: ahora el procesador carga el sofá él solo. Puede que sude."
+ ],
+ "None of the decoders on this PC can play this video.": [
+  "Every translator in this PC looked at the video and shrugged.",
+  "Alle Übersetzer in diesem PC haben das Video angeschaut und mit den Schultern gezuckt.",
+  "Tous les traducteurs de ce PC ont regardé la vidéo et haussé les épaules.",
+  "Todos los traductores de este PC han mirado el vídeo y se han encogido de hombros."
+ ],
+ "This isn't a readable media file.": [
+  "This claims to be a film, but it looks more like a shopping list after the washing machine.",
+  "Das behauptet, ein Film zu sein, sieht aber eher aus wie ein Einkaufszettel nach der Waschmaschine.",
+  "Ça prétend être un film, mais ça ressemble à une liste de courses passée à la machine.",
+  "Dice ser una película, pero parece una lista de la compra salida de la lavadora."
+ ],
+ "The connection was interrupted and has been restored.": [
+  "The line hiccupped and apologised. We're back.",
+  "Die Leitung hatte Schluckauf und hat sich entschuldigt. Wir sind wieder da.",
+  "La ligne a eu le hoquet et s'est excusée. Nous revoilà.",
+  "La línea ha tenido hipo y ha pedido perdón. Ya estamos de vuelta."
+ ],
+ "Remote storage behind the server may be busy or unavailable. Try again in a few minutes.": [
+  "The faraway warehouse behind the server is on a coffee break. Knock again in a few minutes.",
+  "Das ferne Lager hinter dem Server macht Kaffeepause. Klopf in ein paar Minuten nochmal.",
+  "L'entrepôt lointain derrière le serveur est en pause café. Frappez à nouveau dans quelques minutes.",
+  "El almacén lejano que hay detrás del servidor está tomando café. Vuelve a llamar en unos minutos."
+ ],
+ "Check your network. For remote files the server has to reach their storage as well.": [
+  "Check your internet. And the server must be able to reach its own warehouse too: two roads, both need to be open.",
+  "Prüf dein Netz. Und der Server muss auch selbst an sein Lager kommen: zwei Straßen, beide müssen frei sein.",
+  "Vérifiez votre réseau. Et le serveur doit aussi atteindre son entrepôt : deux routes, les deux doivent être ouvertes.",
+  "Revisa tu red. Y el servidor también tiene que llegar a su almacén: dos caminos, los dos deben estar libres."
+ ],
+ "Your bitrate limit needs conversion on the server, which isn't available. Playing the original.": [
+  "Your data diet needs a cook on the server, and there is none. You get the full portion: the original.",
+  "Deine Daten-Diät braucht einen Koch auf dem Server, und da ist keiner. Du bekommst die volle Portion: das Original.",
+  "Votre régime de données a besoin d'un cuisinier sur le serveur, et il n'y en a pas. Vous avez la portion entière : l'original.",
+  "Tu dieta de datos necesita un cocinero en el servidor y no lo hay. Te toca la ración completa: el original."
+ ],
+ "Your session has ended. Please sign in again.": [
+  "The server forgot your face. Show your ID again.",
+  "Der Server hat dein Gesicht vergessen. Zeig nochmal deinen Ausweis.",
+  "Le serveur a oublié votre visage. Montrez à nouveau vos papiers.",
+  "El servidor ha olvidado tu cara. Enséñale otra vez el carné."
+ ],
+ "Sign in again. If that doesn't help, your account may lack the permission to play media.": [
+  "Knock, say your name again. If the door stays shut, your account probably isn't allowed to play things at all.",
+  "Klopf nochmal und sag deinen Namen. Bleibt die Tür zu, darf dein Konto vielleicht gar nichts abspielen.",
+  "Frappez et redites votre nom. Si la porte reste fermée, votre compte n'a peut-être pas le droit de lire des médias.",
+  "Llama y di tu nombre otra vez. Si la puerta sigue cerrada, quizá tu cuenta no tenga permiso para reproducir nada."
+ ],
+ "Anything you play now plays for everyone. Pausing and seeking stay in sync.": [
+  "You are holding the only remote in the room. Play, pause, skip: everybody gets it, instantly, snacks or no snacks.",
+  "Du hältst jetzt die einzige Fernbedienung im Raum. Start, Pause, Spulen: alle kriegen es sofort, mit oder ohne Chips.",
+  "Vous tenez la seule télécommande du salon. Lecture, pause, avance : tout le monde suit aussitôt, chips ou pas.",
+  "Tienes el único mando del salón. Play, pausa, saltar: a todos les pasa al instante, con o sin palomitas."
+ ],
+ "No groups yet. Create one and invite your friends.": [
+  "An empty cinema. Open one and shout for your friends.",
+  "Ein leeres Kino. Mach eins auf und ruf deine Freunde.",
+  "Un cinéma vide. Ouvrez-en un et appelez vos amis.",
+  "Un cine vacío. Abre uno y llama a tus amigos."
+ ],
+ "Waiting for someone to start something. It opens here by itself.": [
+  "Everybody sits with popcorn and stares at the person with the remote. As soon as they press play, it starts for you too.",
+  "Alle sitzen mit Popcorn da und starren die Person mit der Fernbedienung an. Sobald sie drückt, geht es auch bei dir los.",
+  "Tout le monde attend avec son pop-corn en fixant la personne à la télécommande. Dès qu'elle appuie, ça démarre aussi chez vous.",
+  "Todos esperan con palomitas mirando a quien tiene el mando. En cuanto le dé, empieza también para ti."
+ ],
+ "Join now, it starts by itself once somebody plays something.": [
+  "Grab a seat now. The film jumps onto your screen by itself once someone picks one. No searching.",
+  "Setz dich schon mal. Der Film springt von selbst auf deinen Bildschirm, sobald jemand einen aussucht. Nichts suchen.",
+  "Installez-vous. Le film saute tout seul sur votre écran dès que quelqu'un en choisit un. Rien à chercher.",
+  "Coge sitio. La película salta sola a tu pantalla en cuanto alguien elija una. Sin buscar nada."
+ ],
+ "Your account only learns what is playing after joining.": [
+  "The server keeps the film a surprise until you've sat down. It's strict like that with normal accounts.",
+  "Der Server verrät dir den Film erst, wenn du sitzt. Bei normalen Konten ist er da streng.",
+  "Le serveur garde le film secret jusqu'à ce que vous soyez assis. Il est strict avec les comptes normaux.",
+  "El servidor guarda la sorpresa hasta que te sientes. Con las cuentas normales es muy estricto."
+ ],
+ "What the group is watching isn't in your library, or your account isn't allowed to see it.": [
+  "They're watching something from a shelf you can't open: it's not in your library or your account may not see it. The others carry on.",
+  "Die schauen etwas aus einem Schrank, den du nicht aufkriegst: Es ist nicht in deiner Bibliothek, oder dein Konto darf es nicht sehen. Die anderen schauen weiter.",
+  "Ils regardent quelque chose d'une armoire fermée pour vous : ce n'est pas dans votre bibliothèque, ou votre compte n'a pas le droit. Les autres continuent.",
+  "Están viendo algo de un armario que no puedes abrir: no está en tu biblioteca o tu cuenta no tiene permiso. Los demás siguen."
+ ],
+ "Couldn't load what the group is watching: {why}": [
+  "We tried to peek at what the others watch and walked into a door: {why}",
+  "Wir wollten bei den anderen mitgucken und sind gegen die Tür gelaufen: {why}",
+  "Nous voulions regarder par-dessus leur épaule et avons pris la porte : {why}",
+  "Quisimos mirar lo que ven los demás y nos dimos con la puerta: {why}"
+ ],
+ "Your account isn't allowed to use SyncPlay on this server.": [
+  "Group movie night is members only, and your account isn't on that list. Ask the server's owner.",
+  "Der Gruppen-Filmabend ist nur für Mitglieder, und dein Konto steht nicht drauf. Frag, wem der Server gehört.",
+  "La soirée ciné en groupe est réservée, et votre compte n'est pas sur la liste. Demandez au propriétaire du serveur.",
+  "La noche de cine en grupo es solo para socios y tu cuenta no está en la lista. Pregunta a quien administra el servidor."
+ ],
+ "Jellyfin can't rename a group while others are in it. Once you're alone in the group, you can change its name.": [
+  "You can't repaint the club sign while people stand in the doorway. Wait until you're alone.",
+  "Man kann das Vereinsschild nicht umpinseln, während Leute in der Tür stehen. Warte, bis du allein bist.",
+  "On ne repeint pas l'enseigne avec des gens dans l'entrée. Attendez d'être seul.",
+  "No se repinta el cartel con gente en la puerta. Espera a quedarte a solas."
+ ],
+ "Originals are always tried first and decoded on this PC.": [
+  "We first try to eat the film raw, and your PC does the chewing.",
+  "Wir probieren den Film erst roh, und dein PC kaut ihn selbst.",
+  "On essaie d'abord le film cru, et votre PC le mâche lui-même.",
+  "Primero probamos la película cruda, y la mastica tu PC."
+ ],
+ "Files may be repackaged by the server when they can't be read directly.": [
+  "If a file comes in a weird box, the server may put it in a normal one. The contents stay the same.",
+  "Kommt eine Datei in einer komischen Schachtel, darf der Server sie umpacken. Der Inhalt bleibt derselbe.",
+  "Si un fichier arrive dans une drôle de boîte, le serveur peut le mettre dans une boîte normale. Le contenu reste le même.",
+  "Si un archivo viene en una caja rara, el servidor puede cambiarlo a una normal. Lo de dentro no cambia."
+ ],
+ "Costs the server little. Used only for files that can't be read directly, like disc folders.": [
+  "Re-boxing is cheap for the server, like moving socks to another drawer. Only for stubborn cases such as disc folders.",
+  "Umpacken kostet den Server fast nichts, wie Socken in eine andere Schublade räumen. Nur für Sturköpfe wie Disc-Ordner.",
+  "Changer de boîte coûte peu au serveur, comme ranger des chaussettes ailleurs. Seulement pour les têtus, comme les dossiers de disques.",
+  "Cambiar de caja le cuesta poco al servidor, como pasar calcetines a otro cajón. Solo para los tercos, como las carpetas de discos."
+ ],
+ "Heavy work for the server. Off means GStream never asks for it, except when you pick a lower quality.": [
+  "Converting is the server doing push-ups. Off means we never ask, unless you yourself order a lower quality.",
+  "Umwandeln sind Liegestütze für den Server. Aus heißt: Wir fragen nie danach, außer du bestellst selbst eine niedrigere Qualität.",
+  "Convertir, ce sont des pompes pour le serveur. Désactivé : on ne le demande jamais, sauf si vous choisissez une qualité inférieure.",
+  "Convertir es poner al servidor a hacer flexiones. Apagado: nunca se lo pedimos, salvo que elijas tú una calidad menor."
+ ],
+ "No conversion is requested from the server at all.": [
+  "The server gets to stay on the sofa. We never ask it to convert anything.",
+  "Der Server darf auf dem Sofa bleiben. Wir verlangen keine Umwandlung.",
+  "Le serveur reste sur son canapé. On ne lui demande aucune conversion.",
+  "El servidor se queda en el sofá. No le pedimos convertir nada."
+ ],
+ "“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert.": [
+  "“Original” is the film as cooked. Anything lower asks the server to mash it into baby food first.",
+  "„Original“ ist der Film, wie er gekocht wurde. Alles darunter bittet den Server, erst Babybrei daraus zu machen.",
+  "« Original », c'est le film tel quel. En dessous, on demande au serveur d'en faire une purée.",
+  "«Original» es la película tal cual. Por debajo, se le pide al servidor que la haga puré."
+ ],
+ "“Original” plays files untouched. Lower limits help on slow connections.": [
+  "“Original” means no diet. If your internet is a garden hose with a knot, pick less.",
+  "„Original“ heißt: keine Diät. Ist dein Internet ein Gartenschlauch mit Knoten, nimm weniger.",
+  "« Original » : aucun régime. Si votre internet est un tuyau d'arrosage noué, prenez moins.",
+  "«Original» es sin dieta. Si tu internet es una manguera con un nudo, elige menos."
+ ],
+ "Best scaling, debanding and HDR analysis. For strong GPUs.": [
+  "The deluxe picture spa: smoother edges, smoother skies, smarter brightness. Only for muscular graphics cards.",
+  "Das Luxus-Spa fürs Bild: glattere Kanten, glattere Himmel, klügere Helligkeit. Nur für Grafikkarten mit Muskeln.",
+  "Le spa de luxe de l'image : bords lisses, ciels lisses, luminosité futée. Réservé aux cartes graphiques musclées.",
+  "El spa de lujo de la imagen: bordes suaves, cielos suaves, brillo más listo. Solo para gráficas con músculo."
+ ],
+ "Good quality without working the graphics card hard.": [
+  "A nice picture without making your graphics card cry.",
+  "Schönes Bild, ohne dass deine Grafikkarte weinen muss.",
+  "Une belle image sans faire pleurer votre carte graphique.",
+  "Buena imagen sin hacer llorar a tu gráfica."
+ ],
+ "Least power and memory. For laptops and older PCs.": [
+  "Economy class: little battery, little memory. Grandpa's laptop says thank you.",
+  "Sparflamme: wenig Akku, wenig Speicher. Opas Laptop sagt danke.",
+  "Classe éco : peu de batterie, peu de mémoire. Le portable de papi vous remercie.",
+  "Clase turista: poca batería y poca memoria. El portátil del abuelo da las gracias."
+ ],
+ "Sharp scaling and correct HDR at little cost.": [
+  "Sharp picture, correct bright-and-dark, small bill.",
+  "Scharfes Bild, richtiges Hell und Dunkel, kleine Rechnung.",
+  "Image nette, clairs et sombres justes, petite facture.",
+  "Imagen nítida, claros y oscuros correctos, factura pequeña."
+ ],
+ "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.": [
+  "Automatic lets the graphics card carry the boxes without repacking them (that's D3D11VA). If a box is too weird, the processor takes over.",
+  "Automatik lässt die Grafikkarte die Kisten tragen, ohne sie umzuräumen (das ist D3D11VA). Ist eine Kiste zu schräg, übernimmt der Prozessor.",
+  "Le mode automatique laisse la carte graphique porter les cartons sans les déballer (c'est D3D11VA). Trop bizarre ? Le processeur prend le relais.",
+  "El modo automático deja que la gráfica cargue las cajas sin reempaquetar (eso es D3D11VA). Si una es muy rara, la coge el procesador."
+ ],
+ "Sharpens low-resolution video in the graphics driver. Also has to be enabled in the driver's own settings.": [
+  "Glasses for blurry old videos, made by your graphics driver. You also have to put them on in the driver's own settings.",
+  "Eine Brille für matschige alte Videos, vom Grafiktreiber. Aufsetzen musst du sie auch in den Treibereinstellungen.",
+  "Des lunettes pour les vieilles vidéos floues, fournies par le pilote graphique. Il faut aussi les activer dans ses réglages.",
+  "Unas gafas para vídeos antiguos borrosos, del controlador gráfico. También hay que ponérselas en sus ajustes."
+ ],
+ "Uses HDR on displays that have it switched on in Windows. Otherwise HDR is tone mapped.": [
+  "HDR means brighter brights and darker darks. If Windows has it on, you get fireworks. If not, we squeeze it politely into a normal screen (tone mapping).",
+  "HDR heißt: hellere Hells und dunklere Dunkels. Ist es in Windows an, gibt's Feuerwerk. Sonst quetschen wir es höflich auf einen normalen Bildschirm (Tone Mapping).",
+  "HDR : des clairs plus clairs et des noirs plus noirs. Activé dans Windows, c'est le feu d'artifice. Sinon on le tasse poliment sur un écran normal (tone mapping).",
+  "HDR: luces más brillantes y sombras más oscuras. Si Windows lo tiene activado, fuegos artificiales. Si no, lo apretamos con cariño en una pantalla normal (tone mapping)."
+ ],
+ "Matches video to the display's refresh rate. Costs some GPU power.": [
+  "Makes the film and the screen march in step, so nothing stumbles. The graphics card sweats a little.",
+  "Film und Bildschirm marschieren im Gleichschritt, damit nichts stolpert. Die Grafikkarte schwitzt ein bisschen.",
+  "Film et écran marchent au pas, pour que rien ne trébuche. La carte graphique transpire un peu.",
+  "Película y pantalla marchan al mismo paso para que nada tropiece. La gráfica suda un poco."
+ ],
+ "Kept in memory only. More helps on unstable connections.": [
+  "Our snack drawer for video: it's in memory, not on disk. A bigger drawer survives a wobbly internet.",
+  "Unsere Vorratsschublade für Video: nur im Arbeitsspeicher, nichts auf der Platte. Größer übersteht wackliges Internet besser.",
+  "Notre tiroir à provisions vidéo : en mémoire seulement, rien sur le disque. Plus grand, il survit mieux à un internet bancal.",
+  "Nuestra despensa de vídeo: solo en memoria, nada en el disco. Más grande aguanta mejor un internet tembloroso."
+ ],
+ "Sends Dolby and DTS untouched to a receiver, including Atmos and DTS:X. Leave off for speakers and headphones.": [
+  "Hands the sound sealed to your receiver, Atmos and DTS:X included, and it unwraps it. With ordinary speakers or headphones you'd only hear silence or noise: leave it off.",
+  "Reicht den Ton versiegelt an deinen Receiver weiter, samt Atmos und DTS:X, der packt aus. Mit normalen Boxen oder Kopfhörern gibt's nur Stille oder Krach: aus lassen.",
+  "Remet le son scellé à votre ampli, Atmos et DTS:X compris, qui le déballe. Avec des enceintes ou un casque ordinaires : silence ou bruit, laissez désactivé.",
+  "Entrega el sonido precintado a tu receptor, Atmos y DTS:X incluidos, y él lo abre. Con altavoces o auriculares normales solo habría silencio o ruido: déjalo apagado."
+ ],
+ "Bypasses the Windows mixer for bit-perfect sound. Other apps are silent meanwhile.": [
+  "GStream grabs the microphone at the party. Perfect sound, but every other app has to shut up meanwhile.",
+  "GStream schnappt sich auf der Party das Mikro. Perfekter Ton, aber alle anderen Apps müssen solange die Klappe halten.",
+  "GStream monopolise le micro de la fête. Son parfait, mais les autres applis se taisent pendant ce temps.",
+  "GStream se adueña del micrófono de la fiesta. Sonido perfecto, pero las demás apps se callan mientras tanto."
+ ],
+ "Raises quiet dialogue and tames explosions. Not available with passthrough.": [
+  "Makes the mumbling actor louder and the exploding helicopter shyer. Doesn't work with passthrough.",
+  "Macht den nuschelnden Schauspieler lauter und den explodierenden Hubschrauber schüchterner. Nicht mit Passthrough.",
+  "Rend l'acteur qui marmonne plus audible et l'hélicoptère qui explose plus timide. Pas avec le passthrough.",
+  "Sube al actor que masculla y hace más tímido al helicóptero que explota. No funciona con passthrough."
+ ],
+ "Ten bands, preamp and presets. Not available with passthrough.": [
+  "Ten little knobs from rumble to tweet, plus ready-made recipes. Useless with passthrough, the sound is sealed then.",
+  "Zehn Regler von Wumms bis Zwitscher, dazu fertige Rezepte. Mit Passthrough nutzlos, da ist der Ton versiegelt.",
+  "Dix curseurs du grondement au gazouillis, avec des recettes toutes prêtes. Inutile avec le passthrough : le son est scellé.",
+  "Diez mandos del retumbo al pío, con recetas listas. Con passthrough no sirve: el sonido va precintado."
+ ],
+ "Lower values move subtitles up, e.g. out of black bars.": [
+  "Smaller number, subtitles climb higher, for example out of the black stripes.",
+  "Kleinere Zahl, die Untertitel klettern höher, zum Beispiel raus aus den schwarzen Balken.",
+  "Petit chiffre : les sous-titres grimpent, par exemple hors des bandes noires.",
+  "Número más pequeño: los subtítulos suben, por ejemplo fuera de las franjas negras."
+ ],
+ "Forces this look on ASS subtitles, which can break signs and karaoke.": [
+  "Makes fancy ASS subtitles wear your uniform. Signs and karaoke may get very confused.",
+  "Zwingt schicke ASS-Untertitel in deine Uniform. Schilder und Karaoke könnten sehr verwirrt sein.",
+  "Impose votre uniforme aux sous-titres ASS. Les panneaux et le karaoké risquent d'être perdus.",
+  "Obliga a los subtítulos ASS a llevar tu uniforme. Carteles y karaoke pueden quedar muy confundidos."
+ ],
+ "Needs media segments on the server.": [
+  "Only works if the server knows where the intro begins and ends.",
+  "Geht nur, wenn der Server weiß, wo das Intro anfängt und aufhört.",
+  "Ne marche que si le serveur sait où commence et finit le générique.",
+  "Solo funciona si el servidor sabe dónde empieza y acaba la intro."
+ ],
+ "Your server picks matching songs when the queue ends.": [
+  "When the songs run out, the server plays DJ.",
+  "Sind die Lieder alle, spielt der Server DJ.",
+  "Quand la liste est finie, le serveur fait le DJ.",
+  "Cuando se acaban las canciones, el servidor hace de DJ."
+ ],
+ "Media keys work either way. Off hides what is playing from the lock screen and the volume overlay.": [
+  "Your keyboard's play button works regardless. Off just keeps the title secret from the lock screen and volume bubble.",
+  "Die Play-Taste deiner Tastatur geht trotzdem. Aus verrät nur dem Sperrbildschirm und der Lautstärke-Anzeige den Titel nicht.",
+  "Les touches multimédia marchent dans les deux cas. Désactivé, le titre reste caché à l'écran verrouillé et à la bulle du volume.",
+  "Las teclas multimedia funcionan igual. Apagado, el título no se chiva a la pantalla de bloqueo ni al volumen."
+ ],
+ "Encrypted by the Windows Credential Manager. Passwords are never stored. Sign out in Account to remove one.": [
+  "Sign-ins go into the Windows safe (Credential Manager). Your password itself is never written down. Sign out under Account to remove one.",
+  "Anmeldungen kommen in den Windows-Tresor (Anmeldeinformationsverwaltung). Dein Passwort selbst wird nie notiert. Abmelden unter Konto entfernt eine.",
+  "Les connexions vont dans le coffre de Windows (Gestionnaire d'identification). Le mot de passe n'est jamais noté. Déconnectez-vous dans Compte pour en retirer une.",
+  "Los inicios de sesión van a la caja fuerte de Windows (Administrador de credenciales). La contraseña no se apunta nunca. Cierra sesión en Cuenta para quitarlo."
+ ],
+ "GStream talks to your server only. Whatever goes beyond that is up to you.": [
+  "GStream is shy: it only chats with your server. Anything else happens only if you allow it.",
+  "GStream ist schüchtern: Es redet nur mit deinem Server. Alles andere nur, wenn du es erlaubst.",
+  "GStream est timide : il ne parle qu'à votre serveur. Le reste, seulement si vous l'autorisez.",
+  "GStream es tímido: solo habla con tu servidor. Lo demás, únicamente si tú quieres."
+ ],
+ "GStream has no server of its own and collects nothing.": [
+  "There is no secret GStream headquarters. No server of ours, nothing collected.",
+  "Es gibt keine geheime GStream-Zentrale. Kein eigener Server, nichts wird gesammelt.",
+  "Il n'y a pas de quartier général secret. Aucun serveur à nous, rien n'est collecté.",
+  "No hay ningún cuartel secreto. Sin servidor propio y sin recopilar nada."
+ ],
+ "Your server lists devices by name. Off shows “Windows PC” from the next sign-in on.": [
+  "Your server keeps a guest book with your PC's name. Off writes the boring “Windows PC” from the next sign-in.",
+  "Dein Server führt ein Gästebuch mit dem Namen deines PCs. Aus trägt ab der nächsten Anmeldung das langweilige „Windows PC“ ein.",
+  "Votre serveur tient un livre d'or avec le nom de votre PC. Désactivé, il y écrira « Windows PC » dès la prochaine connexion.",
+  "Tu servidor tiene un libro de visitas con el nombre de tu PC. Apagado, escribirá «Windows PC» desde el próximo inicio de sesión."
+ ],
+ "Settings and sign-ins stay for the next installation.": [
+  "Your settings and sign-ins wait in the cupboard for the next installation.",
+  "Einstellungen und Anmeldungen warten im Schrank auf die nächste Installation.",
+  "Réglages et connexions attendent au placard la prochaine installation.",
+  "Ajustes y sesiones esperan en el armario a la próxima instalación."
+ ],
+ "GStream and everything it has stored on this PC.": [
+  "Everything: the program and every crumb it left on this PC. Gone for good.",
+  "Alles: das Programm und jeder Krümel, den es auf diesem PC hinterlassen hat. Weg ist weg.",
+  "Tout : le programme et chaque miette laissée sur ce PC. Définitivement.",
+  "Todo: el programa y cada miga que dejó en este PC. Y no vuelve."
+ ],
+ "GStream stays installed and starts like new. Your server keeps everything.": [
+  "Factory-fresh GStream. Your server doesn't lose a thing.",
+  "GStream wie frisch aus dem Laden. Dein Server verliert nichts.",
+  "GStream comme neuf. Votre serveur ne perd rien.",
+  "GStream como recién salido de la caja. Tu servidor no pierde nada."
+ ],
+ "Errors of the current session. Starts empty every time, without addresses or tokens.": [
+  "A diary of today's mishaps, blank at every start. No addresses, no secret keys in it.",
+  "Ein Tagebuch der heutigen Pannen, bei jedem Start leer. Ohne Adressen und ohne geheime Schlüssel.",
+  "Le journal des bêtises du jour, vide à chaque démarrage. Sans adresses ni clés secrètes.",
+  "El diario de los tropiezos de hoy, en blanco en cada arranque. Sin direcciones ni claves secretas."
+ ],
+ "Version, hardware, settings and the log, with names, addresses and ids removed. You see it before you share it.": [
+  "A check-up sheet with names, addresses and ids blacked out. You read it before anyone else does.",
+  "Ein Arztbericht, in dem Namen, Adressen und IDs geschwärzt sind. Du liest ihn, bevor ihn sonst jemand sieht.",
+  "Un bilan de santé avec noms, adresses et identifiants noircis. Vous le lisez avant tout le monde.",
+  "Un parte médico con nombres, direcciones e identificadores tachados. Lo lees tú antes que nadie."
+ ],
+ "Asks GitHub for the latest version number, once per start.": [
+  "Once per start we peek over the fence at GitHub: anything newer?",
+  "Einmal pro Start lugen wir über den Zaun zu GitHub: Gibt's was Neueres?",
+  "Une fois par démarrage, on jette un œil par-dessus la haie chez GitHub : du neuf ?",
+  "Una vez por arranque miramos por encima de la valla de GitHub: ¿hay algo nuevo?"
+ ],
+ "Asks GitHub once per start, through Tor if Tor mode is on. It never downloads anything by itself.": [
+  "A single peek at GitHub per start, in disguise if Tor mode is on. It never drags anything home on its own.",
+  "Ein Blick zu GitHub pro Start, verkleidet, falls Tor-Modus an ist. Von allein schleppt es nichts nach Hause.",
+  "Un coup d'œil chez GitHub par démarrage, déguisé si le mode Tor est actif. Il ne rapporte jamais rien tout seul.",
+  "Un vistazo a GitHub por arranque, disfrazado si el modo Tor está activo. Nunca trae nada a casa por su cuenta."
+ ],
+ "Loads and checks a new version as soon as it is found, and says so. Installing it still takes your click.": [
+  "We fetch the new version, inspect it for fakes and wave at you. Installing still needs your click.",
+  "Wir holen die neue Version, prüfen sie auf Fälschung und winken dir. Installiert wird erst auf deinen Klick.",
+  "On va chercher la nouvelle version, on vérifie que ce n'est pas un faux et on vous fait signe. L'installation attend votre clic.",
+  "Traemos la versión nueva, comprobamos que no sea falsa y te saludamos. Instalar sigue necesitando tu clic."
+ ],
+ "Loads, checks and installs the new version, then restarts GStream. While something plays, it waits for you.": [
+  "Fetch, inspect, swap, restart. But never in the middle of your film: it waits like a polite butler.",
+  "Holen, prüfen, tauschen, neu starten. Aber nie mitten im Film: Es wartet wie ein höflicher Butler.",
+  "Télécharger, vérifier, remplacer, redémarrer. Mais jamais en plein film : il attend comme un majordome poli.",
+  "Descargar, revisar, cambiar, reiniciar. Pero nunca en plena película: espera como un mayordomo educado."
+ ],
+ "This download isn't signed by GStream's developer, so it was thrown away. Nothing was changed.": [
+  "The package didn't carry the developer's genuine seal, so it went straight into the bin. Your GStream is untouched.",
+  "Das Paket trug nicht das echte Siegel des Entwicklers, also ab in die Tonne. Dein GStream blieb unberührt.",
+  "Le colis n'avait pas le vrai sceau du développeur : direct à la poubelle. Votre GStream n'a pas bougé.",
+  "El paquete no traía el sello auténtico del desarrollador: directo a la basura. Tu GStream sigue intacto."
+ ],
+ "The download broke off. Nothing was changed.": [
+  "The delivery truck turned back halfway. Everything at home is as before.",
+  "Der Lieferwagen ist auf halber Strecke umgekehrt. Zu Hause ist alles wie vorher.",
+  "Le camion de livraison a fait demi-tour. À la maison, rien n'a changé.",
+  "El camión de reparto se dio la vuelta a medio camino. En casa todo sigue igual."
+ ],
+ "The update didn't work, so the version from before is back.": [
+  "The new version face-planted, so the old reliable one is back on duty.",
+  "Die neue Version ist auf die Nase gefallen, also macht die alte zuverlässige wieder Dienst.",
+  "La nouvelle version s'est étalée, la bonne vieille reprend son service.",
+  "La versión nueva se ha dado de bruces, así que vuelve la de siempre."
+ ],
+ "This build has no key to check updates with, so it doesn't install any.": [
+  "This GStream has no magnifying glass to check seals, so it installs nothing at all. Better safe than sorry.",
+  "Diesem GStream fehlt die Lupe fürs Siegel, also installiert es gar nichts. Lieber vorsichtig.",
+  "Ce GStream n'a pas de loupe pour vérifier les sceaux, il n'installe donc rien. Prudence.",
+  "Este GStream no tiene lupa para revisar sellos, así que no instala nada. Mejor prevenir."
+ ],
+ "GStream may not change its own folder. Use the installer from GitHub, or keep GStream in a folder of your own.": [
+  "GStream isn't allowed to rearrange its own room. Use the installer from GitHub, or give it a folder of its own.",
+  "GStream darf sein eigenes Zimmer nicht umräumen. Nimm den Installer von GitHub oder gib ihm einen eigenen Ordner.",
+  "GStream n'a pas le droit de ranger sa propre chambre. Utilisez l'installateur de GitHub ou donnez-lui son propre dossier.",
+  "GStream no puede ordenar su propia habitación. Usa el instalador de GitHub o dale una carpeta propia."
+ ],
+ "Tor hides where you connect from. Your server knows who signs in, what you watch and the name of this device.": [
+  "Tor gives you a fake moustache on the way there. At the server you still say your name, so it knows you, your films and this device's name.",
+  "Tor klebt dir unterwegs einen Schnurrbart an. Am Server sagst du trotzdem deinen Namen: Er kennt dich, deine Filme und den Namen dieses Geräts.",
+  "Tor vous colle une fausse moustache en route. Arrivé au serveur, vous dites quand même votre nom : il connaît vous, vos films et le nom de l'appareil.",
+  "Tor te pone un bigote postizo por el camino. Pero en el servidor dices tu nombre: te conoce a ti, tus películas y el nombre de este equipo."
+ ],
+ "Takes both of these through the Tor network. Your server doesn't learn your address.": [
+  "Both take the secret tunnel. The server never finds out your address.",
+  "Beides nimmt den Geheimtunnel. Der Server erfährt deine Adresse nicht.",
+  "Les deux prennent le tunnel secret. Le serveur ne connaîtra pas votre adresse.",
+  "Los dos van por el túnel secreto. El servidor no se entera de tu dirección."
+ ],
+ "Three relays lie in between. Pages take longer, and films with a high bitrate may stutter. A lower streaming quality helps if your server can convert.": [
+  "Your film is passed along by three strangers like a bucket brigade. Slower, and fat films may stutter. Lower quality helps if the server can convert.",
+  "Dein Film wandert über drei Fremde wie bei einer Eimerkette. Langsamer, dicke Filme ruckeln vielleicht. Weniger Qualität hilft, wenn der Server umwandeln kann.",
+  "Votre film passe par trois inconnus, comme une chaîne de seaux. Plus lent, les gros films peuvent saccader. Une qualité plus basse aide si le serveur convertit.",
+  "Tu película pasa por tres desconocidos como una cadena de cubos. Va más lento y las gordas pueden tartamudear. Bajar calidad ayuda si el servidor convierte."
+ ],
+ "Your provider can see that you use Tor. Somebody who watches both ends at once can match the timing.": [
+  "Your internet company sees you wearing the Tor costume. And someone watching both ends at once could still match who's who by timing.",
+  "Dein Anbieter sieht, dass du das Tor-Kostüm trägst. Und wer beide Enden gleichzeitig beobachtet, kann euch am Timing trotzdem zuordnen.",
+  "Votre fournisseur voit que vous portez le costume Tor. Et qui observe les deux bouts à la fois peut vous relier par le minutage.",
+  "Tu proveedor ve que llevas el disfraz de Tor. Y quien vigile los dos extremos a la vez puede relacionaros por los tiempos."
+ ],
+ "Nothing leaves GStream until the connection stands. The first time takes longest.": [
+  "Not a single byte sneaks out before the tunnel is finished. First dig takes longest.",
+  "Kein Byte schleicht raus, bevor der Tunnel fertig ist. Das erste Graben dauert am längsten.",
+  "Pas un octet ne sort avant que le tunnel soit fini. Le premier creusage est le plus long.",
+  "No sale ni un byte hasta que el túnel esté listo. La primera excavación es la más larga."
+ ],
+ "Tor didn't work, so Tor mode is off now and GStream connects directly.": [
+  "Tor didn't show up, so we took off the disguise: GStream now connects directly and you are visible again.",
+  "Tor ist nicht aufgetaucht, also Verkleidung aus: GStream verbindet sich jetzt direkt, und du bist wieder sichtbar.",
+  "Tor n'est pas venu : on enlève le déguisement. GStream se connecte en direct et vous êtes de nouveau visible.",
+  "Tor no apareció: fuera disfraz. GStream se conecta directo y vuelves a ser visible."
+ ],
+ "Tor doesn't work right now. Everything is blocked until it does.": [
+  "The tunnel is collapsed, so we stay indoors. Nothing goes out until Tor works.",
+  "Der Tunnel ist eingestürzt, also bleiben wir drin. Nichts geht raus, bis Tor läuft.",
+  "Le tunnel s'est effondré, on reste à l'intérieur. Rien ne sort tant que Tor ne marche pas.",
+  "El túnel se ha derrumbado y nos quedamos dentro. No sale nada hasta que Tor funcione."
+ ],
+ "Some servers and hosts of media refuse Tor. Another route sometimes helps.": [
+  "Some doormen don't like masked guests. Trying a different route sometimes gets you past.",
+  "Manche Türsteher mögen keine Masken. Mit einem anderen Weg klappt es manchmal trotzdem.",
+  "Certains videurs n'aiment pas les masques. Un autre chemin passe parfois.",
+  "A algunos porteros no les gustan las máscaras. Probando otro camino a veces cuela."
+ ],
+ "Risky: the last relay could read your sign-in and everything you watch. Onion addresses never need this.": [
+  "Seriously risky: the last stranger in the chain could read your sign-in and everything you watch. Onion addresses never need this.",
+  "Ernsthaft riskant: Der letzte Fremde in der Kette könnte deine Anmeldung und alles, was du schaust, mitlesen. Onion-Adressen brauchen das nie.",
+  "Vraiment risqué : le dernier inconnu de la chaîne pourrait lire votre connexion et tout ce que vous regardez. Les adresses onion n'en ont jamais besoin.",
+  "Riesgo de verdad: el último desconocido de la cadena podría leer tu inicio de sesión y todo lo que veas. Las direcciones onion nunca lo necesitan."
+ ],
+ "Trakt remembers what you watch, on every device.": [
+  "Trakt is your film diary that writes itself, on every gadget.",
+  "Trakt ist dein Filmtagebuch, das sich selbst schreibt, auf jedem Gerät.",
+  "Trakt est votre journal de films qui s'écrit tout seul, sur chaque appareil.",
+  "Trakt es tu diario de cine que se escribe solo, en cada aparato."
+ ],
+ "Titles, times and ratings go from the server to trakt.tv, with every player you use. Tor mode doesn't cover that.": [
+  "The server gossips to trakt.tv what, when and how you rated, whatever player you use. Tor mode doesn't hide that.",
+  "Der Server tratscht an trakt.tv weiter, was, wann und wie du bewertet hast, egal mit welchem Player. Der Tor-Modus verdeckt das nicht.",
+  "Le serveur raconte à trakt.tv quoi, quand et quelle note, quel que soit le lecteur. Le mode Tor ne cache pas ça.",
+  "El servidor le cuenta a trakt.tv qué, cuándo y qué nota pusiste, con cualquier reproductor. El modo Tor no lo tapa."
+ ],
+ "Open trakt.tv/activate, sign in and enter this code. GStream notices by itself.": [
+  "Go to trakt.tv/activate, sign in, type the magic code. GStream notices on its own.",
+  "Geh auf trakt.tv/activate, melde dich an, tipp den Zaubercode ein. GStream merkt es von selbst.",
+  "Allez sur trakt.tv/activate, connectez-vous et tapez le code magique. GStream s'en rend compte tout seul.",
+  "Entra en trakt.tv/activate, inicia sesión y escribe el código mágico. GStream se da cuenta solo."
+ ],
+ "The plugin keeps it in its settings, which administrators of the server can read. GStream never shows, logs or saves it.": [
+  "The plugin keeps your Trakt key in its drawer, and the server's administrators can open that drawer. GStream itself never shows, logs or saves it.",
+  "Das Plugin legt deinen Trakt-Schlüssel in seine Schublade, und die Server-Admins können sie öffnen. GStream zeigt, protokolliert und speichert ihn nie.",
+  "Le plugin range votre clé Trakt dans son tiroir, que les administrateurs du serveur peuvent ouvrir. GStream ne l'affiche, ne la journalise et ne l'enregistre jamais.",
+  "El plugin guarda tu clave de Trakt en su cajón, y los administradores del servidor pueden abrirlo. GStream nunca la muestra, registra ni guarda."
+ ],
+ "The plugin only lets administrators connect accounts and change settings. Ask whoever runs your server.": [
+  "Only the bosses may plug Trakt in. Ask the person who runs your server, nicely.",
+  "Nur die Chefs dürfen Trakt einstöpseln. Frag nett, wem der Server gehört.",
+  "Seuls les chefs peuvent brancher Trakt. Demandez gentiment à la personne qui gère le serveur.",
+  "Solo los jefes pueden enchufar Trakt. Pídelo con cariño a quien lleve el servidor."
+ ],
+ "Removes titles from your history on Trakt.": [
+  "Rips pages out of your Trakt diary.",
+  "Reißt Seiten aus deinem Trakt-Tagebuch.",
+  "Arrache des pages de votre journal Trakt.",
+  "Arranca páginas de tu diario de Trakt."
+ ],
+ "Discord can show it on your profile. It's off until you turn it on, and you decide what is in it. Everything can be changed later.": [
+  "Discord can wear a sign that says what you watch. Off until you say so, and you write the sign.",
+  "Discord kann ein Schild tragen, auf dem steht, was du schaust. Aus, bis du es sagst, und den Text bestimmst du.",
+  "Discord peut porter une pancarte avec ce que vous regardez. Désactivé tant que vous ne dites rien, et vous écrivez la pancarte.",
+  "Discord puede llevar un cartel con lo que ves. Apagado hasta que tú digas, y el cartel lo escribes tú."
+ ],
+ "Your friends don't see what you play.": [
+  "Your viewing habits are safe from your friends' jokes.",
+  "Deine Filmvorlieben sind vor den Sprüchen deiner Freunde sicher.",
+  "Vos goûts sont à l'abri des vannes de vos amis.",
+  "Tus gustos están a salvo de las bromas de tus amigos."
+ ],
+ "Checks your graphics card, decoders and screen, then picks the settings that fit.": [
+  "A little health check for your PC: graphics card, translators, screen. Then we pick the comfy settings.",
+  "Ein kleiner Gesundheitscheck: Grafikkarte, Übersetzer, Bildschirm. Danach suchen wir die bequemen Einstellungen aus.",
+  "Un petit bilan de santé : carte graphique, traducteurs, écran. Puis on choisit les réglages confortables.",
+  "Un chequeo rápido: gráfica, traductores y pantalla. Después elegimos los ajustes cómodos."
+ ],
+ "Finds out what this server lets you do and tunes GStream for it. Works with every account.": [
+  "We knock on every door of the server to see which open for you, and set GStream up to match.",
+  "Wir klopfen an jede Tür des Servers, schauen, welche für dich aufgehen, und richten GStream passend ein.",
+  "On frappe à toutes les portes du serveur pour voir lesquelles s'ouvrent pour vous, puis on règle GStream.",
+  "Llamamos a todas las puertas del servidor para ver cuáles se te abren y ajustamos GStream."
+ ],
+ "For some files Jellyfin lacks media information and would refuse direct play. GStream plays the original anyway.": [
+  "Jellyfin doesn't know what's inside some files and gets nervous. GStream just presses play on the original.",
+  "Bei manchen Dateien weiß Jellyfin nicht, was drin ist, und wird nervös. GStream drückt beim Original einfach auf Play.",
+  "Pour certains fichiers, Jellyfin ignore ce qu'il y a dedans et s'affole. GStream lit l'original quand même.",
+  "En algunos archivos Jellyfin no sabe qué hay dentro y se pone nervioso. GStream reproduce el original igualmente."
+ ],
+ "That's fine: GStream plays originals. Only disc folders, segmented streams and lower qualities would need conversion.": [
+  "No drama: GStream eats originals. Only disc folders, confetti streams and lower qualities would need the server to cook.",
+  "Kein Drama: GStream verspeist Originale. Nur Disc-Ordner, Konfetti-Streams und niedrigere Qualität bräuchten den Koch auf dem Server.",
+  "Pas de drame : GStream mange les originaux. Seuls les dossiers de disques, les flux en confettis et les qualités inférieures demanderaient au serveur de cuisiner.",
+  "Sin drama: GStream se come los originales. Solo las carpetas de disco, los streams en confeti y las calidades menores necesitarían cocinero."
+ ],
+ "This server doesn't convert video for your account, so everything plays in original quality.": [
+  "No blender for your account on this server. You get everything whole, original quality.",
+  "Für dein Konto gibt es auf diesem Server keinen Mixer. Du kriegst alles am Stück, in Originalqualität.",
+  "Pas de mixeur pour votre compte sur ce serveur. Tout arrive entier, en qualité d'origine.",
+  "Tu cuenta no tiene batidora en este servidor. Todo llega entero, en calidad original."
+ ],
+ "Direct play: the file arrives exactly as it is on the server, and this PC does the decoding.": [
+  "Direct play: the server throws you the whole pizza. Your PC does the eating.",
+  "Direct Play: Der Server wirft dir die ganze Pizza rüber. Essen muss dein PC selbst.",
+  "Lecture directe : le serveur vous lance la pizza entière. C'est votre PC qui la mange.",
+  "Reproducción directa: el servidor te lanza la pizza entera. Se la come tu PC."
+ ],
+ "Remux: the server puts the same picture and sound into another container, without changing them.": [
+  "Remux: same soup, new bowl.",
+  "Remux: dieselbe Suppe, neue Schüssel.",
+  "Remux : même soupe, nouveau bol.",
+  "Remux: la misma sopa en otro cuenco."
+ ],
+ "Transcoding: the server converts the video while it plays, which needs a lot of computing power.": [
+  "Transcoding: the server cooks the film again, live, while you watch. It sweats like a chef at a wedding.",
+  "Transcoding: Der Server kocht den Film live neu, während du schaust. Er schwitzt wie ein Koch auf einer Hochzeit.",
+  "Transcodage : le serveur recuisine le film en direct pendant que vous regardez. Il transpire comme un chef à un mariage.",
+  "Transcodificación: el servidor vuelve a cocinar la película en directo mientras la ves. Suda como un chef en una boda."
+ ],
+ "Codec: the method that packs picture or sound, and that the player has to understand.": [
+  "Codec: the secret language the film is folded in. No dictionary, no film.",
+  "Codec: die Geheimsprache, in der der Film zusammengefaltet ist. Ohne Wörterbuch kein Film.",
+  "Codec : la langue secrète dans laquelle le film est plié. Sans dictionnaire, pas de film.",
+  "Códec: el idioma secreto en que va doblada la película. Sin diccionario no hay película."
+ ],
+ "Bitrate: how much data per second the video needs.": [
+  "Bitrate: how thirsty the film is, sip by sip, every second.",
+  "Bitrate: wie durstig der Film ist, Schluck für Schluck, jede Sekunde.",
+  "Débit : à quel point le film a soif, gorgée après gorgée, chaque seconde.",
+  "Bitrate: la sed de la película, trago a trago, cada segundo."
+ ],
+ "HDR: a picture with a wider range of brightness and colors.": [
+  "HDR: the sun is properly bright and the cellar properly dark.",
+  "HDR: Die Sonne ist richtig hell und der Keller richtig dunkel.",
+  "HDR : le soleil est vraiment éclatant et la cave vraiment noire.",
+  "HDR: el sol brilla de verdad y el sótano está oscuro de verdad."
+ ],
+ "Hardware decoding: the graphics card unpacks the video instead of the processor.": [
+  "Hardware decoding: the graphics card does the unpacking while the processor puts its feet up.",
+  "Hardware-Dekodierung: Die Grafikkarte packt aus, der Prozessor legt die Füße hoch.",
+  "Décodage matériel : la carte graphique déballe pendant que le processeur met les pieds sur la table.",
+  "Decodificación por hardware: la gráfica desempaqueta mientras el procesador pone los pies en alto."
+ ],
+ "Tor: a network that passes your connection through three relays, so the server doesn't see your address.": [
+  "Tor: your mail goes through three strangers in wigs before it arrives, so the server can't tell where it came from.",
+  "Tor: Deine Post geht durch drei Fremde mit Perücken, bevor sie ankommt, damit der Server nicht sieht, woher.",
+  "Tor : votre courrier passe par trois inconnus à perruque avant d'arriver, pour que le serveur ignore d'où il vient.",
+  "Tor: tu correo pasa por tres desconocidos con peluca antes de llegar, y el servidor no sabe de dónde sale."
+ ],
+ "SyncPlay: Jellyfin keeps playback on several devices at the same place.": [
+  "SyncPlay: one remote to rule all the sofas.",
+  "SyncPlay: eine Fernbedienung, sie alle zu knechten, alle Sofas im Gleichschritt.",
+  "SyncPlay : une télécommande pour commander tous les canapés.",
+  "SyncPlay: un mando para gobernar todos los sofás."
+ ],
+ "Signature: proof that an update really comes from the developer and wasn't changed.": [
+  "Signature: a wax seal only the developer can stamp. Broken seal, no entry.",
+  "Signatur: ein Wachssiegel, das nur der Entwickler stempeln kann. Siegel kaputt, kein Zutritt.",
+  "Signature : un sceau de cire que seul le développeur peut apposer. Sceau brisé, pas d'entrée.",
+  "Firma: un sello de lacre que solo el desarrollador puede estampar. Sello roto, no entra."
+ ],
+ "Explains settings, errors and technical words in absurdly simple language. The facts stay the same, and the plain text is a click away.": [
+  "You are in Stupid Mode now. Everything gets explained as if you were a very clever hamster. Click a yellow text to see the grown-up version.",
+  "Du bist jetzt im Stupid Mode. Alles wird erklärt, als wärst du ein sehr kluger Hamster. Klick auf einen gelben Text für die Erwachsenenfassung.",
+  "Vous êtes en Stupid Mode. Tout est expliqué comme à un hamster très malin. Cliquez sur un texte jaune pour la version adulte.",
+  "Estás en Stupid Mode. Todo se explica como a un hámster muy listo. Haz clic en un texto amarillo para ver la versión adulta."
+ ],
+ "Better picture at the same bitrate, if the server can encode it.": [
+  "Smarter packing: prettier picture through the same straw, if the server knows how.",
+  "Klüger gepackt: schöneres Bild durch denselben Strohhalm, falls der Server das kann.",
+  "Mieux emballé : plus belle image par la même paille, si le serveur sait faire.",
+  "Mejor empaquetado: más bonito por la misma pajita, si el servidor sabe."
+ ],
+ "Applies at once. If the device is unplugged, choose another one here.": [
+  "Works instantly. If you yanked the cable, pick another speaker here.",
+  "Gilt sofort. Hast du den Stecker gezogen, such dir hier einen anderen Lautsprecher.",
+  "Effet immédiat. Si vous avez débranché, choisissez un autre appareil ici.",
+  "Se aplica al momento. Si has desenchufado, elige otro aquí."
+ ],
+ "Bitstream passthrough is on, so the receiver gets the sound untouched and the equalizer has no effect.": [
+  "The sound travels sealed to the receiver, so our equalizer knobs are just decoration right now.",
+  "Der Ton reist versiegelt zum Receiver, die Regler hier sind gerade reine Deko.",
+  "Le son voyage scellé jusqu'à l'ampli : les curseurs sont juste de la déco.",
+  "El sonido viaja precintado al receptor: estos mandos ahora son de adorno."
+ ],
+ "Lowers the overall volume as much as you raise a band.": [
+  "Turn one thing up and everything else steps back, so nothing explodes.",
+  "Drehst du eins hoch, tritt alles andere zurück, damit nichts explodiert.",
+  "Montez un réglage et le reste recule, pour que rien n'explose.",
+  "Si subes una banda, el resto da un paso atrás para que nada reviente."
+ ],
+ "Everything is {db} dB quieter to make room for the boost.": [
+  "We turned everything down by {db} dB so your boost has elbow room.",
+  "Wir haben alles um {db} dB leiser gemacht, damit dein Boost Ellbogenfreiheit hat.",
+  "Tout est baissé de {db} dB pour laisser de la place à votre boost.",
+  "Hemos bajado todo {db} dB para que tu subidón tenga sitio."
+ ],
+ "Sound now goes through the standard Windows output.": [
+  "The sound took the normal Windows road again.",
+  "Der Ton fährt wieder die ganz normale Windows-Straße.",
+  "Le son reprend la route Windows habituelle.",
+  "El sonido vuelve por la carretera normal de Windows."
+ ],
+ "Limited resources, so effects that cost performance stay off.": [
+  "Your PC is travelling light, so we left the heavy sparkles at home.",
+  "Dein PC reist mit leichtem Gepäck, der schwere Glitzer bleibt daheim.",
+  "Votre PC voyage léger : on laisse les paillettes lourdes à la maison.",
+  "Tu PC viaja ligero: dejamos en casa la purpurina pesada."
+ ],
+ "Running on battery, so saving power comes first.": [
+  "On battery: we're rationing like on a desert island.",
+  "Akkubetrieb: Wir rationieren wie auf einer einsamen Insel.",
+  "Sur batterie : on rationne comme sur une île déserte.",
+  "Con batería: racionamos como en una isla desierta."
+ ],
+ "The graphics card has plenty of headroom for the best scaling.": [
+  "Your graphics card is yawning. Plenty left for the fancy stuff.",
+  "Deine Grafikkarte gähnt. Für das Schicke ist noch reichlich übrig.",
+  "Votre carte graphique bâille : il reste de la marge pour le beau.",
+  "Tu gráfica bosteza: queda margen de sobra para lo bonito."
+ ],
+ "Scaling, debanding and tone mapping. Automatic picks what suits your GPU.": [
+  "Picture makeup: stretching, smoothing stripes and taming HDR. Automatic picks what your card can carry.",
+  "Bild-Make-up: strecken, Streifen glätten, HDR zähmen. Automatik wählt, was deine Karte tragen kann.",
+  "Maquillage d'image : agrandir, lisser les bandes, dompter le HDR. Le mode auto choisit selon votre carte.",
+  "Maquillaje de imagen: estirar, alisar franjas y domar el HDR. Automático elige según tu gráfica."
+ ],
+ "Decodes and renders video. Applies to the next video.": [
+  "The muscle that unpacks and paints the film. Takes effect with the next one.",
+  "Der Muskel, der den Film auspackt und malt. Gilt ab dem nächsten.",
+  "Le muscle qui déballe et peint le film. Dès la prochaine vidéo.",
+  "El músculo que desempaqueta y pinta la película. Desde el siguiente vídeo."
+ ],
+ "Play a video to see which decoder it really uses.": [
+  "Press play and we'll catch who's really doing the work.",
+  "Drück Play, dann erwischen wir, wer wirklich arbeitet.",
+  "Lancez une vidéo pour voir qui travaille vraiment.",
+  "Dale a play y veremos quién trabaja de verdad."
+ ],
+ "Update the graphics driver, or pick another graphics card in Settings.": [
+  "Give your graphics driver a fresh coat, or choose another card in Settings.",
+  "Gönn dem Grafiktreiber ein Update oder such in den Einstellungen eine andere Karte aus.",
+  "Mettez à jour le pilote, ou choisissez une autre carte dans les réglages.",
+  "Actualiza el controlador o elige otra gráfica en Ajustes."
+ ],
+ "Upscaling and smooth motion are off for this video.": [
+  "No stretching, no smoothing for this one: it plays plain.",
+  "Für dieses Video kein Aufhübschen und kein Glätten: pur.",
+  "Ni agrandissement ni fluidité pour celle-ci : nature.",
+  "Sin estirar ni suavizar en este vídeo: tal cual."
+ ],
+ "This video now uses a more compatible hardware decoder.": [
+  "We swapped in a translator who gets along better with this film.",
+  "Wir haben einen Übersetzer geholt, der mit diesem Film besser klarkommt.",
+  "On a pris un traducteur qui s'entend mieux avec ce film.",
+  "Hemos cambiado a un traductor que se lleva mejor con esta película."
+ ],
+ "The subtitle couldn't be loaded and is off.": [
+  "The words refused to show up, so subtitles are off.",
+  "Die Wörter sind nicht erschienen, Untertitel sind aus.",
+  "Les mots ne sont pas venus : sous-titres désactivés.",
+  "Las palabras no han aparecido: subtítulos apagados."
+ ],
+ "The second subtitle couldn't be loaded and is off.": [
+  "Subtitle number two missed the bus, so it's off.",
+  "Untertitel Nummer zwei hat den Bus verpasst und ist aus.",
+  "Le second sous-titre a raté le bus : désactivé.",
+  "El segundo subtítulo ha perdido el autobús: apagado."
+ ],
+ "The subtitle couldn't be loaded.": [
+  "The words refused to show up.",
+  "Die Wörter wollten nicht erscheinen.",
+  "Les mots n'ont pas voulu venir.",
+  "Las palabras no han querido salir."
+ ],
+ "The audio track couldn't be played, so another one is used.": [
+  "That soundtrack lost its voice, so we asked a different one.",
+  "Diese Tonspur hat die Stimme verloren, wir haben eine andere gefragt.",
+  "Cette piste a perdu sa voix, on en a pris une autre.",
+  "Esa pista se quedó sin voz y usamos otra."
+ ],
+ "There is no audio track this PC can play.": [
+  "Every soundtrack speaks a language this PC can't. Silent movie mode.",
+  "Jede Tonspur spricht etwas, das dieser PC nicht versteht. Stummfilmzeit.",
+  "Aucune piste n'est compréhensible pour ce PC. Cinéma muet.",
+  "Ninguna pista habla algo que este PC entienda. Cine mudo."
+ ],
+ "Another version of this title is playing.": [
+  "The first copy sulked, so we're showing its sibling.",
+  "Die erste Fassung hat geschmollt, jetzt läuft ihr Geschwisterchen.",
+  "La première version boudait : voici sa sœur.",
+  "La primera copia se enfurruñó: ponemos a su hermana."
+ ],
+ "Another version is playing: {name}.": [
+  "Plan B is on stage: {name}.",
+  "Plan B steht auf der Bühne: {name}.",
+  "Le plan B est sur scène : {name}.",
+  "El plan B está en escena: {name}."
+ ],
+ "Playing it takes another version of the file or conversion on the server.": [
+  "To watch this you need a different copy, or a server willing to remodel it.",
+  "Dafür braucht es eine andere Version oder einen Server, der umbaut.",
+  "Il faut une autre version, ou un serveur qui veuille bien la transformer.",
+  "Hace falta otra copia o un servidor dispuesto a reformarla."
+ ],
+ "The file was moved or its link has expired. The server's owner can check the storage or scan the library again.": [
+  "The file moved without leaving a forwarding address. The server's owner can look in the warehouse or rescan.",
+  "Die Datei ist umgezogen, ohne neue Adresse. Wem der Server gehört, kann ins Lager schauen oder neu scannen.",
+  "Le fichier a déménagé sans laisser d'adresse. Le propriétaire peut vérifier le stockage ou rescanner.",
+  "El archivo se mudó sin dejar dirección. Quien administra puede revisar el almacén o reescanear."
+ ],
+ "Their storage delivers them only from start to end, so jumping far ahead takes a while.": [
+  "This warehouse reads like a cassette tape: fast-forwarding takes patience.",
+  "Dieses Lager liest wie eine Kassette: Vorspulen dauert.",
+  "Cet entrepôt lit comme une cassette : avancer prend du temps.",
+  "Este almacén lee como un casete: adelantar lleva su tiempo."
+ ],
+ "The server repackages them, but didn't hand out the source for a test. Jumping ahead may not work.": [
+  "The server re-boxes these but wouldn't let us peek. Skipping ahead might stumble.",
+  "Der Server packt sie um, ließ uns aber nicht reinschauen. Vorspringen kann haken.",
+  "Le serveur les remballe sans nous laisser regarder. Avancer pourrait coincer.",
+  "El servidor las reempaqueta y no nos dejó mirar. Saltar adelante puede fallar."
+ ],
+ "The server's owner can check your account's permissions.": [
+  "The keeper of the guest list can look up what you're allowed.",
+  "Wer die Gästeliste führt, kann nachschauen, was du darfst.",
+  "Le gardien de la liste peut vérifier vos droits.",
+  "Quien lleva la lista puede mirar qué te dejan."
+ ],
+ "The server's owner can turn off “Force transcoding of remote media sources” for your account.": [
+  "The server's owner has a switch called “Force transcoding of remote media sources”. Off would help you.",
+  "Der Besitzer hat einen Schalter „Force transcoding of remote media sources“. Aus wäre gut für dich.",
+  "Le propriétaire a un interrupteur « Force transcoding of remote media sources ». Le couper vous aiderait.",
+  "Quien administra tiene un interruptor «Force transcoding of remote media sources». Apagarlo te ayudaría."
+ ],
+ "Your account isn't allowed to have files repackaged, or it is turned off in Settings. A plain file (MKV or MP4) would play directly.": [
+  "No re-boxing for you, by the server's rules or your own settings. A plain MKV or MP4 would just play.",
+  "Umpacken ist für dich nicht drin, per Server oder per Einstellung. Eine schlichte MKV oder MP4 liefe einfach.",
+  "Pas de remballage pour vous, selon le serveur ou vos réglages. Un simple MKV ou MP4 passerait.",
+  "Sin reempaquetado para ti, por el servidor o tus ajustes. Un MKV o MP4 normal iría sin más."
+ ],
+ "Your bitrate limit was removed, because this server can't convert to it.": [
+  "We dropped your diet: this server can't cook light meals.",
+  "Diät abgesagt: Dieser Server kann nicht leicht kochen.",
+  "Régime annulé : ce serveur ne sait pas cuisiner léger.",
+  "Dieta cancelada: este servidor no sabe cocinar ligero."
+ ],
+ "Turned off by the server for your account.": [
+  "The server unplugged this one for you.",
+  "Der Server hat dir da den Stecker gezogen.",
+  "Le serveur vous l'a débranché.",
+  "El servidor te lo ha desenchufado."
+ ],
+ "Only the server's owner can change this limit. On the same network as the server it doesn't apply.": [
+  "Only the server's owner can loosen this leash. At home, on the same network, there is none.",
+  "Die Leine lockert nur, wem der Server gehört. Daheim im selben Netz gibt es keine.",
+  "Seul le propriétaire peut desserrer la laisse. Sur le même réseau, il n'y en a pas.",
+  "Solo quien administra afloja la correa. En la misma red no hay correa."
+ ],
+ "Only the server's owner can change that.": [
+  "Above your pay grade: only the server's owner.",
+  "Über deiner Gehaltsklasse: nur wem der Server gehört.",
+  "Hors de votre ressort : réservé au propriétaire.",
+  "Por encima de tu cargo: solo quien administra."
+ ],
+ "Changes are saved right away.": [
+  "No save button. It's already done.",
+  "Kein Speichern-Knopf. Schon erledigt.",
+  "Pas de bouton Enregistrer. C'est déjà fait.",
+  "Sin botón de guardar. Ya está."
+ ],
+ "Saved in your Jellyfin profile.": [
+  "Written on your membership card at the server.",
+  "Steht auf deiner Mitgliedskarte beim Server.",
+  "Noté sur votre carte de membre du serveur.",
+  "Apuntado en tu carné del servidor."
+ ],
+ "Saved in your Jellyfin profile, so it also applies to your other devices.": [
+  "On your membership card, so your TV and phone learn it too.",
+  "Auf deiner Mitgliedskarte, also wissen es auch Fernseher und Handy.",
+  "Sur votre carte de membre : votre télé et votre téléphone le sauront.",
+  "En tu carné: tu tele y tu móvil también lo sabrán."
+ ],
+ "Saved in your Jellyfin profile, like the next two.": [
+  "On your membership card, together with the two below.",
+  "Auf der Mitgliedskarte, wie die nächsten zwei.",
+  "Sur la carte de membre, comme les deux suivants.",
+  "En el carné, como los dos siguientes."
+ ],
+ "Saved in GStream for this server and account. Nothing on the server was changed.": [
+  "A sticky note on this PC only. The server never notices.",
+  "Ein Klebezettel nur auf diesem PC. Der Server merkt nichts.",
+  "Un post-it sur ce PC seulement. Le serveur n'y voit rien.",
+  "Un pósit solo en este PC. El servidor ni se entera."
+ ],
+ "Everybody on the server sees it.": [
+  "This goes on the public pinboard of the server.",
+  "Das hängt am Schwarzen Brett, alle auf dem Server sehen es.",
+  "C'est au tableau d'affichage : tout le serveur le voit.",
+  "Va al tablón: lo ve todo el servidor."
+ ],
+ "The current password is wrong, or you can't change it.": [
+  "Either that's not the old secret word, or you aren't allowed to change it.",
+  "Entweder war das nicht das alte Zauberwort, oder du darfst es nicht ändern.",
+  "Ce n'est pas l'ancien mot magique, ou vous n'avez pas le droit de le changer.",
+  "O esa no es la antigua palabra mágica, o no puedes cambiarla."
+ ],
+ "Your choices in this app and the list of accounts. A reset keeps the accounts.": [
+  "Your knobs and your account list. Resetting keeps the accounts.",
+  "Deine Knöpfe und die Kontoliste. Zurücksetzen lässt die Konten stehen.",
+  "Vos réglages et la liste des comptes. La réinitialisation garde les comptes.",
+  "Tus botones y la lista de cuentas. Restablecer conserva las cuentas."
+ ],
+ "Posters and backdrops, so pages open instantly. Videos and music are never stored.": [
+  "A shoebox of pictures so pages pop up fast. No films or songs in there, ever.",
+  "Ein Schuhkarton voller Bilder, damit Seiten sofort da sind. Nie Filme oder Musik.",
+  "Une boîte à chaussures d'images pour un affichage immédiat. Jamais de vidéos ni de musique.",
+  "Una caja de zapatos con imágenes para abrir al instante. Nunca vídeos ni música."
+ ],
+ "Only for finding errors. It contains the titles you watch.": [
+  "Detective notes for bug hunting. Heads up: your watched titles are in there.",
+  "Detektivnotizen für die Fehlersuche. Achtung: Deine gesehenen Titel stehen drin.",
+  "Notes de détective pour les bugs. Attention : vos titres regardés y figurent.",
+  "Notas de detective para buscar fallos. Ojo: aparecen los títulos que ves."
+ ],
+ "Lets the lock screen and volume overlay show what is playing.": [
+  "Lets the lock screen and volume bubble brag about your film.",
+  "Sperrbildschirm und Lautstärke-Anzeige dürfen mit deinem Film angeben.",
+  "L'écran verrouillé et la bulle du volume peuvent frimer avec votre film.",
+  "La pantalla de bloqueo y el volumen pueden presumir de tu película."
+ ],
+ "Turns off page transitions, springs and the rotating spotlight.": [
+  "Calms the fidgeting: no bouncing, no sliding, no spinning pictures.",
+  "Beruhigt das Gezappel: kein Hüpfen, Gleiten oder Bilderkarussell.",
+  "Calme l'agitation : ni rebonds, ni glissades, ni carrousel.",
+  "Calma el baile: ni rebotes, ni deslizamientos, ni carrusel."
+ ],
+ "Less movement, for comfort or on slow PCs.": [
+  "Less wiggling, kinder to eyes and tired computers.",
+  "Weniger Gewackel, gut für Augen und müde Rechner.",
+  "Moins de gigotage, pour les yeux et les PC fatigués.",
+  "Menos meneo, para ojos y ordenadores cansados."
+ ],
+ "Shows how far a title has played, also while the window is minimized.": [
+  "A tiny progress bar on the taskbar, even when the window hides.",
+  "Ein kleiner Fortschrittsbalken in der Taskleiste, auch wenn das Fenster sich versteckt.",
+  "Une petite barre dans la barre des tâches, même fenêtre cachée.",
+  "Una barrita en la barra de tareas, aunque la ventana esté escondida."
+ ],
+ "Goes through the first steps again. Accounts and settings stay as they are.": [
+  "The welcome tour again. Nothing gets lost.",
+  "Die Begrüßungstour nochmal. Nichts geht verloren.",
+  "La visite d'accueil à nouveau. Rien n'est perdu.",
+  "El tour de bienvenida otra vez. No se pierde nada."
+ ],
+ "GStream closes and Windows finishes the removal.": [
+  "GStream waves goodbye and Windows sweeps up.",
+  "GStream winkt, und Windows kehrt zusammen.",
+  "GStream dit au revoir et Windows passe le balai.",
+  "GStream se despide y Windows barre."
+ ],
+ "The removal could not be started. Nothing was deleted.": [
+  "The farewell didn't start. Everything is still here.",
+  "Der Abschied ist nicht losgegangen. Alles noch da.",
+  "Les adieux n'ont pas commencé. Tout est là.",
+  "La despedida no empezó. Todo sigue aquí."
+ ],
+ "One request per start for the latest version number.": [
+  "One tiny question per start: what's the newest number?",
+  "Eine winzige Frage pro Start: Wie heißt die neueste Nummer?",
+  "Une petite question par démarrage : quel est le dernier numéro ?",
+  "Una preguntita por arranque: ¿cuál es el último número?"
+ ],
+ "Checked and unpacked. GStream closes for a moment and comes back with everything as it was.": [
+  "Inspected and unwrapped. GStream blinks and returns with all your stuff.",
+  "Geprüft und ausgepackt. GStream blinzelt kurz und ist mit all deinem Kram zurück.",
+  "Vérifié et déballé. GStream cligne des yeux et revient avec tout.",
+  "Revisado y desenvuelto. GStream parpadea y vuelve con todo."
+ ],
+ "You have {version}. Settings, sign-ins and everything else stay as they are.": [
+  "You're on {version}. Your settings and sign-ins won't budge.",
+  "Du hast {version}. Einstellungen und Anmeldungen rühren sich nicht vom Fleck.",
+  "Vous avez {version}. Réglages et connexions ne bougent pas.",
+  "Tienes {version}. Ajustes y sesiones no se mueven."
+ ],
+ "The connection was changed during the download. Nothing was changed.": [
+  "The road moved mid-delivery, so we cancelled. Nothing touched.",
+  "Die Straße hat sich beim Liefern verlegt, also abgesagt. Nichts angefasst.",
+  "La route a changé pendant la livraison : annulé, rien touché.",
+  "La carretera cambió durante el reparto: cancelado, nada tocado."
+ ],
+ "The files of GStream can't be replaced here. Close other windows of GStream and try again.": [
+  "GStream can't swap its own shoes while its twin is wearing them. Close the other windows.",
+  "GStream kann die Schuhe nicht wechseln, solange der Zwilling drinsteckt. Schließ die anderen Fenster.",
+  "GStream ne peut pas changer de chaussures si son jumeau les porte. Fermez les autres fenêtres.",
+  "GStream no puede cambiarse los zapatos si su gemelo los lleva. Cierra las otras ventanas."
+ ],
+ "Another window of GStream is updating already.": [
+  "Your other GStream is already getting a haircut. One at a time.",
+  "Dein anderes GStream sitzt schon beim Friseur. Einer nach dem anderen.",
+  "Votre autre GStream est déjà chez le coiffeur. Chacun son tour.",
+  "Tu otro GStream ya está en la peluquería. De uno en uno."
+ ],
+ "This is a development build, which doesn't replace itself.": [
+  "This is the workshop model. It doesn't upgrade itself.",
+  "Das ist das Werkstattmodell. Es erneuert sich nicht selbst.",
+  "C'est le modèle d'atelier : il ne se remplace pas.",
+  "Es el modelo de taller: no se actualiza solo."
+ ],
+ "GStream connects directly, like other programs.": [
+  "No disguise: GStream walks in through the front door.",
+  "Keine Verkleidung: GStream geht durch die Haustür.",
+  "Pas de déguisement : GStream passe par la porte d'entrée.",
+  "Sin disfraz: GStream entra por la puerta principal."
+ ],
+ "GStream asks the Tor project where its requests come out.": [
+  "We ask the Tor folks: where do our letters pop out?",
+  "Wir fragen die Tor-Leute: Wo kommen unsere Briefe eigentlich raus?",
+  "On demande à Tor : où ressortent nos lettres ?",
+  "Preguntamos a Tor: ¿por dónde salen nuestras cartas?"
+ ],
+ "The Tor project confirms it. Servers see the address {ip} instead of yours.": [
+  "The Tor project checked your costume: servers see {ip}, not you.",
+  "Das Tor-Projekt hat die Verkleidung geprüft: Server sehen {ip}, nicht dich.",
+  "Le projet Tor a vérifié le costume : les serveurs voient {ip}, pas vous.",
+  "El proyecto Tor ha revisado el disfraz: los servidores ven {ip}, no a ti."
+ ],
+ "Tor runs, but no request came out of it.": [
+  "The tunnel is open but nothing comes out the other end.",
+  "Der Tunnel ist offen, aber am anderen Ende kommt nichts raus.",
+  "Le tunnel est ouvert mais rien n'en sort.",
+  "El túnel está abierto pero no sale nada por el otro lado."
+ ],
+ "This network doesn't seem to let Tor through.": [
+  "This network's doorman throws the Tor costume out.",
+  "Der Türsteher dieses Netzes lässt das Tor-Kostüm nicht durch.",
+  "Le videur de ce réseau refuse le costume Tor.",
+  "El portero de esta red no deja pasar el disfraz de Tor."
+ ],
+ "The clock of this PC is wrong, and Tor needs the right time.": [
+  "Your PC thinks it's another time. Tor is picky about clocks: set it right.",
+  "Dein PC lebt in einer anderen Zeit. Tor ist bei Uhren pingelig: Stell sie richtig.",
+  "Votre PC vit à une autre heure. Tor est pointilleux : réglez l'horloge.",
+  "Tu PC vive en otra hora. Tor es muy tiquismiquis: ajusta el reloj."
+ ],
+ "The folder with the data of Tor can't be used.": [
+  "Tor's backpack is stuck: its data folder can't be used.",
+  "Tors Rucksack klemmt: Der Datenordner lässt sich nicht nutzen.",
+  "Le sac de Tor est coincé : son dossier est inutilisable.",
+  "La mochila de Tor está atascada: no se puede usar su carpeta."
+ ],
+ "Its list of relays, so it starts faster. Nothing about you or your server.": [
+  "Tor's address book of helpers, for a quicker start. Nothing about you in it.",
+  "Tors Adressbuch der Helfer, für den schnelleren Start. Nichts über dich drin.",
+  "Le carnet d'adresses des relais, pour démarrer vite. Rien sur vous.",
+  "La agenda de repetidores de Tor para arrancar antes. Nada sobre ti."
+ ],
+ "Other relays and another address, if a server refuses this one.": [
+  "New strangers, new wig, in case this server didn't like the last one.",
+  "Neue Fremde, neue Perücke, falls dem Server die letzte nicht gefiel.",
+  "Nouveaux inconnus, nouvelle perruque, si le serveur n'aimait pas l'ancienne.",
+  "Nuevos desconocidos y peluca nueva, si al servidor no le gustó la anterior."
+ ],
+ "Sign-in, libraries, pictures, videos, music, subtitles, remote control and the update check, redirects to other servers included. Names are looked up inside of Tor.": [
+  "Everything goes through the tunnel: sign-in, pictures, films, subtitles, update checks, even detours. Even the phone book lookup happens inside.",
+  "Alles geht durch den Tunnel: Anmeldung, Bilder, Filme, Untertitel, Update-Suche, auch Umwege. Sogar das Telefonbuch wird drinnen gelesen.",
+  "Tout passe par le tunnel : connexion, images, films, sous-titres, mises à jour, redirections comprises. Même l'annuaire est consulté à l'intérieur.",
+  "Todo va por el túnel: sesión, imágenes, películas, subtítulos, actualizaciones y desvíos. Hasta la guía telefónica se consulta dentro."
+ ],
+ "Other programs, the Windows proxy, routes, firewall and VPN stay as they are. Links that open in your browser don't go through GStream's Tor.": [
+  "Only GStream wears the costume. Other programs, VPN and firewall are untouched, and links opened in your browser go without disguise.",
+  "Nur GStream trägt das Kostüm. Andere Programme, VPN und Firewall bleiben, und Links in deinem Browser gehen unverkleidet raus.",
+  "Seul GStream porte le costume. Le reste ne change pas, et les liens ouverts dans le navigateur sortent à visage découvert.",
+  "Solo GStream lleva el disfraz. Lo demás no cambia, y los enlaces que se abren en el navegador van sin disfraz."
+ ],
+ "While Tor doesn't work, GStream stays offline until it does or you turn Tor mode off. Without it, Tor mode turns itself off after a while and tells you.": [
+  "With this on, a broken tunnel means we stay home until it's fixed or you switch Tor off. Without it, Tor mode quits after a while and tells you.",
+  "An heißt: Ist der Tunnel kaputt, bleiben wir daheim, bis er geht oder du Tor ausschaltest. Aus heißt: Tor-Modus gibt irgendwann auf und sagt es dir.",
+  "Activé : tunnel cassé, on reste à la maison jusqu'à réparation ou désactivation de Tor. Désactivé : le mode Tor abandonne et vous prévient.",
+  "Encendido: si el túnel falla, nos quedamos en casa hasta que vuelva o quites Tor. Apagado: el modo Tor se rinde y te avisa."
+ ],
+ "Your server has an address in your home network. Tor can't reach it, so there is nothing to watch while Tor mode is on. It needs an address on the internet or an onion address.": [
+  "Your server lives at home, and Tor only travels the big world. With Tor on there is nothing to watch, unless the server gets an internet or onion address.",
+  "Dein Server wohnt zu Hause, Tor reist nur durch die weite Welt. Mit Tor gibt es nichts zu sehen, außer der Server bekommt eine Internet- oder Onion-Adresse.",
+  "Votre serveur habite chez vous et Tor ne voyage qu'au loin. Avec Tor, rien à regarder sans adresse internet ou onion.",
+  "Tu servidor vive en casa y Tor solo viaja por el mundo. Con Tor no hay nada que ver, salvo que tenga dirección de internet u onion."
+ ],
+ "Your server isn't encrypted, so GStream won't use it through Tor: whoever runs the last relay could read your sign-in. HTTPS or an onion address solves that.": [
+  "Your server talks in plain postcards. Through Tor the last stranger could read your sign-in, so we won't. HTTPS or an onion address fixes it.",
+  "Dein Server verschickt Postkarten. Über Tor könnte der letzte Fremde deine Anmeldung lesen, also nein. HTTPS oder eine Onion-Adresse löst das.",
+  "Votre serveur envoie des cartes postales. Via Tor, le dernier inconnu pourrait lire votre connexion : non. HTTPS ou une adresse onion règle ça.",
+  "Tu servidor manda postales. Por Tor, el último desconocido podría leer tu inicio de sesión, así que no. HTTPS u onion lo arregla."
+ ],
+ "GStream uses the official Trakt plugin of Jellyfin. Administrators install it in the catalog of the server.": [
+  "We borrow Jellyfin's official Trakt gadget. The server's bosses install it from the plugin shop.",
+  "Wir leihen uns Jellyfins offizielles Trakt-Ding. Die Server-Chefs holen es aus dem Plugin-Laden.",
+  "On utilise le plugin Trakt officiel de Jellyfin, installé par les chefs du serveur depuis le catalogue.",
+  "Usamos el plugin oficial de Trakt de Jellyfin, que instalan los jefes del servidor desde el catálogo."
+ ],
+ "It is installed, but switched off or waiting for a restart of the server.": [
+  "The gadget is in the box but either off or waiting for the server to reboot.",
+  "Das Ding liegt bereit, ist aber aus oder wartet auf einen Neustart des Servers.",
+  "Le plugin est là, mais éteint ou en attente d'un redémarrage du serveur.",
+  "El plugin está, pero apagado o esperando que reinicien el servidor."
+ ],
+ "The Trakt plugin couldn't do that. The server may not reach trakt.tv right now.": [
+  "Trakt's carrier pigeon didn't make it. Maybe the server can't reach trakt.tv.",
+  "Trakts Brieftaube kam nicht an. Vielleicht erreicht der Server trakt.tv gerade nicht.",
+  "Le pigeon de Trakt n'est pas arrivé. Le serveur ne joint peut-être pas trakt.tv.",
+  "La paloma de Trakt no llegó. Quizá el servidor no alcanza trakt.tv."
+ ],
+ "Trakt doesn't know this title.": [
+  "Trakt shrugs: never heard of it.",
+  "Trakt zuckt mit den Schultern: nie gehört.",
+  "Trakt hausse les épaules : jamais entendu parler.",
+  "Trakt se encoge de hombros: ni idea."
+ ],
+ "The code has expired. Please try again.": [
+  "The magic code went stale. Fetch a fresh one.",
+  "Der Zaubercode ist schlecht geworden. Hol einen frischen.",
+  "Le code magique a périmé. Prenez-en un frais.",
+  "El código mágico ha caducado. Pide uno fresco."
+ ],
+ "Start, pause and end, as they happen. Trakt counts a title as watched near its end.": [
+  "Trakt gets a live commentary: started, paused, done. Near the end it ticks “seen”.",
+  "Trakt bekommt Live-Berichte: Start, Pause, Ende. Kurz vor Schluss setzt es den Haken.",
+  "Trakt reçoit le direct : début, pause, fin. Vers la fin, il coche « vu ».",
+  "Trakt recibe la retransmisión: empieza, pausa, fin. Cerca del final marca «visto»."
+ ],
+ "Titles that aren't watched on Trakt lose the mark on your server too.": [
+  "Careful: whatever Trakt says you haven't seen loses its tick on your server too.",
+  "Vorsicht: Was laut Trakt ungesehen ist, verliert auch auf deinem Server den Haken.",
+  "Attention : ce que Trakt dit non vu perd aussi sa coche sur votre serveur.",
+  "Ojo: lo que Trakt da por no visto pierde la marca también en tu servidor."
+ ],
+ "Resolution, sound, HDR and 3D, for your collection on Trakt.": [
+  "Tells Trakt how fancy your copies are: sharpness, sound, HDR, 3D.",
+  "Erzählt Trakt, wie schick deine Kopien sind: Schärfe, Ton, HDR, 3D.",
+  "Dit à Trakt à quel point vos copies sont chics : définition, son, HDR, 3D.",
+  "Le cuenta a Trakt lo finas que son tus copias: resolución, sonido, HDR, 3D."
+ ],
+ "GStream talks to the Discord app on this PC.": [
+  "GStream whispers to the Discord app next door.",
+  "GStream flüstert mit der Discord-App nebenan.",
+  "GStream chuchote à l'appli Discord d'à côté.",
+  "GStream susurra a la app de Discord de al lado."
+ ],
+ "Hands what is playing to the Discord app on this PC, which shows it on your profile.": [
+  "We pass a note to Discord on this PC, and it pins it on your profile.",
+  "Wir stecken Discord auf diesem PC einen Zettel zu, der an dein Profil gepinnt wird.",
+  "On glisse un mot à Discord sur ce PC, qui l'affiche sur votre profil.",
+  "Pasamos una nota a Discord en este PC y la cuelga en tu perfil."
+ ],
+ "Shows nothing until you turn this off or GStream ends.": [
+  "Invisibility cloak on, until you switch it off or close GStream.",
+  "Tarnumhang an, bis du ihn ausziehst oder GStream endet.",
+  "Cape d'invisibilité jusqu'à désactivation ou fermeture de GStream.",
+  "Capa de invisibilidad hasta que la quites o cierres GStream."
+ ],
+ "Your profile shows nothing right now.": [
+  "Your profile is a blank wall right now.",
+  "Dein Profil ist gerade eine leere Wand.",
+  "Votre profil est un mur blanc.",
+  "Tu perfil es ahora una pared en blanco."
+ ],
+ "Your profile shows that something is playing, but not what.": [
+  "Friends see you're watching something. What? Mystery.",
+  "Freunde sehen, dass du was schaust. Was? Geheimnis.",
+  "Vos amis voient que vous regardez quelque chose. Quoi ? Mystère.",
+  "Tus amigos ven que ves algo. ¿El qué? Misterio."
+ ],
+ "Your profile shows what is playing.": [
+  "Your friends can see the title. Choose your guilty pleasures wisely.",
+  "Deine Freunde sehen den Titel. Wähle deine heimlichen Laster weise.",
+  "Vos amis voient le titre. Choisissez vos plaisirs coupables avec soin.",
+  "Tus amigos ven el título. Elige bien tus placeres culpables."
+ ],
+ "Titles from these are never named.": [
+  "Whatever comes from these stays “that film”.",
+  "Alles aus diesen bleibt „dieser eine Film“.",
+  "Ce qui vient de là reste « ce film ».",
+  "Lo que venga de aquí se queda en «esa peli»."
+ ],
+ "Everybody who sees your profile can open it.": [
+  "This link is a door anyone visiting your profile can open.",
+  "Diese Tür kann jeder öffnen, der dein Profil sieht.",
+  "Cette porte, quiconque voit votre profil peut l'ouvrir.",
+  "Esta puerta la puede abrir cualquiera que vea tu perfil."
+ ],
+ "Discord shows its name as the program. The ID is public, not a password.": [
+  "Discord uses that app's name as ours. The ID is a name tag, not a secret.",
+  "Discord zeigt den Namen der Anwendung. Die ID ist ein Namensschild, kein Geheimnis.",
+  "Discord affiche le nom de l'application. L'ID est un badge, pas un secret.",
+  "Discord muestra el nombre de la aplicación. El ID es una chapa, no un secreto."
+ ],
+ "Affects {n} of the files looked at. They need another version or audio track.": [
+  "{n} of the files we peeked at are trouble: they need another copy or soundtrack.",
+  "{n} der angeschauten Dateien machen Ärger: Sie brauchen eine andere Version oder Tonspur.",
+  "{n} des fichiers examinés posent problème : il leur faut une autre version ou piste.",
+  "{n} de los archivos mirados dan guerra: necesitan otra copia o pista."
+ ],
+ "The graphics card decodes all {gpu} videos looked at.": [
+  "Your graphics card handled all {gpu} videos without blinking.",
+  "Deine Grafikkarte hat alle {gpu} Videos gepackt, ohne zu blinzeln.",
+  "Votre carte graphique a géré les {gpu} vidéos sans ciller.",
+  "Tu gráfica pudo con los {gpu} vídeos sin pestañear."
+ ],
+ "The graphics card decodes {gpu} of {cpu} videos looked at, the processor takes the rest.": [
+  "Graphics card: {gpu} of {cpu} videos. The processor carries the rest, grumbling.",
+  "Grafikkarte: {gpu} von {cpu} Videos. Den Rest schleppt der Prozessor, leise fluchend.",
+  "Carte graphique : {gpu} vidéos sur {cpu}. Le processeur porte le reste en râlant.",
+  "Gráfica: {gpu} de {cpu} vídeos. El resto lo carga el procesador refunfuñando."
+ ],
+ "The processor decodes all {cpu} videos looked at, because the graphics card lacks the formats.": [
+  "The processor does all {cpu} videos: the graphics card never learned these languages.",
+  "Alle {cpu} Videos macht der Prozessor: Die Grafikkarte hat diese Sprachen nie gelernt.",
+  "Le processeur fait les {cpu} vidéos : la carte graphique ne parle pas ces langues.",
+  "El procesador hace los {cpu} vídeos: la gráfica no habla esos idiomas."
+ ],
+ "{better} decodes more formats than {shown}.": [
+  "{better} speaks more video languages than {shown}.",
+  "{better} spricht mehr Videosprachen als {shown}.",
+  "{better} parle plus de langues vidéo que {shown}.",
+  "{better} habla más idiomas de vídeo que {shown}."
+ ],
+ "Hardware decoding through D3D11VA for {list}.": [
+  "Your graphics card unpacks {list} itself (via D3D11VA).",
+  "Deine Grafikkarte packt {list} selbst aus (über D3D11VA).",
+  "Votre carte graphique déballe elle-même {list} (via D3D11VA).",
+  "Tu gráfica desempaqueta {list} ella sola (con D3D11VA)."
+ ],
+ "No usable video decoder found, the CPU does the work.": [
+  "The graphics card isn't helping at all. Poor processor.",
+  "Die Grafikkarte hilft gar nicht. Armer Prozessor.",
+  "La carte graphique n'aide pas du tout. Pauvre processeur.",
+  "La gráfica no ayuda nada. Pobre procesador."
+ ],
+ "None of the decoders on this PC can play this {codec} video.": [
+  "No translator here speaks {codec}. Not one.",
+  "Kein Übersetzer hier spricht {codec}. Kein einziger.",
+  "Aucun traducteur ici ne parle {codec}. Aucun.",
+  "Ningún traductor de aquí habla {codec}. Ni uno."
+ ],
+ "{direct} of {probes} test files arrived in their original form, without conversion on the server.": [
+  "{direct} of {probes} test parcels arrived unopened, exactly as packed.",
+  "{direct} von {probes} Testpaketen kamen unangetastet an.",
+  "{direct} colis de test sur {probes} sont arrivés intacts.",
+  "{direct} de {probes} paquetes de prueba llegaron sin tocar."
+ ],
+ "{direct} of {probes} test files need a new container from the server. The picture stays untouched.": [
+  "{direct} of {probes} test files need a new box from the server. Same picture inside.",
+  "{direct} von {probes} Testdateien brauchen eine neue Schachtel. Das Bild bleibt gleich.",
+  "{direct} fichiers de test sur {probes} ont besoin d'une nouvelle boîte. L'image reste intacte.",
+  "{direct} de {probes} archivos necesitan caja nueva. La imagen no cambia."
+ ],
+ "{unknown} of {sample} files haven't been analyzed by the server, which is common for linked files. They play, but details like audio tracks appear only then.": [
+  "The server never looked inside {unknown} of {sample} files, normal for linked ones. They play; you just find out the soundtracks on the spot, like a surprise egg.",
+  "In {unknown} von {sample} Dateien hat der Server nie reingeschaut, bei verlinkten normal. Sie laufen; die Tonspuren siehst du erst dann, wie beim Überraschungsei.",
+  "Le serveur n'a pas examiné {unknown} fichiers sur {sample}, courant pour les fichiers liés. Ils se lisent ; les pistes se découvrent sur place, comme un œuf surprise.",
+  "El servidor no ha mirado dentro de {unknown} de {sample} archivos, normal en enlazados. Se reproducen; las pistas se descubren al momento, como un huevo sorpresa."
+ ],
+ "Measured {speed} Mbit/s, the most demanding file needs {need} Mbit/s.": [
+  "Your pipe does {speed} Mbit/s; the thirstiest film wants {need}.",
+  "Deine Leitung schafft {speed} Mbit/s, der durstigste Film will {need}.",
+  "Votre tuyau fait {speed} Mbit/s, le film le plus assoiffé en veut {need}.",
+  "Tu tubería da {speed} Mbit/s y la peli más sedienta pide {need}."
+ ],
+ "{titles} playable titles in total.": [
+  "{titles} things to watch. Good luck choosing.",
+  "{titles} Dinge zum Schauen. Viel Glück beim Aussuchen.",
+  "{titles} titres à regarder. Bon courage pour choisir.",
+  "{titles} cosas para ver. Suerte eligiendo."
+ ],
+ "{base}\nEncrypted. Windows checks the server's certificate, and there is no way around that.": [
+  "{base}\nSealed envelope. Windows checks the server's ID card, no sneaking past.",
+  "{base}\nBrief zugeklebt. Windows prüft den Ausweis des Servers, vorbeimogeln geht nicht.",
+  "{base}\nEnveloppe cachetée. Windows vérifie la carte d'identité du serveur, impossible de tricher.",
+  "{base}\nSobre cerrado. Windows revisa el carné del servidor, sin atajos."
+ ],
+ "{base}\nNot encrypted. Fine inside your home network, but use HTTPS over the internet.": [
+  "{base}\nThis is a postcard, not a letter. Fine at home, but over the internet use HTTPS.",
+  "{base}\nDas ist eine Postkarte, kein Brief. Daheim okay, im Internet bitte HTTPS.",
+  "{base}\nC'est une carte postale, pas une lettre. Bien à la maison, mais HTTPS sur internet.",
+  "{base}\nEsto es una postal, no una carta. Vale en casa, pero por internet usa HTTPS."
+ ],
+ "Either there is no signal, the channel is encrypted, or all tuners are in use by recordings and other viewers. Other channels may work.": [
+  "Either no signal, a locked channel, or every antenna is busy recording and being watched. Try another channel.",
+  "Entweder kein Signal, Sender verschlüsselt oder alle Antennen sind beschäftigt. Probier einen anderen Kanal.",
+  "Pas de signal, chaîne chiffrée ou tous les tuners occupés. Essayez une autre chaîne.",
+  "O no hay señal, o el canal está cifrado, o todos los sintonizadores están ocupados. Prueba otro."
+ ],
+ "The tuner delivers no picture for this channel.": [
+  "The antenna box sends a whole lot of nothing for this channel.",
+  "Die Antennenkiste schickt für diesen Sender jede Menge Nichts.",
+  "Le tuner envoie beaucoup de rien pour cette chaîne.",
+  "El sintonizador manda un montón de nada en este canal."
+ ],
+ "The signal may be weak, or a recording took over the tuner. Try again in a moment.": [
+  "Weak signal, or a recording grabbed the antenna. Try again shortly.",
+  "Schwaches Signal, oder eine Aufnahme hat sich die Antenne geschnappt. Gleich nochmal.",
+  "Signal faible ou enregistrement qui a pris le tuner. Réessayez.",
+  "Señal floja o una grabación se quedó el sintonizador. Prueba enseguida."
+ ],
+ "This PDF is damaged or uses something Windows can't show.": [
+  "This PDF is either chewed or written in invisible ink as far as Windows cares.",
+  "Dieses PDF ist angeknabbert oder für Windows Zaubertinte.",
+  "Ce PDF est abîmé ou écrit à l'encre invisible pour Windows.",
+  "Este PDF está mordisqueado o es tinta invisible para Windows."
+ ],
+ "This PDF is protected by a password.": [
+  "This book has a little padlock. Without the password it stays shut.",
+  "Dieses Buch hat ein Schlösschen. Ohne Passwort bleibt es zu.",
+  "Ce livre a un petit cadenas. Sans mot de passe, il reste fermé.",
+  "Este libro tiene un candado. Sin contraseña no se abre."
+ ],
+ "This comic is damaged, protected by a password or split into several files.": [
+  "The comic is torn, locked or in pieces across several files.",
+  "Das Comic ist zerrissen, abgeschlossen oder auf mehrere Dateien verteilt.",
+  "La BD est abîmée, verrouillée ou éparpillée en plusieurs fichiers.",
+  "El cómic está roto, cerrado con llave o repartido en varios archivos."
+ ],
+ "{kind} can't be read here. GStream opens EPUB, PDF, CBZ and CBR files.": [
+  "{kind} is Klingon to us. We read EPUB, PDF, CBZ and CBR.",
+  "{kind} ist für uns Klingonisch. Wir lesen EPUB, PDF, CBZ und CBR.",
+  "{kind}, c'est du klingon. Nous lisons EPUB, PDF, CBZ et CBR.",
+  "{kind} nos suena a klingon. Leemos EPUB, PDF, CBZ y CBR."
+ ],
+ "Enter the code shown on the device you want to sign in.": [
+  "Type the secret code the other device is showing.",
+  "Tipp den Geheimcode ein, den das andere Gerät zeigt.",
+  "Tapez le code secret affiché sur l'autre appareil.",
+  "Escribe el código secreto que muestra el otro aparato."
+ ],
+ "Enter this code in Jellyfin on a device where you are signed in: Settings → Quick Connect.": [
+  "On a gadget that's already signed in: Settings → Quick Connect, then type this code. No password needed.",
+  "Auf einem schon angemeldeten Gerät: Einstellungen → Quick Connect, Code eintippen. Ganz ohne Passwort.",
+  "Sur un appareil déjà connecté : Paramètres → Quick Connect, puis ce code. Sans mot de passe.",
+  "En un aparato ya conectado: Ajustes → Quick Connect y escribe el código. Sin contraseña."
+ ],
+ "This code is unknown or has expired.": [
+  "That code is either made up or past its best-before date.",
+  "Der Code ist ausgedacht oder abgelaufen.",
+  "Ce code est inventé ou périmé.",
+  "Ese código es inventado o está caducado."
+ ],
+ "Enter your server's address. GStream tests the connection right away.": [
+  "Tell us where your server lives. We ring the bell at once.",
+  "Sag uns, wo dein Server wohnt. Wir klingeln sofort.",
+  "Dites-nous où habite votre serveur. On sonne aussitôt.",
+  "Dinos dónde vive tu servidor. Llamamos al timbre al momento."
+ ],
+ "Check the connection and try again.": [
+  "Wiggle the internet and try again.",
+  "Einmal am Internet wackeln und nochmal.",
+  "Secouez un peu l'internet et recommencez.",
+  "Menea un poco el internet y prueba otra vez."
+ ],
+ "Stop playback on another device first.": [
+  "Another screen is hogging it. Stop it there first.",
+  "Ein anderer Bildschirm hat's gerade. Erst dort stoppen.",
+  "Un autre écran le monopolise. Arrêtez-le d'abord.",
+  "Otra pantalla lo acapara. Páralo allí primero."
+ ],
+ "Try again. If it keeps happening, create a diagnostic report in Settings.": [
+  "One more go. If it keeps sulking, make a diagnostic report in Settings.",
+  "Noch ein Versuch. Schmollt es weiter, mach in den Einstellungen einen Diagnosebericht.",
+  "Réessayez. S'il boude toujours, créez un rapport de diagnostic dans les réglages.",
+  "Otra vez. Si sigue enfurruñado, crea un informe de diagnóstico en Ajustes."
+ ]
+}

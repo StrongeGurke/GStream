@@ -122,6 +122,21 @@ pub struct LoadRequest {
     /// Number of the audio track to start with, counted from 1. `None` lets the engine pick.
     pub audio: Option<i64>,
     pub paused: bool,
+    /// Start at this very frame instead of the last keyframe before it, see `Player::seek`.
+    pub precise: bool,
+}
+
+impl LoadRequest {
+    /// Any start, even 0, makes the engine fetch the index first. That is often at the end of the
+    /// file and costs a connection and two round trips.
+    fn options(&self) -> String {
+        match (self.start > 0.0, self.precise) {
+            (false, _) => String::new(),
+            (true, true) => format!("start={:.3}", self.start),
+            // Only for the start: every later seek says itself what it wants.
+            (true, false) => format!("start={:.3},hr-seek=no", self.start),
+        }
+    }
 }
 
 struct Shared {
@@ -478,8 +493,8 @@ impl Player {
         self.set("sub-delay", "0");
         self.set("audio-delay", "0");
         self.set("pause", if r.paused { "yes" } else { "no" });
-        let start = format!("start={:.3}", r.start.max(0.0));
-        self.command(&["loadfile", &r.url, "replace", "-1", &start]);
+        let options = r.options();
+        self.command(&["loadfile", &r.url, "replace", "-1", &options]);
     }
 
     pub fn stop(&self) {
@@ -491,13 +506,20 @@ impl Player {
         self.set("pause", if paused { "yes" } else { "no" });
     }
 
-    pub fn seek(&self, seconds: f64) {
+    /// Pictures only make sense from a keyframe on. For a `precise` one the engine has to load and
+    /// decode everything since then, which are up to ten seconds of film.
+    pub fn seek(&self, seconds: f64, precise: bool) {
         let mut s = self.shared.state();
         s.position = seconds.max(0.0);
         s.seeking = true;
         drop(s);
         self.shared.settle();
-        self.command(&["seek", &format!("{:.3}", seconds.max(0.0)), "absolute"]);
+        let how = if precise {
+            "absolute+exact"
+        } else {
+            "absolute+keyframes"
+        };
+        self.command(&["seek", &format!("{:.3}", seconds.max(0.0)), how]);
     }
 
     pub fn set_volume(&self, percent: f64) {
@@ -932,6 +954,21 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_at_the_beginning_is_no_seek() {
+        let options = |start, precise| {
+            LoadRequest {
+                start,
+                precise,
+                ..Default::default()
+            }
+            .options()
+        };
+        assert_eq!(options(0.0, true), "");
+        assert_eq!(options(90.5, true), "start=90.500");
+        assert_eq!(options(90.5, false), "start=90.500,hr-seek=no");
+    }
 
     #[test]
     fn understands_engine_messages() {

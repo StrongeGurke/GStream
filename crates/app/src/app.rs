@@ -28,7 +28,7 @@ use crate::task::{Load, Rt};
 use crate::taskbar::Taskbar;
 use crate::theme;
 use crate::tor::Status;
-use crate::ui::dialogs::{DialogState, Step};
+use crate::ui::dialogs::{DialogState, Step as DialogStep};
 use crate::ui::island::{Island, Place as Where};
 use crate::ui::login::{Done, Login};
 use crate::ui::settings::auto_quality;
@@ -36,9 +36,8 @@ use crate::ui::setup::Setup;
 use crate::ui::video::{Place, VideoUi};
 use crate::ui::viewer::Viewer;
 use crate::ui::widgets::{self as w, labels};
+use crate::update::{self, Step, Updater};
 use crate::{secrets, system};
-
-const REPO: &str = "StrongeGurke/GStream";
 
 #[allow(clippy::large_enum_variant)] // exists once
 enum Gate {
@@ -77,8 +76,10 @@ pub struct App {
     media: Option<MediaControls>,
     media_events: Receiver<MediaControlEvent>,
     media_shown: (String, bool, i64),
-    update: Load<Option<(String, String)>>,
-    update_asked: bool,
+    updates: Updater,
+    /// How the update went that started this process, until somebody can read it.
+    updated: Option<bool>,
+    frames: u8,
     /// Looks for an update as soon as there is a way to the internet.
     update_due: bool,
     /// Network route the app has adapted to.
@@ -108,6 +109,7 @@ impl App {
         cc: &eframe::CreationContext,
         hwnd: *mut c_void,
         mut cfg: Config,
+        updated: Option<bool>,
     ) -> std::io::Result<Self> {
         let ctx = cc.egui_ctx.clone();
         theme::install(&ctx);
@@ -175,8 +177,9 @@ impl App {
             media,
             media_events,
             media_shown: Default::default(),
-            update: Load::Idle,
-            update_asked: false,
+            updates: Updater::default(),
+            updated,
+            frames: 0,
             route: net::epoch(),
             tor_shown: Status::Off,
             hidden_since: None,
@@ -465,6 +468,7 @@ impl App {
             images: &mut self.images,
             cfg: &mut self.cfg,
             gpus: &self.gpus,
+            updates: &mut self.updates,
             actions: &mut self.actions,
         };
         let mut cx = session.cx(&mut env, playing.as_deref());
@@ -538,6 +542,12 @@ impl App {
                     self.island.on_scroll(f32::MAX);
                     session.go(r);
                 }
+                Action::Search(text) => {
+                    self.island.search = text;
+                    self.island.open_search();
+                    self.island.on_scroll(f32::MAX);
+                    session.go(Route::Search);
+                }
                 Action::Back => {
                     self.island.on_scroll(f32::MAX);
                     session.back();
@@ -582,6 +592,7 @@ impl App {
                             | Dialog::EditCollection(_)
                             | Dialog::FillCollection(_)
                             | Dialog::Report(_)
+                            | Dialog::Stupid
                     );
                     if covered || long {
                         self.dialog = Some(DialogState::new(d));
@@ -633,9 +644,9 @@ impl App {
                     session.me = *me;
                 }
                 Action::CheckUpdates => {
-                    self.update_asked = true;
-                    self.update = check_update(&self.rt);
+                    self.updates.check(&self.rt, true);
                 }
+                Action::Restart => self.restart(ctx),
                 Action::ToggleFullscreen => self.set_fullscreen(ctx, !is_fullscreen(ctx)),
                 Action::ToggleStats => self.video.stats = !self.video.stats,
             }
@@ -868,7 +879,7 @@ impl App {
             }
         }
         if open && std::mem::take(&mut self.update_due) {
-            self.update = check_update(&self.rt);
+            self.updates.check(&self.rt, false);
         }
     }
 
@@ -933,6 +944,7 @@ impl App {
                 images: &mut self.images,
                 cfg: &mut self.cfg,
                 gpus: &self.gpus,
+                updates: &mut self.updates,
                 actions: &mut self.actions,
             };
             let mut cx = session.cx(&mut env, None);
@@ -966,6 +978,7 @@ impl App {
                 images: &mut self.images,
                 cfg: &mut self.cfg,
                 gpus: &self.gpus,
+                updates: &mut self.updates,
                 actions: &mut self.actions,
             };
             session.show(ui, &mut env, &mut self.pb, &self.island.search);
@@ -992,6 +1005,7 @@ impl App {
             images: &mut self.images,
             cfg: &mut self.cfg,
             gpus: &self.gpus,
+            updates: &mut self.updates,
             actions: &mut self.actions,
         };
         let mut cx = session.cx(&mut env, playing.as_deref());
@@ -1008,9 +1022,9 @@ impl App {
         }
         if let Some(d) = &mut self.dialog {
             match d.show(&ctx, &mut cx, &mut self.pb, &session.sync) {
-                Step::Open => {}
-                Step::Close => self.dialog = None,
-                Step::Done { message, close } => {
+                DialogStep::Open => {}
+                DialogStep::Close => self.dialog = None,
+                DialogStep::Done { message, close } => {
                     if !message.is_empty() {
                         self.island.toast(message, icon::CHECK_CIRCLE);
                     }
@@ -1057,34 +1071,7 @@ impl App {
 
     fn housekeeping(&mut self, ctx: &egui::Context) {
         self.save_resources(ctx);
-        if let Some(r) = self.update.take() {
-            let asked = std::mem::take(&mut self.update_asked);
-            match r {
-                Ok(Some((version, url))) if asked => {
-                    self.island.toast(
-                        tr_with("GStream {version} is available", &[("version", &version)]),
-                        icon::DOWNLOAD_SIMPLE,
-                    );
-                    ctx.open_url(egui::OpenUrl::new_tab(url));
-                }
-                Ok(Some((version, _))) => {
-                    self.island.toast(
-                        tr_with(
-                            "GStream {version} is available. Get it in Settings › About.",
-                            &[("version", &version)],
-                        ),
-                        icon::DOWNLOAD_SIMPLE,
-                    );
-                }
-                Ok(None) if asked => self
-                    .island
-                    .toast(tr("You have the latest version"), icon::CHECK_CIRCLE),
-                Err(_) if asked => self
-                    .island
-                    .toast(tr("Couldn't reach GitHub"), icon::WARNING_CIRCLE),
-                _ => {}
-            }
-        }
+        self.look_after_updates(ctx);
         if (ctx.zoom_factor() - self.cfg.ui_scale).abs() > 0.001 {
             ctx.set_zoom_factor(self.cfg.ui_scale);
         }
@@ -1094,6 +1081,80 @@ impl App {
             } else {
                 ctx.request_repaint_after(Duration::from_secs(1));
             }
+        }
+    }
+
+    fn look_after_updates(&mut self, ctx: &egui::Context) {
+        if self.updates.poll() {
+            let asked = std::mem::take(&mut self.updates.asked);
+            let new = self.updates.available().map(|r| r.version.clone());
+            let failed = self.updates.error.is_some();
+            match new {
+                Some(version) if !failed => {
+                    self.island.toast(
+                        tr_with(
+                            "GStream {version} is available. Get it in Settings › Updates.",
+                            &[("version", &version)],
+                        ),
+                        icon::ARROW_CIRCLE_UP,
+                    );
+                    if self.cfg.prepare_updates && self.updates.obstacle().is_none() {
+                        self.updates.prepare(&self.rt);
+                    }
+                }
+                _ if !asked => {}
+                _ if failed => self
+                    .island
+                    .toast(tr("Couldn't reach GitHub"), icon::WARNING_CIRCLE),
+                _ => self
+                    .island
+                    .toast(tr("You have the latest version"), icon::CHECK_CIRCLE),
+            }
+        }
+        if self.updates.step() == Step::Ready && std::mem::take(&mut self.updates.restart) {
+            if self.pb.current.is_none() {
+                self.restart(ctx);
+            } else {
+                self.island.toast(
+                    tr("The update is ready. Restart GStream in Settings › Updates."),
+                    icon::CHECK_CIRCLE,
+                );
+            }
+        }
+    }
+
+    fn after_update(&mut self, ctx: &egui::Context) {
+        /// By then the window has really shown something.
+        const SURE: u8 = 3;
+        if self.updated.is_none() {
+            return;
+        }
+        if self.frames < SURE {
+            self.frames += 1;
+            if self.frames == SURE {
+                update::works(self.updated == Some(true));
+            }
+            ctx.request_repaint();
+        } else if matches!(self.gate, Gate::In(_)) {
+            let (text, glyph) = if self.updated.take() == Some(true) {
+                let version = [("version", &update::VERSION as &dyn std::fmt::Display)];
+                (
+                    tr_with("GStream was updated to {version}", &version),
+                    icon::CHECK_CIRCLE,
+                )
+            } else {
+                (
+                    tr("The update didn't work, so the version from before is back.").to_owned(),
+                    icon::WARNING_CIRCLE,
+                )
+            };
+            self.island.toast(text, glyph);
+        }
+    }
+
+    fn restart(&mut self, ctx: &egui::Context) {
+        if self.updates.hand_over() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
         }
     }
 
@@ -1113,10 +1174,6 @@ fn is_fullscreen(ctx: &egui::Context) -> bool {
 fn connect(rt: &Rt, client: &Client) -> Load<(User, Vec<Item>)> {
     let c = client.clone();
     rt.load(async move { tokio::try_join!(c.me(), c.views()) })
-}
-
-fn check_update(rt: &Rt) -> Load<Option<(String, String)>> {
-    rt.load(gstream_api::newer_release(REPO, env!("CARGO_PKG_VERSION")))
 }
 
 impl eframe::App for App {
@@ -1159,6 +1216,8 @@ impl eframe::App for App {
             crate::ui::tor::corner(&ctx, &mut self.cfg.tor);
         }
         crate::i18n::set(self.cfg.language);
+        crate::stupid::set(self.cfg.stupid);
+        self.after_update(&ctx);
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         w::set_card_size(self.cfg.card_size);
         self.images.begin_frame(ctx.input(|i| i.time));

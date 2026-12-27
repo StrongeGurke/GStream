@@ -384,7 +384,7 @@ impl VideoUi {
         ];
         for (n, key) in digits.into_iter().enumerate() {
             if pressed(key) {
-                pb.seek(pb.duration() * n as f64 / 10.0);
+                pb.seek_near(pb.duration() * n as f64 / 10.0);
             }
         }
     }
@@ -688,7 +688,7 @@ impl VideoUi {
         if (b.response.drag_stopped() || b.response.clicked())
             && let Some(f) = b.pointer
         {
-            pb.seek(f64::from(f) * duration);
+            pb.seek_near(f64::from(f) * duration);
         }
     }
 

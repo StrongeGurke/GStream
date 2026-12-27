@@ -621,7 +621,7 @@ impl Island {
             egui::Id::unique("bubble"),
         ));
         p.multiply_opacity(k);
-        let g = layout(&p, text, semibold(13.5), TEXT, 420.0, 2);
+        let g = layout(&p, text, semibold(13.5), TEXT, 420.0, 5);
         let size = vec2(g.size().x + 62.0, g.size().y + 22.0);
         let top = below.bottom() - size.y + k * (size.y + 10.0);
         let rect = Rect::from_min_size(pos2(below.center().x - size.x / 2.0, top), size);

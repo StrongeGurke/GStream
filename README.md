@@ -26,6 +26,8 @@ the screen. True black for OLED displays, with a navigation island that grows, s
 
 There is also a portable zip: unpack it and start `GStream.exe`.
 
+Versions after 0.4.0 update themselves under **Settings → Updates**. 0.4.0 and older need the installer once more.
+
 The files are not code-signed yet, so Windows SmartScreen may warn on first start. You can compare the
 download with `SHA256SUMS.txt` in the release.
 
@@ -57,6 +59,7 @@ download with `SHA256SUMS.txt` in the release.
 **Together and everywhere**
 - SyncPlay groups
 - Control other Jellyfin apps, or let them control GStream
+- **Trakt** through the plugin of your server: settings, sync, ratings and recommendations
 - Windows media keys, media overlay and taskbar progress
 - English, German, French and Spanish
 - Several servers and accounts
@@ -98,7 +101,7 @@ not been tested yet, and neither have HDR displays. Live TV was tested with an e
 
 ## Privacy
 
-GStream talks to your Jellyfin server and, if update checks are on, to the GitHub releases API. There is no
+GStream talks to your Jellyfin server and, if update checks are on or you install an update, to GitHub. There is no
 telemetry. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
 handed to the Discord app on your PC, if you turn it on. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
 are not stored.

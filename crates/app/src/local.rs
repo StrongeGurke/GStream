@@ -71,7 +71,7 @@ impl Copy {
                 // folder travels as a variable, which keeps special characters harmless.
                 let reset = if purge { " --reset" } else { "" };
                 let script = format!(
-                    r#"/d /c "start "" /wait "%GS_DIR%\GStream.exe" --wait {pid}{reset} && del /q {FILES} & rd "%GS_DIR%\licenses" & rd "%GS_DIR%""#
+                    r#"/d /c "start "" /wait "%GS_DIR%\GStream.exe" --wait {pid}{reset} && del /q {FILES} & rd "%GS_DIR%\licenses" & rd /s /q "%GS_DIR%\.update" & rd "%GS_DIR%""#
                 );
                 Command::new("cmd.exe")
                     .raw_arg(script)

@@ -21,6 +21,7 @@ mod recovery;
 mod resolve;
 mod secrets;
 mod session;
+mod stupid;
 mod sync;
 mod system;
 mod task;
@@ -28,6 +29,7 @@ mod taskbar;
 mod theme;
 mod tor;
 mod ui;
+mod update;
 
 use eframe::egui;
 use eframe::egui_wgpu::{self, wgpu};
@@ -50,6 +52,21 @@ fn main() -> eframe::Result {
         config::Config::reset();
     }
     if has("--wait").or(has("--reset")).is_some() {
+        return Ok(());
+    }
+    if let Some(i) = has(update::HELPER) {
+        if let Some(pid) = args.get(i + 1).and_then(|p| p.parse().ok()) {
+            update::helper(pid);
+        }
+        return Ok(());
+    }
+    // How the update went that started this process.
+    let updated = match (has(update::UPDATED), has(update::FAILED)) {
+        (Some(_), _) => Some(true),
+        (_, Some(_)) => Some(false),
+        _ => None,
+    };
+    if updated.is_none() && !update::settle() {
         return Ok(());
     }
     start_log();
@@ -97,7 +114,7 @@ fn main() -> eframe::Result {
             let hwnd = w.hwnd.get() as *mut std::ffi::c_void;
             system::black_frame(hwnd);
             system::animate_window(hwnd, !cfg.reduce_motion);
-            Ok(Box::new(app::App::new(cc, hwnd, cfg)?))
+            Ok(Box::new(app::App::new(cc, hwnd, cfg, updated)?))
         }),
     );
     if let Err(e) = &result {

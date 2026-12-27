@@ -4,10 +4,10 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use gstream_api::Error;
-use gstream_api::models::{Item, Kind, Recommendation};
+use gstream_api::models::{Item, Kind, Recommendation, SyncGroup};
 
 use super::widgets::{Art, carousel, failed, layout, pill, runtime, shadowed, spinner};
-use crate::cx::{Action, Cx, Route};
+use crate::cx::{Action, Cx, Dialog, Route};
 use crate::task::Load;
 use crate::theme::{self, BG, MARGIN, MUTED, TEXT, alpha, display, regular, semibold};
 
@@ -19,6 +19,8 @@ pub struct Home {
     resume: Load<Vec<Item>>,
     next_up: Load<Vec<Item>>,
     reading: Load<Vec<Item>>,
+    /// SyncPlay groups that could be joined.
+    groups: Load<Vec<SyncGroup>>,
     latest: Vec<(Item, Load<Vec<Item>>)>,
     recommended: Load<Vec<Recommendation>>,
     // Shown until the refreshed lists arrive, so rows don't flicker.
@@ -33,6 +35,10 @@ impl Home {
     fn refresh(&mut self, cx: &Cx) {
         let c = cx.client.clone();
         self.resume = cx.rt.fetch(async move { c.resume(24).await });
+        if cx.me.policy.sync_play_access != "None" {
+            let c = cx.client.clone();
+            self.groups = cx.rt.fetch(async move { c.sync_groups().await });
+        }
         let c = cx.client.clone();
         self.next_up = cx.rt.fetch(async move { c.next_up(None, 24).await });
         if cx.views.iter().any(|v| v.collection_type == "books") {
@@ -88,6 +94,7 @@ impl Home {
             self.shown.2 = v;
         }
         self.recommended.poll();
+        self.groups.poll();
         for (_, l) in &mut self.latest {
             l.poll();
         }
@@ -117,6 +124,7 @@ impl Home {
                 } else {
                     ui.add_space(theme::TOP);
                 }
+                self.together(ui, cx);
                 carousel(ui, cx, tr("Continue watching"), &self.shown.0, Art::Wide);
                 if rows.reading {
                     let title = tr("Continue reading and listening");
@@ -154,6 +162,22 @@ impl Home {
                 }
                 super::widgets::page_end(ui);
             });
+    }
+
+    /// Says that others are watching together, where nobody has to look for it.
+    fn together(&self, ui: &mut Ui, cx: &mut Cx) {
+        let Some(groups) = self.groups.ready().filter(|g| !g.is_empty()) else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(MARGIN);
+            for g in groups.iter().take(3) {
+                let text = tr_with("Watch together: {name}", &[("name", &g.group_name)]);
+                if pill(ui, icon::USERS_THREE, &text, false).clicked() {
+                    cx.act(Action::Dialog(Dialog::SyncPlay));
+                }
+            }
+        });
     }
 
     fn hero(&mut self, ui: &mut Ui, cx: &mut Cx) {

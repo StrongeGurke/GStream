@@ -76,6 +76,7 @@ pub struct Env<'a> {
     pub images: &'a mut Images,
     pub cfg: &'a mut Config,
     pub gpus: &'a [Gpu],
+    pub updates: &'a mut crate::update::Updater,
     pub actions: &'a mut Vec<Action>,
 }
 
@@ -119,11 +120,13 @@ impl Session {
 
     pub fn go(&mut self, route: Route) {
         // The check belongs into settings that may be open already.
-        if matches!(route, Route::Analyzer | Route::Tor | Route::Discord)
-            && self
-                .pages
-                .last()
-                .is_some_and(|p| matches!(p.view, View::Settings(_)))
+        if matches!(
+            route,
+            Route::Analyzer | Route::Tor | Route::Discord | Route::Updates
+        ) && self
+            .pages
+            .last()
+            .is_some_and(|p| matches!(p.view, View::Settings(_)))
         {
             self.pages.pop();
         }
@@ -239,6 +242,12 @@ impl Session {
                 String::new(),
                 false,
             ),
+            Route::Updates => (
+                View::Settings(Box::new(Settings::updates())),
+                tr("Settings").into(),
+                String::new(),
+                false,
+            ),
             Route::NowPlaying => (
                 View::NowPlaying(NowPlaying::default()),
                 tr("Now playing").into(),
@@ -326,6 +335,7 @@ impl Session {
             playing,
             gpus: env.gpus,
             epoch: self.epoch,
+            updates: env.updates,
             actions: env.actions,
         }
     }
@@ -545,7 +555,9 @@ impl Session {
         while let Ok(e) = self.events.try_recv() {
             self.on_event(e, now, rt, cfg, pb, island, actions);
         }
-        self.sync.tick(rt, &self.client, cfg, pb);
+        if let Some(text) = self.sync.tick(rt, &self.client, cfg, pb) {
+            island.toast(text, icon::WARNING_CIRCLE);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -564,10 +576,11 @@ impl Session {
                 // The server forgets capabilities together with the session.
                 let c = self.client.clone();
                 rt.spawn(async move { drop(c.announce().await) });
+                self.sync.reconnected(rt, &self.client);
             }
             ServerEvent::Disconnected => {
                 if self.sync.active() {
-                    self.sync = Sync::default();
+                    self.sync.lost();
                     (pb.group, pb.playlist_item, pb.hold) = (None, None, false);
                     island.toast(tr("Lost connection to the group"), icon::WARNING_CIRCLE);
                 }

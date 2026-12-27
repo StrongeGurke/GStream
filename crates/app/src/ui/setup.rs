@@ -339,6 +339,7 @@ impl Setup {
                     settings::scale(ui, cfg);
                     let motion = tr("Less movement, for comfort or on slow PCs.");
                     switch(ui, tr("Reduce motion"), motion, &mut cfg.reduce_motion);
+                    settings::stupid_mode(ui, cfg);
                 });
                 rise(ui, t, 2, |ui| {
                     let github = tr("Asks GitHub for the latest version number, once per start.");

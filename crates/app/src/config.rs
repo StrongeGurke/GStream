@@ -23,6 +23,8 @@ pub struct Account {
     pub conversion: Conversion,
     /// Result of the last server check.
     pub checked: Option<String>,
+    /// Connected to trakt.tv when GStream last looked, for the entry in menus.
+    pub trakt: bool,
 }
 
 impl Account {
@@ -56,11 +58,15 @@ pub struct Config {
     pub skip_back: u32,
     pub skip_forward: u32,
     pub language: Language,
+    /// Explains things a second time, very simply.
+    pub stupid: bool,
     pub ui_scale: f32,
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
     pub taskbar_progress: bool,
     pub check_updates: bool,
+    /// Load and check a new version without being asked. Installing always takes a click.
+    pub prepare_updates: bool,
     /// Space for posters and backdrops on disk.
     pub artwork_mb: u32,
     /// Tell Windows what is playing.
@@ -166,11 +172,13 @@ impl Default for Config {
             skip_back: 10,
             skip_forward: 30,
             language: Language::English,
+            stupid: false,
             ui_scale: 1.0,
             reduce_motion: false,
             start_fullscreen: false,
             taskbar_progress: true,
             check_updates: true,
+            prepare_updates: false,
             artwork_mb: 400,
             show_titles: true,
             share_device_name: true,

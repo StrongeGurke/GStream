@@ -54,6 +54,44 @@ pub fn ring(p: &Painter, id: Id, center: Pos2, radius: f32, s: &Sign) {
     symbol::paint(p, center, s.glyph, regular(radius * 0.95), color);
 }
 
+/// State and explanation, with buttons below.
+pub fn headline(
+    ui: &mut Ui,
+    id: &str,
+    sign: &Sign,
+    title: &str,
+    detail: &str,
+    buttons: impl FnOnce(&mut Ui),
+) {
+    egui::Frame::NONE
+        .fill(theme::SURFACE)
+        .corner_radius(22.0)
+        .inner_margin(egui::Margin::same(20))
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            let room = width - 74.0;
+            let p = ui.painter().clone();
+            let head = w::layout(&p, title, display(18.0), TEXT, room, 2);
+            let text = w::layout(&p, detail, regular(13.0), MUTED, room, 6);
+            let block = head.size().y + 4.0 + text.size().y;
+            let (rect, r) = ui.allocate_exact_size(vec2(width, block.max(58.0)), Sense::hover());
+            r.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{title}. {detail}"))
+            });
+            let at = pos2(rect.left() + 28.0, rect.center().y);
+            ring(&p, Id::unique(id), at, 26.0, sign);
+            let at = pos2(rect.left() + 74.0, rect.center().y - block / 2.0);
+            let below = at + vec2(0.0, head.size().y + 4.0);
+            p.galley(at, head, TEXT);
+            p.galley(below, text, MUTED);
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.add_space(74.0);
+                buttons(ui);
+            });
+        });
+}
+
 /// State, explanation and the switch.
 pub fn card(
     ui: &mut Ui,
