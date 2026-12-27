@@ -166,6 +166,11 @@ impl Config {
 
     /// Removes everything GStream has stored on this PC. Used by the uninstaller.
     pub fn reset() {
+        // A development build must never wipe the data of an installed GStream.
+        if cfg!(debug_assertions) && std::env::var_os("GSTREAM_PROFILE").is_none() {
+            log::warn!("reset needs GSTREAM_PROFILE in development builds");
+            return;
+        }
         let path = Self::path();
         // Only read, `load` would create a new file.
         let cfg: Option<Self> = std::fs::read(&path)

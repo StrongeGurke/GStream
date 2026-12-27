@@ -186,6 +186,9 @@ fn private_words(cfg: &Config) -> Vec<String> {
     out
 }
 
+/// Must not contain anything that separates words, or the rest of an address would survive.
+const HIDDEN: &str = "***";
+
 /// Removes addresses, long ids and the given words from a line.
 fn redact(line: &str, private: &[String]) -> String {
     let mut text = line.to_owned();
@@ -194,8 +197,8 @@ fn redact(line: &str, private: &[String]) -> String {
         let needle = w.to_ascii_lowercase();
         let mut from = 0;
         while let Some(i) = text[from..].to_ascii_lowercase().find(&needle) {
-            text.replace_range(from + i..from + i + needle.len(), "<private>");
-            from += i + "<private>".len();
+            text.replace_range(from + i..from + i + needle.len(), HIDDEN);
+            from += i + HIDDEN.len();
         }
     }
     let end = |c: char| c.is_whitespace() || "\"'()<>,".contains(c);
@@ -214,7 +217,7 @@ fn redact_word(word: &str) -> String {
             w.split('.').count() == 4 && w.split('.').all(|p| p.parse::<u8>().is_ok())
         });
     if address {
-        return "<address>".into();
+        return HIDDEN.into();
     }
     let secret =
         |p: &str| p.len() >= 20 && p.contains(|c: char| c.is_ascii_digit()) && !p.contains(':');
@@ -222,7 +225,7 @@ fn redact_word(word: &str) -> String {
         .map(|p| {
             let value = p.trim_end_matches(['=', '/', '\\', '&', '?', ';']);
             if secret(value) {
-                format!("<id>{}", &p[value.len()..])
+                format!("{HIDDEN}{}", &p[value.len()..])
             } else {
                 p.to_owned()
             }
