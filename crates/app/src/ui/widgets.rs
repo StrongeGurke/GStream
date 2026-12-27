@@ -453,7 +453,25 @@ pub fn input(
 
 // --- States ---
 
+/// For pages that load. Stays away at first: most answers are there before it would be more than
+/// a flicker.
 pub fn spinner(ui: &mut Ui) {
+    const PATIENCE: f64 = 0.4;
+    let now = ui.input(|i| i.time);
+    let id = Id::unique("spinner");
+    let (since, last) = ui.data(|d| d.get_temp(id)).unwrap_or((now, now));
+    // Not asked for in a while, so this is another wait.
+    let since = if now - last > 2.0 * PATIENCE {
+        now
+    } else {
+        since
+    };
+    ui.data_mut(|d| d.insert_temp::<(f64, f64)>(id, (since, now)));
+    if now - since < PATIENCE {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+        return;
+    }
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.4).clamp(20.0, 320.0));
         let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
