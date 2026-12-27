@@ -7,6 +7,7 @@ mod book;
 mod caps;
 mod config;
 mod cx;
+mod discord;
 #[cfg(debug_assertions)]
 mod drive;
 mod finder;
@@ -15,6 +16,7 @@ mod i18n;
 mod images;
 mod local;
 mod playback;
+mod presence;
 mod recovery;
 mod resolve;
 mod secrets;

@@ -1661,7 +1661,11 @@ mod tests {
                 method,
                 (PlayMethod::DirectPlay, gstream_api::Delivery::Relay)
             );
-            assert!(c.assistant.tried.is_empty() && !c.stream.unconfirmed);
+            let tried = &c.assistant.tried;
+            assert!(
+                tried.is_empty() && !c.stream.unconfirmed,
+                "{name}: {tried:?}"
+            );
             let streams = c.stream.source.media_streams.clone();
             let duration = pb.state.duration;
 

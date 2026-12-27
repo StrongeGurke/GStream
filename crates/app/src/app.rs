@@ -60,6 +60,7 @@ pub struct App {
     images: Images,
     gpus: Vec<Gpu>,
     logo: egui::TextureHandle,
+    discord: crate::discord::Feed,
     gate: Gate,
     pb: Playback,
     island: Island,
@@ -161,6 +162,7 @@ impl App {
             cfg,
             gpus,
             logo,
+            discord: Default::default(),
             gate: Gate::Login(Box::default()),
             island: Island::default(),
             video: VideoUi::default(),
@@ -904,6 +906,8 @@ impl App {
             &mut self.actions,
         );
         self.media(&session.client);
+        let player = Some((&session.client, &self.pb));
+        self.discord.tick(&self.rt, &self.cfg.discord, player);
         if !was_playing && self.pb.is_video() {
             self.place = Place::Full;
             self.video.wake(now);
@@ -1138,6 +1142,8 @@ impl eframe::App for App {
             let Gate::In(mut session) = gate else { return };
             self.tick(ctx, &mut session);
             self.gate = Gate::In(session);
+        } else {
+            self.discord.tick(&self.rt, &self.cfg.discord, None);
         }
         self.taskbar.update(self.cfg.taskbar_progress, &self.pb);
         self.housekeeping(ctx);
@@ -1219,6 +1225,8 @@ impl eframe::App for App {
         if !self.leaving {
             self.save();
         }
+        // What was playing must not stay on the profile.
+        let _ = self.rt.finish(self.discord.close());
         if let Gate::In(s) = &self.gate {
             if s.sync.active() {
                 let _ = self.rt.finish(s.client.sync_command("Leave"));

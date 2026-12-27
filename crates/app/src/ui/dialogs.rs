@@ -167,6 +167,7 @@ impl DialogState {
             Dialog::Overview(title, _) => title,
             Dialog::Shortcuts => tr("Keyboard shortcuts"),
             Dialog::Tor => tr("Tor mode"),
+            Dialog::Discord => "Discord",
             Dialog::Erase(kind) => privacy::title(*kind),
             Dialog::Report(_) => tr("Diagnostic report"),
         }
@@ -181,6 +182,7 @@ impl DialogState {
             Dialog::AddToCollection(item) => self.add_to(ui, cx, "BoxSet", vec![item.id]),
             Dialog::Password => self.password(ui, cx),
             Dialog::Tor => super::tor::panel(ui, cx),
+            Dialog::Discord => super::discord::panel(ui, cx),
             Dialog::EditPlaylist(item) => self.edit_playlist(ui, cx, &item),
             Dialog::EditCollection(item) => {
                 let admin = cx.me.policy.is_administrator;

@@ -265,6 +265,32 @@ impl Client {
         self.get(&format!("/Items/{id}"), &self.user_query()).await
     }
 
+    /// Everything an item is in, up to its library.
+    pub async fn ancestors(&self, id: &str) -> Result<Vec<Item>> {
+        self.get(&format!("/Items/{id}/Ancestors"), &self.user_query())
+            .await
+    }
+
+    /// Where on the internet the server would get a cover from. These are addresses of databases
+    /// such as TMDB, not of the server. Nothing is downloaded.
+    pub async fn public_covers(&self, id: &str) -> Result<Vec<String>> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Images {
+            #[serde(default)]
+            images: Vec<Image>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Image {
+            #[serde(default)]
+            url: Option<String>,
+        }
+        let q = [("type", "Primary".into()), ("limit", "3".into())];
+        let found: Images = self.get(&format!("/Items/{id}/RemoteImages"), &q).await?;
+        Ok(found.images.into_iter().filter_map(|i| i.url).collect())
+    }
+
     /// In the given order; ids that no longer exist are skipped.
     pub async fn items_by_id(&self, ids: &[String]) -> Result<Vec<Item>> {
         let mut out = Vec::new();

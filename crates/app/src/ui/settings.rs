@@ -27,6 +27,7 @@ enum Section {
     Account,
     Privacy,
     Tor,
+    Discord,
     Data,
     About,
 }
@@ -67,6 +68,13 @@ impl Settings {
         }
     }
 
+    pub fn discord() -> Self {
+        Self {
+            section: Section::Discord,
+            ..Self::default()
+        }
+    }
+
     /// `decoder` describes what the last video used.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         let before = cx.cfg.clone();
@@ -83,6 +91,7 @@ impl Settings {
                 (Section::Account, tr("Account")),
                 (Section::Privacy, tr("Privacy")),
                 (Section::Tor, "Tor"),
+                (Section::Discord, "Discord"),
                 (Section::Data, tr("Data")),
                 (Section::About, tr("About")),
             ];
@@ -123,6 +132,7 @@ impl Settings {
                     }
                     Section::Privacy => privacy::privacy(ui, cx),
                     Section::Tor => super::tor::settings(ui, cx),
+                    Section::Discord => super::discord::settings(ui, cx),
                     Section::Data => self.data.show(ui, cx, decoder),
                     Section::About => about(ui, cx),
                 },

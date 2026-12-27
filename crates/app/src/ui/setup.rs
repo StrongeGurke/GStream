@@ -22,12 +22,13 @@ use crate::secrets;
 use crate::task::{Load, Rt};
 use crate::theme::{self, FAINT, GREEN, MUTED, Spring, TEXT, display, regular, semibold};
 
-const STEPS: [&str; 6] = [
+const STEPS: [&str; 7] = [
     mark("Welcome"),
     mark("Your server"),
     mark("Your hardware"),
     mark("Playback"),
     mark("Look & privacy"),
+    "Discord",
     mark("All set"),
 ];
 const SERVER: u8 = 1;
@@ -329,7 +330,9 @@ impl Setup {
                 intro(
                     ui,
                     tr("Yours, and private"),
-                    tr("GStream talks to your server only. Whatever goes beyond that is up to you."),
+                    tr(
+                        "GStream talks to your server only. Whatever goes beyond that is up to you.",
+                    ),
                 );
                 rise(ui, t, 1, |ui| {
                     settings::language(ui, cfg);
@@ -349,6 +352,16 @@ impl Setup {
                         &mut cfg.show_titles,
                     );
                 });
+            }
+            5 => {
+                intro(
+                    ui,
+                    tr("Show friends what you play?"),
+                    tr(
+                        "Discord can show it on your profile. It's off until you turn it on, and you decide what is in it. Everything can be changed later.",
+                    ),
+                );
+                rise(ui, t, 1, |ui| super::discord::setup(ui, &mut cfg.discord));
             }
             _ => summary(ui, cfg, t, go),
         }
@@ -492,6 +505,7 @@ fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
             ),
             4,
         ),
+        ("Discord", on(cfg.discord.enabled).to_owned(), 5),
     ];
     for (i, (title, value, step)) in rows.iter().enumerate() {
         rise(ui, t, i + 1, |ui| {

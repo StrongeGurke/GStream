@@ -32,6 +32,8 @@ pub enum Route {
     Analyzer,
     /// Settings, at Tor mode.
     Tor,
+    /// Settings, at what Discord shows.
+    Discord,
     NowPlaying,
 }
 
@@ -59,6 +61,7 @@ pub enum Dialog {
     Report(String),
     Shortcuts,
     Tor,
+    Discord,
 }
 
 #[derive(Clone, Debug)]

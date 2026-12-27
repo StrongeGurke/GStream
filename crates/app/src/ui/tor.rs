@@ -1,18 +1,18 @@
 //! Shows how Tor mode is doing and switches it: in the settings, the island and before sign-in.
 
 use eframe::egui::{
-    self, Align2, Area, Color32, Id, Order, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke,
-    Ui, Vec2, pos2, vec2,
+    self, Align2, Area, Color32, Id, Order, Pos2, RichText, Sense, Ui, Vec2, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use gstream_api::net;
 
 use super::settings::{row, switch};
-use super::widgets::{self as w, pill, toggle};
-use super::{motion, symbol};
+use super::status::{self, Sign, ring};
+use super::symbol;
+use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx};
 use crate::i18n::{tr, tr_with};
-use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, TEXT, display, regular, semibold};
+use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, TEXT, regular, semibold};
 use crate::tor::{self, Status, TorMode, Trouble};
 
 pub fn title(s: Status) -> String {
@@ -85,81 +85,32 @@ fn glyph(s: Status) -> &'static str {
     }
 }
 
-/// Fades to a new color. Only paints again while it moves.
-fn fade(p: &Painter, id: Id, goal: Color32) -> Color32 {
-    let t = motion::secs(0.35);
-    let part = |i: usize, v: u8| {
-        let id = id.with(("color", i));
-        p.ctx().animate_value_with_time(id, f32::from(v), t) as u8
-    };
-    let [r, g, b, _] = goal.to_array();
-    Color32::from_rgb(part(0, r), part(1, g), part(2, b))
-}
-
-/// Progress as a ring around the symbol.
-fn ring(p: &Painter, id: Id, center: Pos2, radius: f32, s: Status) {
-    let color = fade(p, id, color(s));
-    let width = (radius * 0.09).max(1.6);
-    p.circle_filled(center, radius, theme::alpha(color, 0.09));
-    p.circle_stroke(
-        center,
-        radius,
-        Stroke::new(width, theme::alpha(color, 0.18)),
-    );
-    let goal = match s {
-        Status::Connecting(k) => k,
-        Status::Connected(_) => 1.0,
-        _ => 0.0,
-    };
-    let k = p
-        .ctx()
-        .animate_value_with_time(id.with("arc"), goal, motion::secs(0.6));
-    if matches!(s, Status::Checking) && !motion::still() {
-        w::spin(p, center, radius, color);
-    } else if k > 0.005 {
-        let steps = (k * 64.0).ceil() as usize;
-        let points: Vec<Pos2> = (0..=steps)
-            .map(|i| {
-                let a = std::f32::consts::TAU * k * i as f32 / steps as f32;
-                center + radius * vec2(a.sin(), -a.cos())
-            })
-            .collect();
-        p.add(Shape::line(points, Stroke::new(width, color)));
+fn sign(s: Status) -> Sign {
+    Sign {
+        color: color(s),
+        glyph: glyph(s),
+        progress: match s {
+            Status::Connecting(k) => k,
+            Status::Connected(_) => 1.0,
+            _ => 0.0,
+        },
+        busy: matches!(s, Status::Checking),
     }
-    symbol::paint(p, center, glyph(s), regular(radius * 0.95), color);
 }
 
 /// State, explanation and the switch.
 pub fn card(ui: &mut Ui, mode: &mut TorMode) {
     let s = tor::status();
-    egui::Frame::NONE
-        .fill(theme::SURFACE)
-        .corner_radius(22.0)
-        .inner_margin(egui::Margin::same(20))
-        .show(ui, |ui| {
-            let id = Id::unique("tor-card");
-            let width = ui.available_width();
-            let room = width - 74.0 - 66.0;
-            let p = ui.painter().clone();
-            let head = w::layout(&p, &title(s), display(18.0), TEXT, room, 2);
-            let text = w::layout(&p, &detail(s), regular(13.0), MUTED, room, 6);
-            let height = (head.size().y + 4.0 + text.size().y).max(58.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let center = pos2(rect.left() + 28.0, rect.center().y);
-            ring(&p, id, center, 26.0, s);
-            let block = head.size().y + 4.0 + text.size().y;
-            let at = pos2(rect.left() + 74.0, rect.center().y - block / 2.0);
-            let below = at + vec2(0.0, head.size().y + 4.0);
-            p.galley(at, head, TEXT);
-            p.galley(below, text, MUTED);
-            let label = format!("{}. {}", title(s), detail(s));
-            ui.interact(rect.with_max_x(rect.right() - 60.0), id, Sense::hover())
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-            let right = Rect::from_min_max(pos2(rect.right() - 60.0, rect.top()), rect.max);
-            let layout = egui::Layout::right_to_left(egui::Align::Center);
-            let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right).layout(layout));
-            toggle(&mut side, &mut mode.enabled, tr("Tor mode"));
-        });
+    let on = &mut mode.enabled;
+    status::card(
+        ui,
+        "tor",
+        &sign(s),
+        &title(s),
+        &detail(s),
+        on,
+        tr("Tor mode"),
+    );
 }
 
 /// What to do about the state, if anything.
@@ -324,7 +275,13 @@ pub fn corner(ctx: &egui::Context, mode: &mut TorMode) {
             let t = ui.ctx().animate_bool(r.id, r.hovered());
             p.rect_filled(rect, 19.0, theme::RAISED.lerp_to_gamma(theme::HOVER, t));
             let id = Id::unique("tor-corner-ring");
-            ring(&p, id, pos2(rect.left() + 20.0, rect.center().y), 11.0, s);
+            ring(
+                &p,
+                id,
+                pos2(rect.left() + 20.0, rect.center().y),
+                11.0,
+                &sign(s),
+            );
             p.galley(
                 pos2(rect.left() + 40.0, rect.center().y - g.size().y / 2.0),
                 g,
@@ -354,7 +311,7 @@ pub fn badge(ui: &mut Ui) -> egui::Response {
         19.0,
         theme::alpha(Color32::from_white_alpha(28), t),
     );
-    ring(p, Id::unique("tor-badge"), rect.center(), 12.5, s);
+    ring(p, Id::unique("tor-badge"), rect.center(), 12.5, &sign(s));
     w::focus_ring(p, &r, rect, 19.0);
     let text = title(s);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
@@ -368,7 +325,13 @@ pub fn waiting(ui: &mut Ui) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
         let (r, _) = ui.allocate_exact_size(Vec2::splat(84.0), Sense::hover());
-        ring(ui.painter(), Id::unique("tor-waiting"), r.center(), 34.0, s);
+        ring(
+            ui.painter(),
+            Id::unique("tor-waiting"),
+            r.center(),
+            34.0,
+            &sign(s),
+        );
         ui.add_space(8.0);
         ui.label(RichText::new(title(s)).font(semibold(19.0)));
         ui.label(RichText::new(detail(s)).color(MUTED));
@@ -379,7 +342,7 @@ pub fn waiting(ui: &mut Ui) {
 pub fn floating(ui: &mut Ui, center: Pos2) {
     let s = tor::status();
     let p = ui.painter();
-    ring(p, Id::unique("tor-floating"), center, 34.0, s);
+    ring(p, Id::unique("tor-floating"), center, 34.0, &sign(s));
     let g = w::layout(p, &title(s), semibold(16.0), TEXT, 420.0, 2);
     let at = center + vec2(-g.size().x / 2.0, 52.0);
     w::shadowed(p, at, g, TEXT);

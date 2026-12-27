@@ -39,6 +39,7 @@ pub struct Config {
     /// Index into `accounts` to sign in with on start.
     pub active: Option<usize>,
     pub tor: crate::tor::TorMode,
+    pub discord: crate::presence::Discord,
     pub player: PlayerOptions,
     /// Equalizer presets of the user.
     pub presets: Vec<Preset>,
@@ -151,6 +152,7 @@ impl Default for Config {
             accounts: Vec::new(),
             active: None,
             tor: Default::default(),
+            discord: Default::default(),
             player: PlayerOptions::default(),
             presets: Vec::new(),
             quality: None,

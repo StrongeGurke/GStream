@@ -391,6 +391,40 @@ async fn through(p: &Proxy, host: &str, port: u16) -> std::io::Result<TcpStream>
     Ok(s)
 }
 
+/// Whether an address may be shown to strangers: encrypted, on the internet, without anything that
+/// looks like credentials, and not on the user's own server or a neighbour of it.
+pub fn is_public(link: &str, server: &str) -> bool {
+    let Ok(url) = Url::parse(link) else {
+        return false;
+    };
+    let Some(host) = url.domain() else {
+        return false;
+    };
+    let secret = |name: &str| {
+        let name = name.to_lowercase();
+        ["key", "token", "auth", "pass", "secret", "session", "sig"]
+            .iter()
+            .any(|w| name.contains(w))
+    };
+    // The last two labels, which is one more than needed for some countries. Better too strict.
+    let owner = |host: &str| {
+        let mut labels = host.trim_end_matches('.').rsplit('.');
+        (
+            labels.next().map(str::to_lowercase),
+            labels.next().map(str::to_lowercase),
+        )
+    };
+    let home = Url::parse(server).ok();
+    let home = home.as_ref().and_then(Url::host_str).map(owner);
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && !is_local(link)
+        && !host.ends_with(".onion")
+        && !url.query_pairs().any(|(name, _)| secret(&name))
+        && home != Some(owner(host))
+}
+
 /// Whether an address only means something inside the user's own network. Tor can't reach those.
 pub fn is_local(base: &str) -> bool {
     let Ok(url) = Url::parse(base) else {
@@ -434,6 +468,33 @@ pub fn is_exposed(base: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_harmless_links_are_public() {
+        let home = "https://jellyfin.example.com/jf";
+        for good in [
+            "https://image.tmdb.org/t/p/w500/abc.jpg",
+            "https://www.youtube.com/watch?v=abc",
+        ] {
+            assert!(is_public(good, home), "{good}");
+        }
+        for bad in [
+            "https://jellyfin.example.com/Items/1/Images/Primary",
+            "https://cdn.EXAMPLE.com/poster.jpg",
+            "http://image.tmdb.org/a.jpg",
+            "https://192.168.1.2/a.jpg",
+            "https://8.8.8.8/a.jpg",
+            "https://nas/a.jpg",
+            "https://me:pw@example.org/",
+            "https://example.org/a?api_key=1",
+            "https://example.org/a?X-Amz-Signature=1",
+            "file:///C:/films/a.jpg",
+            "C:\\films\\a.jpg",
+            "",
+        ] {
+            assert!(!is_public(bad, home), "{bad}");
+        }
+    }
 
     #[test]
     fn knows_addresses_of_the_home_network() {

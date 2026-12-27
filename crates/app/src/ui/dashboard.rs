@@ -253,13 +253,21 @@ impl Island {
         });
 
         rise(ui, t, 3, |ui| {
-            let on = cx.cfg.tor.enabled;
-            let status = super::tor::short(crate::tor::status());
-            if tile(ui, half, icon::SHIELD_CHECK, tr("Tor mode"), &status, on) {
-                // One click turns it on. Off needs a second one, there may be a reason for it.
-                cx.cfg.tor.enabled = true;
-                self.host(Dialog::Tor, true);
-            }
+            ui.horizontal(|ui| {
+                let on = cx.cfg.tor.enabled;
+                let status = super::tor::short(crate::tor::status());
+                if tile(ui, half, icon::SHIELD_CHECK, tr("Tor mode"), &status, on) {
+                    // One click turns it on. Off needs a second one, there may be a reason for it.
+                    cx.cfg.tor.enabled = true;
+                    self.host(Dialog::Tor, true);
+                }
+                let d = &cx.cfg.discord;
+                let on = d.enabled && !d.hush;
+                let status = super::discord::short(d);
+                if tile(ui, half, icon::DISCORD_LOGO, "Discord", status, on) {
+                    self.host(Dialog::Discord, true);
+                }
+            });
         });
 
         // --- Quick settings, unfolded on demand ---

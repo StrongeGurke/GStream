@@ -67,9 +67,7 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
     switch(
         ui,
         tr("GitHub, for updates"),
-        tr(
-            "One request per start for the latest version number.",
-        ),
+        tr("One request per start for the latest version number."),
         &mut cx.cfg.check_updates,
     );
 
