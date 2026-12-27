@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 **Watch together**
 - Groups show their members, their state and, if the server lets your account see it, the title and position. "Join and synchronize" takes you straight into what the others watch, without looking for it
@@ -21,6 +21,9 @@
 
 **Faster**
 - Films start and resume sooner, and jumps on the timeline take about half as long, with and without Tor mode
+
+**Reliability**
+- Failed updates retain their rollback backup until the previous version can be restored
 
 **Changed**
 - Tor mode has a look of its own: an onion that fills layer by layer while connecting, the way to your server and the state of the kill switch
