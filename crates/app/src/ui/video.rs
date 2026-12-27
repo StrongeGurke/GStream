@@ -123,6 +123,8 @@ impl VideoUi {
         let small = place != Place::Full;
         if surface.clicked() && place == Place::Mini {
             out.pip = true;
+        } else if surface.clicked() && Popup::is_any_open(ui.ctx()) {
+            // Only closes the menu.
         } else if surface.clicked() && loaded {
             pb.set_paused(!pb.state.paused);
             self.active_at = now;
@@ -677,6 +679,7 @@ impl VideoUi {
             let button = format!("{}  Second language at the top", icon::TRANSLATE);
             egui::containers::menu::SubMenuButton::new(button).ui(ui, |ui| {
                 ui.set_width(260.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
                 if choice(ui, "", "Off", on.is_none()) {
                     pb.set_second_subtitle(None);
                 }
@@ -977,6 +980,7 @@ pub fn sleep_menu(ui: &mut Ui, pb: &mut Playback) {
 }
 
 pub fn sleep_choices(ui: &mut Ui, pb: &mut Playback) {
+    ui.spacing_mut().item_spacing.y = 1.0;
     if choice(ui, "", "Off", pb.sleep.is_none()) {
         pb.sleep = None;
     }

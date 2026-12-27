@@ -178,7 +178,7 @@ def others():
             ffmpeg(song, "-f", "lavfi", "-i", f"sine={200 * n + 100}:d=30", "-metadata", f"title={album} Song {n}", "-metadata", "artist=Test Artist", "-metadata", "album_artist=Test Artist",
                    "-metadata", f"album={album} Album", "-metadata", f"track={n}", "-metadata", "genre=Test")
             song.with_suffix(".lrc").write_text("".join(f"[00:{i * 3:02}.00]Line {i + 1} of the lyrics\n" for i in range(10)))
-    ffmpeg(MEDIA / "books/Test Author/Audio Book/Audio Book.mp3", "-f", "lavfi", "-i", "sine=150:d=400", "-metadata", "title=Audio Book", "-metadata", "artist=Test Author")
+    ffmpeg(MEDIA / "books/Test Author/Audio Book/Audio Book.mp3", "-f", "lavfi", "-i", "sine=150:d=1500", "-metadata", "title=Audio Book", "-metadata", "artist=Test Author")
     comic = MEDIA / "books/Test Author/Comic/Comic.cbz"
     if not comic.exists():
         comic.parent.mkdir(parents=True, exist_ok=True)

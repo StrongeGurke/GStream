@@ -1327,7 +1327,12 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
             // The size would be that of the link.
             facts = vec!["Linked file".into()];
         } else if let Some(size) = s.size {
-            facts.push(format!("{:.2} GB", size as f64 / 1e9));
+            let size = size as f64;
+            facts.push(if size < 1e8 {
+                format!("{:.1} MB", size / 1e6)
+            } else {
+                format!("{:.2} GB", size / 1e9)
+            });
         }
         if let Some(b) = s.bitrate {
             facts.push(format!("{:.1} Mbps", b as f64 / 1e6));

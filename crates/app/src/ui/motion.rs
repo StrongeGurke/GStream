@@ -218,6 +218,8 @@ impl<'a> Menu<'a> {
             .filter(|g| frame <= g.frame + 1);
         let mut add = Some(add);
         let shown = self.popup.frame(Frame::NONE).width(self.width).show(|ui| {
+            // Lines submenus up with the other entries.
+            ui.spacing_mut().button_padding = vec2(13.0, 9.0);
             let g = grow.get_or_insert_with(|| Growth::new(self.button));
             g.origin = if self.context {
                 // The corner next to the pointer.
@@ -257,6 +259,7 @@ impl<'a> Menu<'a> {
             .interactable(false)
             .show(&ctx, |ui| {
                 egui::containers::menu::menu_style(ui.style_mut());
+                ui.spacing_mut().button_padding = vec2(13.0, 9.0);
                 Frame::NONE.show(ui, |ui| {
                     let anchor = side(g.full, g.origin);
                     g.paint(ui, false, LOOK, anchor, add);
