@@ -1,8 +1,8 @@
 //! Access tokens live in the Windows Credential Manager, encrypted per Windows user.
 
 use windows_sys::Win32::Security::Credentials::{
-    CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW,
-    CredWriteW,
+    CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredEnumerateW,
+    CredFree, CredReadW, CredWriteW,
 };
 
 fn target(account: &str) -> Vec<u16> {
@@ -47,6 +47,24 @@ pub fn load(account: &str) -> Option<String> {
 pub fn delete(account: &str) {
     // SAFETY: valid NUL-terminated name.
     unsafe { CredDeleteW(target(account).as_ptr(), CRED_TYPE_GENERIC, 0) };
+}
+
+/// Deletes all of GStream's entries, also ones no account refers to anymore.
+pub fn delete_all() {
+    let filter: Vec<u16> = "GStream/*\0".encode_utf16().collect();
+    let mut count = 0;
+    let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
+    // SAFETY: on success `list` holds `count` valid pointers until it is freed.
+    unsafe {
+        if CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut list) == 0 {
+            return;
+        }
+        for i in 0..count as usize {
+            let c = &**list.add(i);
+            CredDeleteW(c.TargetName, c.Type, 0);
+        }
+        CredFree(list.cast());
+    }
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ pub const MUTED: Color32 = Color32::from_rgb(163, 163, 170);
 pub const FAINT: Color32 = Color32::from_rgb(112, 112, 120);
 pub const ACCENT: Color32 = Color32::WHITE;
 pub const RED: Color32 = Color32::from_rgb(255, 82, 97);
+pub const AMBER: Color32 = Color32::from_rgb(255, 190, 92);
 pub const GREEN: Color32 = Color32::from_rgb(76, 217, 130);
 
 /// Height reserved for the island at the top of pages without a hero.

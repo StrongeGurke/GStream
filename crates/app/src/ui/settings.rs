@@ -3,6 +3,7 @@ use egui_phosphor::regular as icon;
 use gstream_player::{HwDecoder, Quality, Upscaler};
 
 use super::hardware::Optimizer;
+use super::privacy::{self, Data};
 use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
 use crate::config::{Config, SkipMode};
@@ -18,6 +19,8 @@ enum Section {
     Subtitles,
     Interface,
     Account,
+    Privacy,
+    Data,
     About,
 }
 
@@ -25,6 +28,7 @@ enum Section {
 pub struct Settings {
     section: Section,
     optimizer: Optimizer,
+    data: Data,
 }
 
 /// What `Quality: Automatic` means on this machine.
@@ -50,6 +54,8 @@ impl Settings {
                     (Section::Subtitles, "Subtitles"),
                     (Section::Interface, "Interface"),
                     (Section::Account, "Account"),
+                    (Section::Privacy, "Privacy"),
+                    (Section::Data, "Data"),
                     (Section::About, "About"),
                 ] {
                     if chip(ui, name, self.section == s).clicked() {
@@ -68,6 +74,8 @@ impl Settings {
                 Section::Subtitles => subtitles(ui, cx),
                 Section::Interface => interface(ui, cx),
                 Section::Account => account(ui, cx),
+                Section::Privacy => privacy::privacy(ui, cx),
+                Section::Data => self.data.show(ui, cx, decoder),
                 Section::About => about(ui, cx),
             }
         });
@@ -78,7 +86,7 @@ impl Settings {
 }
 
 /// A labelled row with its control on the right.
-fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
+pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
     egui::Frame::NONE
         .fill(theme::SURFACE)
         .corner_radius(18.0)
@@ -106,13 +114,13 @@ fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
         });
 }
 
-fn switch(ui: &mut Ui, title: &str, hint: &str, value: &mut bool) {
+pub fn switch(ui: &mut Ui, title: &str, hint: &str, value: &mut bool) {
     row(ui, title, hint, |ui| {
         toggle(ui, value, title);
     });
 }
 
-fn select<T: PartialEq + Copy>(
+pub fn select<T: PartialEq + Copy>(
     ui: &mut Ui,
     title: &str,
     hint: &str,
@@ -447,17 +455,6 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
         "Turns off page transitions, springs and the rotating spotlight.",
         &mut cx.cfg.reduce_motion,
     );
-    row(
-        ui,
-        "Artwork cache",
-        "Up to 400 MB of posters and backdrops. No media is ever stored.",
-        |ui| {
-            if pill(ui, icon::TRASH, "Clear", false).clicked() {
-                cx.images.clear_disk();
-                cx.act(Action::Toast("Artwork cache cleared".into()));
-            }
-        },
-    );
     row(ui, "Keyboard shortcuts", "", |ui| {
         if pill(ui, icon::KEYBOARD, "Show", false).clicked() {
             cx.act(Action::Dialog(Dialog::Shortcuts));
@@ -527,7 +524,7 @@ fn about(ui: &mut Ui, cx: &mut Cx) {
     row(
         ui,
         &format!("GStream {}", env!("CARGO_PKG_VERSION")),
-        "A native Jellyfin client. MIT licensed.",
+        "A native Jellyfin client by StrongeGurke. MIT licensed.",
         |ui| {
             if pill(ui, icon::GITHUB_LOGO, "GitHub", false).clicked() {
                 cx.act(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").into()));
@@ -536,12 +533,6 @@ fn about(ui: &mut Ui, cx: &mut Cx) {
                 cx.act(Action::CheckUpdates);
             }
         },
-    );
-    switch(
-        ui,
-        "Check for updates on start",
-        "Asks GitHub for the latest version. Nothing else is ever sent anywhere but to your server.",
-        &mut cx.cfg.check_updates,
     );
     let gpus = cx
         .gpus

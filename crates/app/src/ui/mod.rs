@@ -8,6 +8,7 @@ pub mod library;
 pub mod live;
 pub mod login;
 pub mod now_playing;
+pub mod privacy;
 pub mod search;
 pub mod settings;
 pub mod video;

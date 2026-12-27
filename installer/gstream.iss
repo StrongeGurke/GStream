@@ -46,11 +46,28 @@ Name: "{autodesktop}\GStream"; Filename: "{app}\GStream.exe"; Tasks: desktopicon
 Filename: "{app}\GStream.exe"; Description: "{cm:LaunchProgram,GStream}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+{ GStream starts the uninstaller itself and passes its process id: wait until it has closed. }
+function InitializeUninstall: Boolean;
+var
+  Code: Integer;
+  Pid: String;
+begin
+  Result := True;
+  Pid := ExpandConstant('{param:WAITPID|}');
+  if Pid <> '' then
+    Result := Exec(ExpandConstant('{app}\GStream.exe'), '--wait ' + Pid, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Code: Integer;
 begin
-  if (Step = usUninstall) and not UninstallSilent then
+  if Step <> usUninstall then
+    exit;
+  { "Complete uninstall" in the app, which has asked already. }
+  if ExpandConstant('{param:PURGE|0}') = '1' then
+    Exec(ExpandConstant('{app}\GStream.exe'), '--reset', '', SW_HIDE, ewWaitUntilTerminated, Code)
+  else if not UninstallSilent then
     if MsgBox('Also remove your GStream settings and saved sign-ins?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       Exec(ExpandConstant('{app}\GStream.exe'), '--reset', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

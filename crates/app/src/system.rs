@@ -141,3 +141,53 @@ pub fn screen_mode(device: &[u16; 32]) -> (u32, u32, u32) {
     unsafe { EnumDisplaySettingsW(device.as_ptr(), ENUM_CURRENT_SETTINGS, &raw mut mode) };
     (mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency)
 }
+
+/// For diagnostics, like `Windows 11 Pro, build 26100`.
+pub fn windows_version() -> String {
+    const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let get = |name| registry_string(KEY, name).unwrap_or_default();
+    let build = get("CurrentBuild");
+    // Microsoft never updated the product name in the registry.
+    let name = if build.parse::<u32>().is_ok_and(|b| b >= 22000) {
+        get("ProductName").replace("Windows 10", "Windows 11")
+    } else {
+        get("ProductName")
+    };
+    format!("{name}, build {build}")
+}
+
+/// The user's download folder, wherever they moved it.
+pub fn downloads() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath};
+    let mut path: *mut u16 = std::ptr::null_mut();
+    // SAFETY: on success `path` is a NUL-terminated string that we copy and then free.
+    unsafe {
+        let rc = SHGetKnownFolderPath(&FOLDERID_Downloads, 0, std::ptr::null_mut(), &raw mut path);
+        let out = (rc == 0 && !path.is_null()).then(|| {
+            let len = (0..).take_while(|i| *path.add(*i) != 0).count();
+            std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, len)).into()
+        });
+        CoTaskMemFree(path.cast());
+        out
+    }
+}
+
+/// Waits for another process to end. Returns false if it is still there after 30 seconds.
+pub fn wait_for_exit(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    // SAFETY: the handle is checked and closed; a missing process yields null.
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            return true;
+        }
+        let rc = WaitForSingleObject(process, 30_000);
+        CloseHandle(process);
+        rc != WAIT_TIMEOUT
+    }
+}

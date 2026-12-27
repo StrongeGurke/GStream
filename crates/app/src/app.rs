@@ -19,6 +19,7 @@ use souvlaki::{
 use crate::config::{Account, Config};
 use crate::cx::{Action, Dialog, Gpu, Route};
 use crate::images::Images;
+use crate::local::{Copy, Erase};
 use crate::playback::{Notice, Playback};
 use crate::resolve::Queue;
 use crate::session::{Env, Session};
@@ -71,6 +72,8 @@ pub struct App {
     update_asked: bool,
     /// Since when nobody can see the window.
     hidden_since: Option<Instant>,
+    /// The app removes itself, so nothing may be written on exit.
+    leaving: bool,
     /// Hidden for long enough that memory was given back.
     asleep: bool,
     #[cfg(debug_assertions)]
@@ -129,7 +132,7 @@ impl App {
             Load::Idle
         };
         let mut app = Self {
-            images: Images::new(rt.clone()),
+            images: Images::new(rt.clone(), cfg.artwork_mb),
             pb: Playback::new(rt.clone(), hwnd),
             rt,
             saved: cfg.clone(),
@@ -152,6 +155,7 @@ impl App {
             update_asked: false,
             hidden_since: None,
             asleep: false,
+            leaving: false,
             #[cfg(debug_assertions)]
             driver: crate::drive::Driver::new(&ctx),
         };
@@ -473,7 +477,10 @@ impl App {
                     let covered = self.pb.is_video() && self.place != Place::Mini;
                     let long = matches!(
                         d,
-                        Dialog::Overview(..) | Dialog::Shortcuts | Dialog::Subtitles(_)
+                        Dialog::Overview(..)
+                            | Dialog::Shortcuts
+                            | Dialog::Subtitles(_)
+                            | Dialog::Report(_)
                     );
                     if covered || long {
                         self.dialog = Some(DialogState::new(d));
@@ -512,6 +519,7 @@ impl App {
                     self.rt.spawn(async move { drop(c.logout().await) });
                     self.ask_login(None);
                 }
+                Action::Erase(kind) => self.erase(ctx, kind, &session.client),
                 Action::Configure(c) => session.configure(&self.rt, c),
                 Action::CheckUpdates => {
                     self.update_asked = true;
@@ -519,6 +527,62 @@ impl App {
                 }
                 Action::ToggleFullscreen => self.set_fullscreen(ctx, !is_fullscreen(ctx)),
                 Action::ToggleStats => self.video.stats = !self.video.stats,
+            }
+        }
+    }
+
+    // --- Local data ---
+
+    /// Tells the servers that the saved sign-ins are no longer in use.
+    fn revoke(&self) -> impl Future<Output = ()> + Send + 'static {
+        let clients: Vec<Client> = self
+            .cfg
+            .accounts
+            .iter()
+            .filter_map(|a| {
+                let token = secrets::load(&a.key())?;
+                let c = Client::new(&a.server, self.cfg.device()).ok()?;
+                Some(c.with_session(&token, &a.user_id))
+            })
+            .collect();
+        async move {
+            let mut all = tokio::task::JoinSet::new();
+            for c in clients {
+                all.spawn(async move { drop(c.logout().await) });
+            }
+            while all.join_next().await.is_some() {}
+        }
+    }
+
+    fn erase(&mut self, ctx: &egui::Context, kind: Erase, client: &Client) {
+        if kind != Erase::Data
+            && let Err(e) = Copy::detect().remove(kind == Erase::Everything)
+        {
+            log::warn!("could not start the removal: {e}");
+            self.island.toast(
+                "The removal could not be started. Nothing was deleted.",
+                icon::WARNING_CIRCLE,
+            );
+            return;
+        }
+        self.pb.stop(client);
+        match kind {
+            Erase::Data => {
+                self.rt.spawn(self.revoke());
+                self.images.release();
+                self.images.clear_disk();
+                Config::reset();
+                crate::local::clear_log();
+                self.cfg = Config::load();
+                self.images.set_limit(self.cfg.artwork_mb);
+                self.island = Island::default();
+                self.ask_login(None);
+            }
+            Erase::App => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Erase::Everything => {
+                let _ = self.rt.finish(self.revoke());
+                self.leaving = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         }
     }
@@ -600,16 +664,20 @@ impl App {
         };
         let state = &self.pb.state;
         if self.media_shown.0 != c.item.id {
-            let (title, sub) = labels(&c.item);
+            let (mut title, mut sub) = labels(&c.item);
+            if !self.cfg.show_titles {
+                (title, sub) = ("GStream".into(), String::new());
+            }
             let cover = c
                 .item
                 .poster()
+                .filter(|_| self.cfg.show_titles)
                 .map(|i| format!("{}{}", client.base(), i.path(400)));
             let duration = self.pb.duration();
             let _ = m.set_metadata(MediaMetadata {
                 title: Some(&title),
                 artist: Some(&sub),
-                album: Some(&c.item.album),
+                album: self.cfg.show_titles.then_some(c.item.album.as_str()),
                 cover_url: cover.as_deref(),
                 duration: (duration > 0.0).then(|| Duration::from_secs_f64(duration)),
             });
@@ -926,7 +994,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
-        self.save();
+        if !self.leaving {
+            self.save();
+        }
         if let Gate::In(s) = &self.gate {
             if s.sync.active() {
                 let _ = self.rt.finish(s.client.sync_command("Leave"));

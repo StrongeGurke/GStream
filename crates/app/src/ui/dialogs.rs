@@ -5,8 +5,9 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, RemoteSubtitle, Session, SyncGroup};
 use gstream_api::{Error, ItemQuery};
 
+use super::privacy;
 use super::widgets::{self as w, chip, entry, input, labels, pill, round};
-use crate::cx::{Cx, Dialog};
+use crate::cx::{Action, Cx, Dialog};
 use crate::playback::Playback;
 use crate::sync::Sync;
 use crate::task::Load;
@@ -24,6 +25,8 @@ pub struct DialogState {
     close_when_done: bool,
     error: Option<String>,
     fresh: bool,
+    /// The checkbox before deleting something.
+    sure: bool,
 }
 
 pub enum Step {
@@ -49,6 +52,7 @@ impl DialogState {
             close_when_done: true,
             error: None,
             fresh: true,
+            sure: false,
         }
     }
 
@@ -69,7 +73,10 @@ impl DialogState {
             .frame(frame)
             .backdrop_color(Color32::from_black_alpha(170))
             .show(ctx, |ui| {
-                let wide = matches!(self.kind, Dialog::Overview(..) | Dialog::Shortcuts);
+                let wide = matches!(
+                    self.kind,
+                    Dialog::Overview(..) | Dialog::Shortcuts | Dialog::Report(_)
+                );
                 ui.set_width(
                     if wide { 600.0_f32 } else { 430.0 }.min(ctx.content_rect().width() - 90.0),
                 );
@@ -119,6 +126,8 @@ impl DialogState {
             Dialog::Subtitles(_) => "Find subtitles",
             Dialog::Overview(title, _) => title,
             Dialog::Shortcuts => "Keyboard shortcuts",
+            Dialog::Erase(kind) => privacy::title(*kind),
+            Dialog::Report(_) => "Diagnostic report",
         }
     }
 
@@ -174,6 +183,12 @@ impl DialogState {
                     .show(ui, |ui| w::wrapped(ui, &text, regular(15.0), TEXT));
             }
             Dialog::Shortcuts => shortcuts(ui),
+            Dialog::Report(text) => privacy::report(ui, cx, &text),
+            Dialog::Erase(kind) => {
+                if privacy::confirm(ui, cx, kind, &mut self.sure) {
+                    cx.act(Action::Erase(kind));
+                }
+            }
         }
     }
 

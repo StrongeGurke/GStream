@@ -201,6 +201,21 @@ pub fn focus_ring(p: &Painter, r: &Response, rect: Rect, radius: f32) {
 
 /// Capsule button; `primary` is the white one.
 pub fn pill(ui: &mut Ui, glyph: &str, text: &str, primary: bool) -> Response {
+    let fills = if primary {
+        [Color32::WHITE, Color32::from_gray(210)]
+    } else {
+        [RAISED, HOVER]
+    };
+    capsule(ui, glyph, text, primary, fills)
+}
+
+/// For actions that delete something.
+pub fn danger(ui: &mut Ui, glyph: &str, text: &str) -> Response {
+    let fills = [theme::RED, Color32::from_rgb(255, 120, 130)];
+    capsule(ui, glyph, text, true, fills)
+}
+
+fn capsule(ui: &mut Ui, glyph: &str, text: &str, primary: bool, fills: [Color32; 2]) -> Response {
     let color = if primary { Color32::BLACK } else { TEXT };
     let font = semibold(14.5);
     let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
@@ -208,11 +223,7 @@ pub fn pill(ui: &mut Ui, glyph: &str, text: &str, primary: bool) -> Response {
     let w = g.size().x + icon_w + if text.is_empty() { 18.0 } else { 38.0 };
     let (rect, r) = ui.allocate_exact_size(vec2(w, 42.0), Sense::click());
     let t = ui.ctx().animate_bool(r.id, r.hovered());
-    let fill = if primary {
-        Color32::WHITE.lerp_to_gamma(Color32::from_gray(210), t)
-    } else {
-        RAISED.lerp_to_gamma(HOVER, t)
-    };
+    let fill = fills[0].lerp_to_gamma(fills[1], t);
     let p = ui.painter();
     let body = rect.shrink(if r.is_pointer_button_down_on() {
         1.5

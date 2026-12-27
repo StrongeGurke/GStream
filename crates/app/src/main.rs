@@ -8,6 +8,7 @@ mod cx;
 mod drive;
 mod hardware;
 mod images;
+mod local;
 mod playback;
 mod resolve;
 mod secrets;
@@ -25,8 +26,20 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 pub const MIN_SIZE: [f32; 2] = [760.0, 520.0];
 
 fn main() -> eframe::Result {
-    if std::env::args().nth(1).as_deref() == Some("--reset") {
+    // Used by the uninstaller and `local::Copy::remove`.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |name: &str| args.iter().position(|a| a == name);
+    if let Some(i) = has("--wait") {
+        let pid = args.get(i + 1).and_then(|p| p.parse().ok());
+        if !pid.is_some_and(system::wait_for_exit) {
+            // Still running: whoever asked must not go on.
+            std::process::exit(1);
+        }
+    }
+    if has("--reset").is_some() {
         config::Config::reset();
+    }
+    if has("--wait").or(has("--reset")).is_some() {
         return Ok(());
     }
     start_log();
@@ -92,10 +105,15 @@ fn start_log() {
     b.parse_default_env();
     if !cfg!(debug_assertions) {
         let path = config::log_path();
-        let file = path
-            .parent()
-            .map(std::fs::create_dir_all)
-            .and_then(|_| std::fs::File::create(&path).ok());
+        let file = path.parent().map(std::fs::create_dir_all).and_then(|_| {
+            // Appending keeps the file consistent when it is cleared while in use.
+            let _ = std::fs::remove_file(&path);
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .ok()
+        });
         if let Some(f) = file {
             b.target(env_logger::Target::Pipe(Box::new(f)));
         }

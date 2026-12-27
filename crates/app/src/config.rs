@@ -47,6 +47,13 @@ pub struct Config {
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
     pub check_updates: bool,
+    /// Space for posters and backdrops on disk.
+    pub artwork_mb: u32,
+    /// Tell Windows what is playing.
+    pub show_titles: bool,
+    pub share_device_name: bool,
+    /// The first-run setup was finished or skipped.
+    pub setup_done: bool,
     /// Chosen order per library and tab.
     pub sorting: BTreeMap<String, (SortBy, bool)>,
 }
@@ -78,6 +85,10 @@ impl Default for Config {
             reduce_motion: false,
             start_fullscreen: false,
             check_updates: true,
+            artwork_mb: 400,
+            show_titles: true,
+            share_device_name: true,
+            setup_done: false,
             sorting: BTreeMap::new(),
         }
     }
@@ -100,7 +111,7 @@ pub fn log_path() -> PathBuf {
 }
 
 impl Config {
-    fn path() -> PathBuf {
+    pub fn path() -> PathBuf {
         dir("APPDATA").join("config.json")
     }
 
@@ -113,6 +124,8 @@ impl Config {
                     .ok()
             })
             .unwrap_or_default();
+        // Installations from before the setup existed don't need it.
+        cfg.setup_done |= !cfg.accounts.is_empty();
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
         cfg.volume = cfg.volume.clamp(0.0, 150.0);
         cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
@@ -139,7 +152,10 @@ impl Config {
 
     pub fn device(&self) -> DeviceInfo {
         DeviceInfo {
-            name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into()),
+            name: std::env::var("COMPUTERNAME")
+                .ok()
+                .filter(|_| self.share_device_name)
+                .unwrap_or_else(|| "Windows PC".into()),
             id: self.device_id.clone(),
             version: env!("CARGO_PKG_VERSION"),
         }
@@ -155,12 +171,27 @@ impl Config {
         for a in cfg.iter().flat_map(|c| &c.accounts) {
             crate::secrets::delete(&a.key());
         }
+        // Other profiles share the credential store, so tests must not empty it.
+        if std::env::var_os("GSTREAM_PROFILE").is_none() {
+            crate::secrets::delete_all();
+        }
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(cache_dir());
         let _ = std::fs::remove_file(log_path());
         // These only go when nothing else is in them.
         let _ = std::fs::remove_dir(dir("APPDATA"));
         let _ = std::fs::remove_dir(dir("LOCALAPPDATA"));
+    }
+
+    /// Everything but accounts goes back to its default.
+    pub fn reset_choices(&mut self) {
+        *self = Self {
+            device_id: std::mem::take(&mut self.device_id),
+            accounts: std::mem::take(&mut self.accounts),
+            active: self.active,
+            setup_done: self.setup_done,
+            ..Self::default()
+        };
     }
 
     /// Adds or refreshes an account and makes it the active one.

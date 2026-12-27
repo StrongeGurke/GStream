@@ -7,6 +7,7 @@ use gstream_api::models::{Item, User, UserData};
 
 use crate::config::Config;
 use crate::images::Images;
+use crate::local::Erase;
 use crate::task::Rt;
 
 #[derive(Clone, Debug)]
@@ -39,6 +40,10 @@ pub enum Dialog {
     QuickConnect,
     Subtitles(Item),
     Overview(String, String),
+    /// Asks before deleting local data or the app.
+    Erase(Erase),
+    /// Diagnostics, shown before they are shared.
+    Report(String),
     Shortcuts,
 }
 
@@ -72,6 +77,7 @@ pub enum Action {
     /// Save the user's preferences on the server.
     Configure(serde_json::Map<String, serde_json::Value>),
     CheckUpdates,
+    Erase(Erase),
     ToggleFullscreen,
     ToggleStats,
 }

@@ -21,7 +21,6 @@ const MEMORY_BUDGET: usize = 160 << 20;
 /// What stays when artwork has not been on screen for a while.
 const MEMORY_REST: usize = 48 << 20;
 const STALE: f64 = 30.0;
-const DISK_BUDGET: u64 = 400 << 20;
 const WIDTHS: [u32; 7] = [120, 240, 360, 540, 800, 1280, 1920];
 
 enum Slot {
@@ -45,16 +44,18 @@ pub struct Images {
     tx: Sender<Loaded>,
     rx: Receiver<Loaded>,
     dir: PathBuf,
+    /// Allowed space on disk in MB; nothing is written at 0.
+    disk: u32,
     now: f64,
 }
 
 impl Images {
-    pub fn new(rt: Rt) -> Self {
+    pub fn new(rt: Rt, disk: u32) -> Self {
         let (tx, rx) = channel();
         let dir = crate::config::cache_dir();
         let _ = std::fs::create_dir_all(&dir);
         let prune = dir.clone();
-        std::thread::spawn(move || prune_disk(&prune, DISK_BUDGET));
+        std::thread::spawn(move || prune_disk(&prune, u64::from(disk) << 20));
         Self {
             rt,
             entries: HashMap::new(),
@@ -63,6 +64,7 @@ impl Images {
             tx,
             rx,
             dir,
+            disk,
             now: 0.0,
         }
     }
@@ -136,9 +138,13 @@ impl Images {
         total
     }
 
+    pub fn set_limit(&mut self, megabytes: u32) {
+        self.disk = megabytes;
+        prune_disk(&self.dir, u64::from(megabytes) << 20);
+    }
+
     pub fn clear_disk(&self) {
-        let dir = self.dir.clone();
-        std::thread::spawn(move || prune_disk(&dir, 0));
+        prune_disk(&self.dir, 0);
     }
 
     /// The texture for a server path, requesting it if needed. `None` while loading.
@@ -166,6 +172,7 @@ impl Images {
             self.rt.ctx.clone(),
         );
         let file = self.dir.join(cache_name(&key));
+        let keep = self.disk > 0;
         self.rt.spawn(async move {
             let _permit = limit.acquire().await;
             let from_disk = {
@@ -180,7 +187,9 @@ impl Images {
                 None => match client.bytes(&path).await {
                     Ok(bytes) => tokio::task::spawn_blocking(move || {
                         let image = decode(&bytes)?;
-                        let _ = std::fs::write(file, &bytes);
+                        if keep {
+                            let _ = std::fs::write(file, &bytes);
+                        }
                         Some(image)
                     })
                     .await
