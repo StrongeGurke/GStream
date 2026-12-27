@@ -87,6 +87,7 @@ not been tested yet, and neither have HDR displays or Live TV with a real tuner.
 | `C` / `A` | Next subtitle, audio track | `S` | Skip intro or credits |
 | `G` / `H` | Subtitle delay | `[` / `]` | Speed |
 | `P` | Picture-in-picture | `I` | Statistics |
+| `R` | Repeat a section | `T` | Save the picture |
 
 ## Privacy
 
