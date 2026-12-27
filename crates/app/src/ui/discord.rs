@@ -435,7 +435,7 @@ fn manage(ui: &mut Ui, cfg: &mut Discord) {
             // Half a name could be one that exists.
             let mut name = cfg.template.clone();
             let width = ui.available_width().min(220.0);
-            late(ui, "discord-name", &mut name, tr("Name"), width);
+            late(ui, "discord-template", &mut name, tr("Name"), width);
             if name.trim() != cfg.template && !name.trim().is_empty() {
                 let name = cfg.free_name(&name);
                 let old = std::mem::replace(&mut cfg.template, name.clone());

@@ -70,8 +70,20 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         tr("One request per start for the latest version number."),
         &mut cx.cfg.check_updates,
     );
+    switch(
+        ui,
+        tr("Tor mode"),
+        tr("Takes both of these through the Tor network. Your server doesn't learn your address."),
+        &mut cx.cfg.tor.enabled,
+    );
 
     heading(ui, tr("What others can see"));
+    switch(
+        ui,
+        tr("Discord status"),
+        tr("Hands what is playing to the Discord app on this PC, which shows it on your profile."),
+        &mut cx.cfg.discord.enabled,
+    );
     switch(
         ui,
         tr("Show titles in Windows"),

@@ -144,7 +144,7 @@ pub enum Field {
 
 pub const FIELDS: [(Field, &str); 10] = [
     (Field::Title, mark("Title")),
-    (Field::Series, mark("Series")),
+    (Field::Series, mark("Name of the series")),
     (Field::Episode, mark("Season and episode")),
     (Field::Artist, mark("Artist")),
     (Field::Album, mark("Album")),
@@ -391,7 +391,7 @@ pub fn built_in(name: &str) -> Template {
 pub const PLACEHOLDERS: [(&str, Field, &str); 21] = [
     ("title", Field::Title, mark("Title")),
     ("original", Field::Title, mark("Original title")),
-    ("series", Field::Series, mark("Series")),
+    ("series", Field::Series, mark("Name of the series")),
     ("season", Field::Episode, mark("Season")),
     ("episode", Field::Episode, mark("Number of the episode")),
     ("code", Field::Episode, mark("Short, like S1 E4")),
