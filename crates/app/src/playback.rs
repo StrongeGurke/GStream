@@ -111,6 +111,11 @@ pub struct Playback {
     opening: Load<Stream>,
     /// The engine was given the file again while handling its events.
     restarted: bool,
+    /// There is no way to the server right now; goes on at `Current::start` once there is.
+    pub waiting: bool,
+    loading_since: Option<Instant>,
+    /// It was paused when the route changed.
+    stay_paused: bool,
     /// Negotiate again at this time.
     retry_at: Option<Instant>,
     /// Set when the title can't be played, until the user decides what to do.
@@ -159,6 +164,9 @@ impl Playback {
             current: None,
             opening: Load::Idle,
             restarted: false,
+            waiting: false,
+            loading_since: None,
+            stay_paused: false,
             retry_at: None,
             failure: None,
             policy: UserPolicy::default(),
@@ -283,6 +291,7 @@ impl Playback {
         let policy = self.policy.clone();
         self.retry_at = None;
         self.failure = None;
+        self.waiting = false;
         let Some(c) = &mut self.current else { return };
         c.loaded = false;
         c.start = start;
@@ -334,6 +343,41 @@ impl Playback {
         self.negotiate(client, cfg, position);
     }
 
+    /// The network route has changed. The engine ends, and with it every connection it had; then
+    /// playback goes on at the same position, or waits until there is a way again.
+    pub fn rerouted(&mut self, client: &Client, cfg: &Config) {
+        self.player = None;
+        self.host = None;
+        let Some(c) = &mut self.current else { return };
+        if self.failure.is_some() {
+            return;
+        }
+        if c.loaded {
+            c.start = self.state.position;
+            self.stay_paused = self.state.paused;
+        }
+        c.loaded = false;
+        let start = c.start;
+        self.opening = Load::Idle;
+        self.retry_at = None;
+        if gstream_api::net::route() == gstream_api::net::Route::Closed {
+            self.wait_for_route(start);
+        } else {
+            self.negotiate(client, cfg, start);
+        }
+    }
+
+    fn wait_for_route(&mut self, position: f64) {
+        self.waiting = true;
+        self.state = State {
+            buffering: true,
+            position,
+            volume: self.state.volume,
+            muted: self.state.muted,
+            ..State::default()
+        };
+    }
+
     pub fn stop(&mut self, client: &Client) {
         self.report_stop(client);
         if let Some(p) = &self.player {
@@ -344,6 +388,8 @@ impl Playback {
         }
         self.current = None;
         self.failure = None;
+        self.waiting = false;
+        self.stay_paused = false;
         self.retry_at = None;
         self.opening = Load::Idle;
         self.state = State::default();
@@ -425,13 +471,17 @@ impl Playback {
             .filter(|_| stream.method == PlayMethod::DirectPlay && !stream.live)
             .and_then(|a| nth_embedded(&stream.source.media_streams, "Audio", a));
         c.opened_with = first.and(c.audio);
+        self.loading_since = Some(Instant::now());
+        let (url, proxy) = crate::tor::media(&self.rt, client, &stream.url);
         p.load(&LoadRequest {
-            url: stream.url.clone(),
+            url,
             start: if stream.live { 0.0 } else { c.start },
-            authorization: Some(client.authorization()),
+            // The relay adds it on its own, and only for the server.
+            authorization: proxy.is_none().then(|| client.authorization()),
+            proxy,
             audio_only: c.is_audio(),
             audio: first.map(|n| n as i64 + 1),
-            paused: self.hold,
+            paused: self.hold | std::mem::take(&mut self.stay_paused),
         });
         if (self.speed - 1.0).abs() > 0.01 {
             p.set_speed(self.speed);
@@ -462,6 +512,11 @@ impl Playback {
     pub fn tick(&mut self, client: &Client, cfg: &mut Config) -> Vec<Notice> {
         match self.opening.take() {
             Some(Ok(stream)) => self.load(client, cfg, stream),
+            // The new route follows, see `rerouted`.
+            Some(Err(Error::Blocked | Error::Interrupted)) => {
+                let start = self.current.as_ref().map_or(0.0, |c| c.start);
+                self.wait_for_route(start);
+            }
             Some(Err(e)) => self.recover(client, cfg, Cause::Request(e)),
             None => {}
         }
@@ -642,6 +697,9 @@ impl Playback {
         let Some(c) = &mut self.current else { return };
         c.loaded = true;
         c.started = true;
+        if let Some(t) = self.loading_since.take() {
+            log::debug!("opened after {:.1} s", t.elapsed().as_secs_f32());
+        }
         self.pick_tracks(client, false);
         // The engine starts every file without one.
         let second = self.current.as_ref().and_then(|c| {
@@ -1123,7 +1181,8 @@ impl Playback {
             Some(track) => p.select_second(Some(track)),
             // Next to the file, or left out of a converted stream.
             None => {
-                p.add_second_subtitle(&client.subtitle_url(&c.item.id, &c.stream.source.id, sub));
+                let url = client.subtitle_url(&c.item.id, &c.stream.source.id, sub);
+                p.add_second_subtitle(&crate::tor::media(&self.rt, client, &url).0);
             }
         }
     }
@@ -1166,7 +1225,8 @@ impl Playback {
                 engine_track(streams, &tracks, "Subtitle", sub.index),
             );
         } else if sub.delivery_method != "Encode" {
-            p.add_subtitle(&client.subtitle_url(&c.item.id, &c.stream.source.id, sub));
+            let url = client.subtitle_url(&c.item.id, &c.stream.source.id, sub);
+            p.add_subtitle(&crate::tor::media(&self.rt, client, &url).0);
         }
     }
 
@@ -1514,12 +1574,51 @@ mod tests {
     #[ignore = "needs scripts/test_plugins.py and libmpv-2.dll"]
     fn relayed_media_plays() {
         let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        relayed(rt, "http://127.0.0.1:8098", || {});
+    }
+
+    /// The same through the entrance to Tor, with a direct connection behind it instead of Tor.
+    /// The name of the server only means something there, so whatever arrives took that way. Then
+    /// the way breaks in the middle of a film.
+    #[test]
+    #[ignore = "needs scripts/test_plugins.py and libmpv-2.dll, on its own"]
+    fn relayed_media_plays_through_the_gateway() {
+        use gstream_api::net::{self, Route};
+        let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        let hosts = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeSet::new()));
+        let seen = hosts.clone();
+        let dial: gstream_tor::Dialer = std::sync::Arc::new(move |host: String, port| {
+            seen.lock().unwrap().insert(format!("{host}:{port}"));
+            Box::pin(async move {
+                let host = host.replace("jellyfin.test", "127.0.0.1");
+                let s = tokio::net::TcpStream::connect((host, port)).await?;
+                Ok(Box::new(s) as Box<dyn gstream_tor::Stream>)
+            })
+        });
+        let gateway = rt.block(gstream_tor::Gateway::start(dial)).unwrap();
+        let open = || net::set_route(Route::Proxy(gateway.proxy(true))).unwrap();
+        open();
+        relayed(rt, "http://jellyfin.test:8098", || {
+            let blocked = net::route() == Route::Closed;
+            if blocked {
+                open();
+            } else {
+                net::set_route(Route::Closed).unwrap();
+            }
+        });
+        println!("through the gateway: {:?}", hosts.lock().unwrap());
+        assert!(hosts.lock().unwrap().contains("jellyfin.test:8098"));
+        net::set_route(Route::Direct).unwrap();
+    }
+
+    /// `switch` closes the network, and opens it the next time.
+    fn relayed(rt: Rt, base: &str, switch: impl Fn()) {
         let mut cfg = Config::default();
         let device = gstream_api::DeviceInfo {
             id: format!("gstream-relay-{}", std::process::id()),
             ..cfg.device()
         };
-        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
+        let guest = Client::new(base, device).unwrap();
         let auth = rt.finish(guest.login("relay", "test")).unwrap().unwrap();
         let client = guest.with_session(&auth.access_token, &auth.user.id);
         cfg.accounts.push(Default::default());
@@ -1596,6 +1695,23 @@ mod tests {
                     let at = pb.state.position;
                     until(&mut pb, kind, &|p| p.state.position > at + 0.4);
                 }
+            }
+            let route = gstream_api::net::epoch();
+            switch();
+            if gstream_api::net::epoch() != route {
+                let at = pb.state.position;
+                pb.rerouted(&client, &Config::default());
+                assert!(pb.waiting && pb.player.is_none());
+                for _ in 0..30 {
+                    pb.tick(&client, &mut Config::default());
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert!(pb.waiting && pb.failure.is_none());
+                assert_eq!(pb.state.position, at);
+                switch();
+                pb.rerouted(&client, &Config::default());
+                until(&mut pb, "back", &|p| p.state.position > at + 0.4);
+                assert!(pb.state.position < at + 5.0, "{name} went on elsewhere");
             }
             println!(
                 "{name:30} {started:>5} ms  {:8} {:14} {duration:.0} s",

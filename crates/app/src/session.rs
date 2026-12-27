@@ -119,7 +119,7 @@ impl Session {
 
     pub fn go(&mut self, route: Route) {
         // The check belongs into settings that may be open already.
-        if matches!(route, Route::Analyzer)
+        if matches!(route, Route::Analyzer | Route::Tor)
             && self
                 .pages
                 .last()
@@ -223,6 +223,12 @@ impl Session {
             ),
             Route::Analyzer => (
                 View::Settings(Box::new(Settings::analyzer())),
+                tr("Settings").into(),
+                String::new(),
+                false,
+            ),
+            Route::Tor => (
+                View::Settings(Box::new(Settings::tor())),
                 tr("Settings").into(),
                 String::new(),
                 false,

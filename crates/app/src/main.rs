@@ -24,6 +24,7 @@ mod system;
 mod task;
 mod taskbar;
 mod theme;
+mod tor;
 mod ui;
 
 use eframe::egui;
@@ -109,7 +110,8 @@ fn start_log() {
     b.filter_level(log::LevelFilter::Warn)
         .filter_module("GStream", log::LevelFilter::Info);
     b.filter_module("gstream_api", log::LevelFilter::Info)
-        .filter_module("gstream_player", log::LevelFilter::Info);
+        .filter_module("gstream_player", log::LevelFilter::Info)
+        .filter_module("gstream_tor", log::LevelFilter::Info);
     b.parse_default_env();
     if !cfg!(debug_assertions) {
         let path = config::log_path();

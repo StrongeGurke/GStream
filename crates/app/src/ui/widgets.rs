@@ -496,6 +496,14 @@ pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
 
 /// Returns true when the user wants to retry.
 pub fn failed(ui: &mut Ui, e: &Error) -> bool {
+    // Nobody has to press a button once there is a connection again.
+    if matches!(e, Error::Blocked | Error::Interrupted) {
+        if gstream_api::net::route() != gstream_api::net::Route::Closed {
+            return true;
+        }
+        super::tor::waiting(ui);
+        return false;
+    }
     empty(
         ui,
         icon::WIFI_SLASH,

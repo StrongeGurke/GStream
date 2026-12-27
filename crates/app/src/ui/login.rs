@@ -25,6 +25,8 @@ pub enum Done {
 pub struct Login {
     address: String,
     discovered: Load<Vec<Discovered>>,
+    /// Network route that `discovered` belongs to.
+    route: u64,
     probing: Load<(String, ServerInfo)>,
     server: Option<Server>,
     pub error: Option<String>,
@@ -109,7 +111,9 @@ impl Login {
     }
 
     fn pick_server(&mut self, ui: &mut Ui, rt: &Rt, cfg: &Config, width: f32) -> Option<Done> {
-        if self.discovered.is_idle() {
+        let route = gstream_api::net::epoch();
+        if self.discovered.is_idle() || self.route != route {
+            self.route = route;
             self.discovered = rt.load(async { Ok(discover(Duration::from_secs(3)).await) });
         }
         self.discovered.poll();

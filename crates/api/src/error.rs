@@ -16,6 +16,14 @@ pub enum Error {
     TooLarge,
     Playback(String),
     Refused(crate::Refusal),
+    /// The network is closed until the protected connection is back.
+    Blocked,
+    /// The route changed while the request was running.
+    Interrupted,
+    /// The address isn't encrypted, and strangers would carry the data.
+    Exposed,
+    /// An address of the home network, while everything goes through a proxy outside of it.
+    Local,
 }
 
 impl fmt::Display for Error {
@@ -36,6 +44,14 @@ impl fmt::Display for Error {
             Self::TooLarge => f.write_str("This file is too large to open here."),
             Self::Playback(why) => f.write_str(why),
             Self::Refused(why) => why.fmt(f),
+            Self::Blocked => f.write_str("Blocked until Tor is connected."),
+            Self::Interrupted => f.write_str("The connection was changed. Try again."),
+            Self::Exposed => f.write_str(
+                "This server isn't encrypted. Over Tor, strangers could read your password and everything else.",
+            ),
+            Self::Local => {
+                f.write_str("This server is in your home network, which Tor can't reach.")
+            }
         }
     }
 }

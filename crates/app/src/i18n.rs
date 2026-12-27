@@ -141,6 +141,12 @@ pub fn error(e: &Error) -> String {
         }
         Error::NotJellyfin => tr("No Jellyfin server found at this address."),
         Error::TooLarge => tr("This file is too large to open here."),
+        Error::Blocked => tr("Blocked until Tor is connected."),
+        Error::Interrupted => tr("The connection was changed. Try again."),
+        Error::Exposed => tr(
+            "This server isn't encrypted. Over Tor, strangers could read your password and everything else.",
+        ),
+        Error::Local => tr("This server is in your home network, which Tor can't reach."),
         // Made by the app itself, in the right language.
         Error::Playback(why) => return why.clone(),
         Error::Refused(why) => match why {

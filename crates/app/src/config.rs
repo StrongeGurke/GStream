@@ -38,6 +38,7 @@ pub struct Config {
     pub accounts: Vec<Account>,
     /// Index into `accounts` to sign in with on start.
     pub active: Option<usize>,
+    pub tor: crate::tor::TorMode,
     pub player: PlayerOptions,
     /// Equalizer presets of the user.
     pub presets: Vec<Preset>,
@@ -149,6 +150,7 @@ impl Default for Config {
             device_id: String::new(),
             accounts: Vec::new(),
             active: None,
+            tor: Default::default(),
             player: PlayerOptions::default(),
             presets: Vec::new(),
             quality: None,
@@ -192,6 +194,11 @@ pub fn cache_dir() -> PathBuf {
     dir("LOCALAPPDATA").join("cache")
 }
 
+/// What Tor keeps: its list of relays and the ones it starts with. Nothing about the user.
+pub fn tor_dir() -> PathBuf {
+    dir("LOCALAPPDATA").join("tor")
+}
+
 pub fn log_path() -> PathBuf {
     dir("LOCALAPPDATA").join("gstream.log")
 }
@@ -204,13 +211,7 @@ impl Config {
     pub fn load() -> Self {
         let file = std::fs::read(Self::path()).ok();
         let first_run = file.is_none();
-        let mut cfg: Self = file
-            .and_then(|b| {
-                serde_json::from_slice(&b)
-                    .map_err(|e| log::warn!("config is invalid, using defaults: {e}"))
-                    .ok()
-            })
-            .unwrap_or_default();
+        let mut cfg = file.map_or_else(Self::default, |b| Self::parse(&b));
         if first_run {
             cfg.setup = Some(0);
             cfg.language = Language::Auto;
@@ -231,6 +232,19 @@ impl Config {
             cfg.save();
         }
         cfg
+    }
+
+    fn parse(bytes: &[u8]) -> Self {
+        serde_json::from_slice(bytes).unwrap_or_else(|e| {
+            log::warn!("config is invalid, using defaults: {e}");
+            let mut cfg = Self::default();
+            // Whoever had Tor mode on must not go online without it because a file broke.
+            let text = String::from_utf8_lossy(bytes);
+            let tor = text.split_once("\"tor\"").map(|(_, t)| t);
+            let tor = tor.map(|t| t.split('}').next().unwrap_or(t).replace(' ', ""));
+            cfg.tor.enabled = tor.is_some_and(|t| t.contains("\"enabled\":true"));
+            cfg
+        })
     }
 
     pub fn save(&self) {
@@ -279,6 +293,7 @@ impl Config {
         }
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(cache_dir());
+        let _ = std::fs::remove_dir_all(tor_dir());
         let _ = std::fs::remove_file(log_path());
         // These only go when nothing else is in them.
         let _ = std::fs::remove_dir(dir("APPDATA"));
@@ -293,6 +308,8 @@ impl Config {
             active: self.active,
             presets: std::mem::take(&mut self.presets),
             language: self.language,
+            // Must never go online directly just because of this.
+            tor: self.tor.clone(),
             ..Self::default()
         };
     }
@@ -354,6 +371,22 @@ mod tests {
             (c.volume, c.player.hdr, c.autoplay_next),
             (40.0, false, true)
         );
+    }
+
+    #[test]
+    fn a_broken_file_doesnt_turn_tor_off() {
+        let mut c = Config::default();
+        c.tor.enabled = true;
+        let text = serde_json::to_string_pretty(&c).unwrap();
+        assert!(
+            Config::parse(&text.as_bytes()[..text.len() / 2])
+                .tor
+                .enabled
+        );
+        assert!(!Config::parse(b"{\"volume\": tr").tor.enabled);
+        c.volume = 3.0;
+        c.reset_choices();
+        assert!(c.tor.enabled && c.volume == 100.0);
     }
 
     #[test]

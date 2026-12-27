@@ -189,7 +189,9 @@ impl VideoUi {
                 item.backdrop().or_else(|| item.wide()).as_ref(),
                 0.0,
             );
-            if pb.failure.is_none() {
+            if pb.waiting {
+                super::tor::floating(ui, rect.center());
+            } else if pb.failure.is_none() {
                 w::spin(&p, rect.center(), 24.0, TEXT);
             }
         } else if pb.state.buffering {

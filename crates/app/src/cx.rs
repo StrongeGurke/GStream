@@ -30,6 +30,8 @@ pub enum Route {
     Settings,
     /// Settings, with the server check running.
     Analyzer,
+    /// Settings, at Tor mode.
+    Tor,
     NowPlaying,
 }
 
@@ -56,6 +58,7 @@ pub enum Dialog {
     /// Diagnostics, shown before they are shared.
     Report(String),
     Shortcuts,
+    Tor,
 }
 
 #[derive(Clone, Debug)]

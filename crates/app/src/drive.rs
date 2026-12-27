@@ -125,6 +125,12 @@ fn parse(line: &str) -> Vec<Vec<Event>> {
         }]
     };
     match cmd {
+        // Tor fails until "outage off".
+        "outage" => {
+            gstream_tor::OUTAGE.store(rest != "off", std::sync::atomic::Ordering::Relaxed);
+            crate::tor::retry();
+            vec![]
+        }
         "move" => vec![moved],
         "down" => vec![moved, button(PointerButton::Primary, true)],
         "up" => vec![moved, button(PointerButton::Primary, false)],

@@ -462,6 +462,7 @@ impl Island {
                     let fixed = 262.0
                         + if pb.is_audio() { 48.0 } else { 0.0 }
                         + if sync.active() { 40.0 } else { 0.0 }
+                        + if cx.cfg.tor.enabled { 40.0 } else { 0.0 }
                         + if place.can_go_back { 40.0 } else { 0.0 };
                     let mut room = screen - fixed;
                     if self.tab(ui, "home", tr("Home"), place, &mut room) {
@@ -504,6 +505,9 @@ impl Island {
                     .clicked()
                     {
                         cx.go(Route::Favorites);
+                    }
+                    if cx.cfg.tor.enabled && super::tor::badge(ui).clicked() {
+                        self.host(Dialog::Tor, false);
                     }
                     if let Some(g) = &sync.group {
                         let r = round(ui, icon::USERS_THREE, &g.group_name, 38.0, true);

@@ -68,7 +68,7 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         ui,
         tr("GitHub, for updates"),
         tr(
-            "One request per start for the latest version number. Off means GStream only talks to your server.",
+            "One request per start for the latest version number.",
         ),
         &mut cx.cfg.check_updates,
     );

@@ -20,6 +20,7 @@ pub mod settings;
 pub mod setup;
 pub mod stats;
 pub mod symbol;
+pub mod tor;
 pub mod video;
 pub mod viewer;
 pub mod widgets;

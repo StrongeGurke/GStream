@@ -116,6 +116,8 @@ pub struct LoadRequest {
     pub start: f64,
     /// Sent as `Authorization`; never part of the URL, so it can't leak through logs.
     pub authorization: Option<String>,
+    /// HTTP proxy for everything the file refers to. Stays for the life of the player.
+    pub proxy: Option<String>,
     pub audio_only: bool,
     /// Number of the audio track to start with, counted from 1. `None` lets the engine pick.
     pub audio: Option<i64>,
@@ -461,6 +463,10 @@ impl Player {
         if let Some(a) = &r.authorization {
             let header = format!("Authorization: {a}");
             self.command(&["change-list", "http-header-fields", "append", &header]);
+        }
+        // Never taken back: a player that had one can't go around it any more.
+        if let Some(proxy) = &r.proxy {
+            self.set("http-proxy", proxy);
         }
         self.set("vid", if r.audio_only { "no" } else { "auto" });
         let audio = r.audio.map_or("auto".to_owned(), |n| n.to_string());

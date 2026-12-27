@@ -230,3 +230,62 @@ fn a_broken_second_subtitle_leaves_the_main_one_alone() {
     player.add_subtitle(&format!("{base}/missing.srt"));
     assert_eq!(events(), [Event::Trouble(Fault::Subtitle)]);
 }
+
+/// In Tor mode the proxy is the only way out, whatever address a file refers to.
+#[test]
+#[ignore = "needs libmpv-2.dll"]
+fn nothing_gets_past_the_proxy() {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", target.local_addr().unwrap());
+    let player = Player::new(None, &PlayerOptions::default(), "GStream/test", || {}).unwrap();
+    let (tx, asked) = std::sync::mpsc::channel();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    let direct = url.clone();
+    // Hands out a playlist whose parts are elsewhere, and refuses those.
+    std::thread::spawn(move || {
+        for s in proxy.incoming() {
+            let mut s = s.unwrap();
+            let mut buf = [0; 4096];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let line = String::from_utf8_lossy(&buf[..n])
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_owned();
+            let body = format!(
+                "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n{direct}/part.ts\n#EXT-X-ENDLIST\n"
+            );
+            let answer = if line.contains("list.m3u8") {
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            } else {
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+            };
+            let _ = s.write_all(answer.as_bytes());
+            let _ = tx.send(line);
+        }
+    });
+    for file in ["list.m3u8", "film.mkv"] {
+        player.load(&LoadRequest {
+            url: format!("{url}/{file}"),
+            proxy: Some(address.clone()),
+            ..Default::default()
+        });
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    player.add_subtitle(&format!("{url}/sub.srt"));
+    std::thread::sleep(Duration::from_secs(1));
+    let lines: Vec<String> = asked.try_iter().collect();
+    println!("{lines:#?}");
+    for part in ["list.m3u8", "part.ts", "film.mkv"] {
+        assert!(lines.iter().any(|l| l.contains(part)), "{part}");
+    }
+    assert!(
+        target.accept().is_err(),
+        "a connection went around the proxy"
+    );
+}

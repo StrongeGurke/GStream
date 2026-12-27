@@ -9,7 +9,9 @@ mod error;
 mod library;
 mod live;
 pub mod models;
+pub mod net;
 mod playback;
+mod relay;
 mod session;
 mod socket;
 mod update;
@@ -23,6 +25,7 @@ pub use playback::{
     Capabilities, Conversion, Delivery, PlayMethod, PlaybackReport, PlaybackRequest, Refusal,
     Stream, device_profile,
 };
+pub use relay::Relay;
 pub use socket::{ServerEvent, SyncCommand, SyncCommandKind, SyncUpdate, listen};
 pub use update::newer_release;
 

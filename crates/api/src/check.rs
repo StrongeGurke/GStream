@@ -64,10 +64,9 @@ impl Client {
         // doesn't send the whole file.
         let res = crate::client::check(res)?;
         // Some servers answer 206 but start at the beginning anyway.
-        let range = res.headers().get(header::CONTENT_RANGE);
         Ok(res.status().as_u16() == 206
-            && range
-                .and_then(|r| r.to_str().ok())
+            && res
+                .header(header::CONTENT_RANGE)
                 .is_some_and(|r| r.trim().starts_with("bytes 1-")))
     }
 

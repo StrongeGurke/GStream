@@ -329,7 +329,7 @@ impl Setup {
                 intro(
                     ui,
                     tr("Yours, and private"),
-                    tr("GStream talks to your server only. The one exception is up to you."),
+                    tr("GStream talks to your server only. Whatever goes beyond that is up to you."),
                 );
                 rise(ui, t, 1, |ui| {
                     settings::language(ui, cfg);
