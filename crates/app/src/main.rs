@@ -21,6 +21,7 @@ mod recovery;
 mod resolve;
 mod secrets;
 mod session;
+mod stupid;
 mod sync;
 mod system;
 mod task;

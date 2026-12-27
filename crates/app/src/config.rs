@@ -58,6 +58,8 @@ pub struct Config {
     pub skip_back: u32,
     pub skip_forward: u32,
     pub language: Language,
+    /// Explains things a second time, very simply.
+    pub stupid: bool,
     pub ui_scale: f32,
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
@@ -170,6 +172,7 @@ impl Default for Config {
             skip_back: 10,
             skip_forward: 30,
             language: Language::English,
+            stupid: false,
             ui_scale: 1.0,
             reduce_motion: false,
             start_fullscreen: false,

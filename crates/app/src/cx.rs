@@ -54,6 +54,8 @@ pub enum Dialog {
     /// Remote control; with an item it can be sent to a device.
     Devices(Option<Item>),
     SyncPlay,
+    /// What Stupid Mode sounds like.
+    Stupid,
     Equalizer,
     QuickConnect,
     Subtitles(Item),

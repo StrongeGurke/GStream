@@ -176,7 +176,16 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             let gap = 3.0;
             let mut text = measure(title, semibold(14.5));
             if !hint.is_empty() {
-                text += gap + measure(hint, regular(12.5));
+                text += gap;
+                match crate::stupid::explain(hint) {
+                    Some(silly) => {
+                        text += measure(&silly.text, regular(12.5));
+                        if w::plain_shown(ui.ctx(), hint, &silly) {
+                            text += gap + measure(hint, regular(12.5));
+                        }
+                    }
+                    None => text += measure(hint, regular(12.5)),
+                }
             }
             let size = egui::vec2(width, text.max(42.0));
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -700,8 +709,23 @@ pub fn scale(ui: &mut Ui, cfg: &mut Config) {
     );
 }
 
+/// The switch, also offered in the setup.
+pub fn stupid_mode(ui: &mut Ui, cfg: &mut Config) {
+    let hint = tr(
+        "Explains settings, errors and technical words in absurdly simple language. The facts stay the same, and the plain text is a click away.",
+    );
+    switch(ui, tr("Stupid Mode"), hint, &mut cfg.stupid);
+    crate::stupid::set(cfg.stupid);
+}
+
 fn interface(ui: &mut Ui, cx: &mut Cx) {
     language(ui, cx.cfg);
+    stupid_mode(ui, cx.cfg);
+    row(ui, tr("Stupid Mode examples"), "", |ui| {
+        if pill(ui, icon::SMILEY, tr("Show"), false).clicked() {
+            cx.act(Action::Dialog(Dialog::Stupid));
+        }
+    });
     scale(ui, cx.cfg);
     select(
         ui,

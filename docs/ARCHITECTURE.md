@@ -16,6 +16,8 @@
 - `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
 - Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.
 - Languages: `i18n.rs` with `tr`, `tr_with`, `tr_count` and `mark`, tables in `crates/app/lang/*.json`. The English text is the key. A test fails if a table misses a text, has an unused one or other placeholders.
+- Stupid Mode: `stupid.rs` and `lang/stupid.json` (English key → en, de, fr, es), shown through `widgets::wrapped`, tooltips and toasts. Rename a text and its entry has to follow, a test tells.
+- SyncPlay: joining and two accounts are tested by `two_accounts_watch_together` in `sync.rs` (`test_server.py`).
 - What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Releasing and the signing key: `docs/RELEASING.md`.
 
 ## Commands

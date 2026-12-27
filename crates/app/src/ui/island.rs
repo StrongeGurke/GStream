@@ -170,7 +170,10 @@ impl Default for Island {
 
 impl Island {
     pub fn toast(&mut self, text: impl Into<String>, glyph: &'static str) {
-        let text = text.into();
+        let mut text = text.into();
+        if let Some(both) = crate::stupid::both(&text) {
+            text = both;
+        }
         if self.toasts.back().is_some_and(|(t, _)| *t == text) {
             return;
         }
@@ -279,7 +282,7 @@ impl Island {
                 }
                 Mode::Toast => {
                     let text = self.toasts.front().map_or("", |t| t.0.as_str());
-                    let g = layout(&measure, text, semibold(14.0), TEXT, 560.0, 2);
+                    let g = layout(&measure, text, semibold(14.0), TEXT, 560.0, 5);
                     vec2(g.size().x + 74.0, g.size().y + 28.0)
                 }
                 Mode::Search => vec2(560.0, 58.0),
@@ -663,7 +666,7 @@ impl Island {
             semibold(14.0),
             TEXT,
             (r.width() - 70.0).max(40.0),
-            2,
+            5,
         );
         p.galley(
             pos2(r.left() + 48.0, r.center().y - g.size().y / 2.0),

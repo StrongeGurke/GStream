@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Watch together**
+- Groups show their members, their state and, if the server lets your account see it, the title and position. "Join and synchronize" takes you straight into what the others watch, without looking for it
+- Running groups also appear on the home page
+- A title you can't open, or a closed player, no longer makes the others wait. "Watch along" brings you back, and after a lost connection GStream returns to the group
+
+**Stupid Mode**
+- Explains settings, errors and technical words in absurdly simple language, in all four languages. Off by default, under Settings › Interface and in the setup. The plain text stays a click away, and about privacy and safety it stays on screen
+
 **Updates**
 - GStream updates itself: one click loads the new version, checks its signature and checksum, installs it and starts again. If anything goes wrong, the old version comes back. For installed and portable copies, without administrator rights
 - **Settings → Updates** shows every version with its changes. Nothing is loaded without a click, unless you switch on "Get updates ready by themselves"

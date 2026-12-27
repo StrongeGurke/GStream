@@ -592,6 +592,7 @@ impl App {
                             | Dialog::EditCollection(_)
                             | Dialog::FillCollection(_)
                             | Dialog::Report(_)
+                            | Dialog::Stupid
                     );
                     if covered || long {
                         self.dialog = Some(DialogState::new(d));
@@ -1215,6 +1216,7 @@ impl eframe::App for App {
             crate::ui::tor::corner(&ctx, &mut self.cfg.tor);
         }
         crate::i18n::set(self.cfg.language);
+        crate::stupid::set(self.cfg.stupid);
         self.after_update(&ctx);
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         w::set_card_size(self.cfg.card_size);

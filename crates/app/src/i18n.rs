@@ -86,12 +86,21 @@ fn table(n: usize) -> &'static Table {
     })
 }
 
-/// The text in the current language, or unchanged when it isn't one of ours.
-pub fn tr(text: &str) -> &str {
-    match CURRENT.load(Ordering::Relaxed) {
+/// The place of the current language: 0 is English, others are one more than their place in `FILES`.
+pub fn current() -> usize {
+    CURRENT.load(Ordering::Relaxed)
+}
+
+pub fn in_language(n: usize, text: &str) -> &str {
+    match n {
         0 => text,
         n => table(n - 1).get(text).map_or(text, String::as_str),
     }
+}
+
+/// The text in the current language, or unchanged when it isn't one of ours.
+pub fn tr(text: &str) -> &str {
+    in_language(current(), text)
 }
 
 /// Like `tr`, with every `{name}` replaced.

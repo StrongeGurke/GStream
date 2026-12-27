@@ -1,5 +1,6 @@
 //! Shared building blocks. Custom-painted, but focusable and labelled for screen readers.
 
+use crate::stupid;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Layout, Painter, Pos2,
     Rect, Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextWrapMode, Ui,
@@ -277,7 +278,7 @@ pub fn round(ui: &mut Ui, glyph: &str, tip: &str, size: f32, on: bool) -> Respon
     paint_round(ui, rect, &r, glyph, size * 0.5, on);
     info(&r, tip);
     r.on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(tip)
+        .on_hover_text(stupid::both(tip).as_deref().unwrap_or(tip))
 }
 
 fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bool) {
@@ -502,7 +503,7 @@ pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
         ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
         symbol::alone(ui, glyph, regular(46.0), FAINT);
         ui.label(RichText::new(title).font(semibold(19.0)));
-        ui.label(RichText::new(hint).color(MUTED));
+        wrapped(ui, hint, regular(14.0), MUTED);
     });
 }
 
@@ -1325,9 +1326,53 @@ pub fn slider(
 
 /// Labels that may shrink never push other widgets out of the window.
 pub fn wrapped(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
+    let plain = |ui: &mut Ui, font| {
+        ui.add(
+            egui::Label::new(RichText::new(text).font(font).color(color))
+                .wrap_mode(TextWrapMode::Wrap),
+        );
+    };
+    let Some(silly) = stupid::explain(text) else {
+        return plain(ui, font);
+    };
+    let open = plain_shown(ui.ctx(), text, &silly);
+    if open {
+        plain(ui, font.clone());
+    }
+    let label = egui::Label::new(RichText::new(&silly.text).font(font).color(SILLY))
+        .wrap_mode(TextWrapMode::Wrap);
+    if silly.serious {
+        ui.add(label);
+        return;
+    }
+    // Reachable with the keyboard as well: Tab, then Enter.
+    let mut r = ui
+        .add(label.sense(Sense::click()))
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if !open {
+        r = r.on_hover_text(text);
+    }
+    if r.has_focus() {
+        focus_ring(ui.painter(), &r, r.rect.expand(3.0), 6.0);
+    }
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique(("plain", text)), !open));
+    }
+}
+
+/// Without what Stupid Mode adds.
+pub fn wrapped_plain(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
     ui.add(
         egui::Label::new(RichText::new(text).font(font).color(color)).wrap_mode(TextWrapMode::Wrap),
     );
+}
+
+/// The color of what Stupid Mode says.
+pub const SILLY: Color32 = Color32::from_rgb(255, 214, 140);
+
+/// Whether the plain text stands above the silly one.
+pub fn plain_shown(ctx: &egui::Context, text: &str, silly: &stupid::Silly) -> bool {
+    silly.serious || ctx.data(|d| d.get_temp(egui::Id::unique(("plain", text)))) == Some(true)
 }
 
 /// Large page title below the island.

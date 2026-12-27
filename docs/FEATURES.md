@@ -14,7 +14,7 @@ State of the current code, compared with the official Jellyfin web client and th
 | Books | EPUB, PDF, CBZ, CBR, audiobooks, position shared with the web client | CB7, MOBI. PDF without search and outline. PDF and CBR with a password, CBR in several parts or with RAR 7 compression. Reading needs the download permission |
 | Photos | Viewer, zoom, slideshow, videos | |
 | Live TV | Channels, guide, recordings, timers, deinterlacing | Not tested with a real tuner |
-| Together | SyncPlay with named groups, remote control in both directions, volume, messages | Renaming only while alone in the group, the server has no command for it |
+| Together | SyncPlay with named groups and one-click joining into what the group watches, remote control in both directions, volume, messages | Renaming only while alone in the group, the server has no command for it |
 | Windows | Media controls, taskbar progress, picture-in-picture, reduced motion and text size | Jump list |
 | Tor mode | One switch for everything GStream loads, playback included. Kill switch, check of the real exit, new route, onion addresses | Servers in the home network can't be reached through Tor. Slow start of films. No bridges, so it doesn't work where Tor is blocked |
 | Updates | Inside the app: check, signature and checksum, installation, restart, return to the old version if it fails. Version history | Versions up to 0.4.0 need the installer once. Only complete packages, about the size of the portable zip |
@@ -24,6 +24,11 @@ State of the current code, compared with the official Jellyfin web client and th
 
 **Not planned:** offline downloads ([why](decisions/0002-no-offline-downloads.md)) · server administration ·
 plugins that change the web interface, which no native client can run · deleting media files, which is too easy to regret.
+
+## Watch together and Stupid Mode
+- What a group plays is only visible before joining to administrators and accounts that may control other users' sessions: the server tells nobody else.
+- Joining, films, episodes, pause, seek and leaving playback are tested with two accounts against a real server on one PC, not over a slow network.
+- Stupid Mode covers the explanations, errors and analyzer results listed in `crates/app/lang/stupid.json`; texts without an entry stay as they are. Nothing is generated or sent anywhere.
 
 ## Tor mode
 

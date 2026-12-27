@@ -598,11 +598,15 @@ mod tests {
         let together =
             |a: &Member, b: &Member| (a.pb.state.position - b.pb.state.position).abs() < 1.5;
 
-        until("both listen", &mut host, &mut guest, |a, b| a.connected && b.connected);
+        until("both listen", &mut host, &mut guest, |a, b| {
+            a.connected && b.connected
+        });
         let name = format!("Test {}", std::process::id());
         let (c, n) = (host.client.clone(), name.clone());
         host.request(async move { c.sync_create(&n).await });
-        until("the group exists", &mut host, &mut guest, |a, _| a.sync.active());
+        until("the group exists", &mut host, &mut guest, |a, _| {
+            a.sync.active()
+        });
 
         let cards = guest.request(groups(guest.client.clone()));
         let card = cards.iter().find(|c| c.group.group_name == name).unwrap();
@@ -631,7 +635,9 @@ mod tests {
             a.pb.state.paused && b.pb.state.paused && together(a, b)
         });
         host.pb.set_paused(false);
-        until("resume", &mut host, &mut guest, |a, b| a.playing(&movie) && b.playing(&movie));
+        until("resume", &mut host, &mut guest, |a, b| {
+            a.playing(&movie) && b.playing(&movie)
+        });
         host.pb.seek(30.0);
         until("seek", &mut host, &mut guest, |a, b| {
             a.playing(&movie) && b.playing(&movie) && together(a, b) && b.pb.state.position >= 30.0
@@ -642,14 +648,25 @@ mod tests {
         guest.pb.stop(&guest.client.clone());
         until("left", &mut host, &mut guest, |_, b| !b.sync.active());
         join(&guest);
-        until("joins in the middle of a film", &mut host, &mut guest, |a, b| {
-            a.playing(&movie) && b.playing(&movie) && together(a, b) && b.pb.state.position > 30.0
-        });
+        until(
+            "joins in the middle of a film",
+            &mut host,
+            &mut guest,
+            |a, b| {
+                a.playing(&movie)
+                    && b.playing(&movie)
+                    && together(a, b)
+                    && b.pb.state.position > 30.0
+            },
+        );
 
         queue(&host, episodes.clone(), 1);
-        until("an episode in the middle of its season", &mut host, &mut guest, |a, b| {
-            a.playing(&episodes[1]) && b.playing(&episodes[1])
-        });
+        until(
+            "an episode in the middle of its season",
+            &mut host,
+            &mut guest,
+            |a, b| a.playing(&episodes[1]) && b.playing(&episodes[1]),
+        );
         host.pb.next(&host.client.clone(), &host.cfg);
         until("next episode", &mut host, &mut guest, |a, b| {
             a.playing(&episodes[2]) && b.playing(&episodes[2])

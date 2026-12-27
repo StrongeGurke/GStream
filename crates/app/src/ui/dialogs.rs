@@ -103,6 +103,7 @@ impl DialogState {
                 Dialog::Overview(..)
                     | Dialog::Shortcuts
                     | Dialog::Report(_)
+                    | Dialog::Stupid
                     | Dialog::Equalizer
                     | Dialog::FillCollection(_)
             );
@@ -176,6 +177,7 @@ impl DialogState {
             Dialog::Devices(Some(_)) => tr("Play on…"),
             Dialog::Devices(None) => tr("Devices"),
             Dialog::SyncPlay => tr("Watch together"),
+            Dialog::Stupid => tr("Stupid Mode examples"),
             Dialog::Equalizer => tr("Equalizer"),
             Dialog::QuickConnect => tr("Quick Connect"),
             Dialog::Subtitles(_) => tr("Find subtitles"),
@@ -231,6 +233,7 @@ impl DialogState {
             Dialog::FillCollection(item) => self.adder.show(ui, cx, &item),
             Dialog::Devices(item) => self.devices(ui, cx, item.as_ref()),
             Dialog::SyncPlay => self.sync_play(ui, cx, pb, sync),
+            Dialog::Stupid => stupid_examples(ui),
             Dialog::Equalizer => self.equalizer.show(ui, cx),
             Dialog::QuickConnect => {
                 w::wrapped(
@@ -741,7 +744,8 @@ impl DialogState {
         if self.groups.is_idle() {
             self.groups = cx.rt.load(sync::groups(c));
             self.groups_at = Some(Instant::now());
-        } else if self.groups_next.is_idle() && self.groups_at.is_some_and(|t| t.elapsed() >= LOOK) {
+        } else if self.groups_next.is_idle() && self.groups_at.is_some_and(|t| t.elapsed() >= LOOK)
+        {
             self.groups_next = cx.rt.load(sync::groups(c));
             self.groups_at = Some(Instant::now());
         }
@@ -1020,7 +1024,8 @@ fn group_card(ui: &mut Ui, cx: &mut Cx, card: &GroupCard) -> bool {
                         }
                         w::wrapped(ui, &at, regular(12.5), MUTED);
                     } else if card.group.state == "Idle" {
-                        let text = tr("Join now, it starts by itself once somebody plays something.");
+                        let text =
+                            tr("Join now, it starts by itself once somebody plays something.");
                         w::wrapped(ui, text, regular(12.5), MUTED);
                     } else {
                         let text = tr("Your account only learns what is playing after joining.");
@@ -1055,4 +1060,40 @@ fn full_title(item: &Item) -> String {
         _ => String::new(),
     };
     format!("{} · {number}{}", item.series_name, item.name)
+}
+
+/// A few texts side by side, and the words behind them. Works whether the mode is on or not.
+fn stupid_examples(ui: &mut Ui) {
+    let examples = [
+        tr("Your account isn't allowed to play this."),
+        tr("The server took too long to respond."),
+        tr(
+            "Heavy work for the server. Off means GStream never asks for it, except when you pick a lower quality.",
+        ),
+        tr("Takes both of these through the Tor network. Your server doesn't learn your address."),
+    ];
+    ScrollArea::vertical()
+        .max_height(420.0)
+        .min_scrolled_height(420.0)
+        .show(ui, |ui| {
+            for text in examples {
+                w::wrapped_plain(ui, tr("Normally"), semibold(12.0), MUTED);
+                w::wrapped_plain(ui, text, regular(14.0), TEXT);
+                if let Some(silly) = crate::stupid::sample(text) {
+                    ui.add_space(3.0);
+                    w::wrapped_plain(ui, tr("In Stupid Mode"), semibold(12.0), MUTED);
+                    w::wrapped_plain(ui, &silly, regular(14.0), w::SILLY);
+                }
+                ui.add_space(14.0);
+            }
+            w::wrapped_plain(ui, tr("Words worth knowing"), semibold(16.0), TEXT);
+            for word in crate::stupid::WORDS {
+                let word = tr(word);
+                ui.add_space(8.0);
+                w::wrapped_plain(ui, word, regular(13.5), TEXT);
+                if let Some(silly) = crate::stupid::sample(word) {
+                    w::wrapped_plain(ui, &silly, regular(13.5), w::SILLY);
+                }
+            }
+        });
 }
