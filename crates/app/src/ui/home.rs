@@ -30,19 +30,19 @@ pub struct Home {
 impl Home {
     fn refresh(&mut self, cx: &Cx) {
         let c = cx.client.clone();
-        self.resume = cx.rt.load(async move { c.resume(24).await });
+        self.resume = cx.rt.fetch(async move { c.resume(24).await });
         let c = cx.client.clone();
-        self.next_up = cx.rt.load(async move { c.next_up(None, 24).await });
+        self.next_up = cx.rt.fetch(async move { c.next_up(None, 24).await });
     }
 
     fn load(&mut self, cx: &Cx) {
         let c = cx.client.clone();
-        self.spotlight = cx.rt.load(async move { c.spotlight().await });
+        self.spotlight = cx.rt.fetch(async move { c.spotlight().await });
         if cx.views.iter().any(|v| v.collection_type == "movies") {
             let c = cx.client.clone();
             self.recommended = cx
                 .rt
-                .load(async move { c.recommendations().await.map(worthwhile) });
+                .fetch(async move { c.recommendations().await.map(worthwhile) });
         }
         self.latest = cx
             .views
@@ -57,7 +57,7 @@ impl Home {
                 let (c, id) = (cx.client.clone(), v.id.clone());
                 (
                     v.clone(),
-                    cx.rt.load(async move { c.latest(&id, 20).await }),
+                    cx.rt.fetch(async move { c.latest(&id, 20).await }),
                 )
             })
             .collect();

@@ -8,6 +8,7 @@ mod config;
 mod cx;
 #[cfg(debug_assertions)]
 mod drive;
+mod finder;
 mod hardware;
 mod images;
 mod local;

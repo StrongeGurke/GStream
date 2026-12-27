@@ -71,7 +71,7 @@ impl Detail {
         macro_rules! fetch {
             (|$c:ident, $id:ident| $e:expr) => {{
                 let ($c, $id) = (cx.client.clone(), id.clone());
-                cx.rt.load(async move { $e.await })
+                cx.rt.fetch(async move { $e.await })
             }};
         }
         self.item = fetch!(|c, id| c.item(&id));
@@ -156,7 +156,7 @@ impl Detail {
         let (c, series, season) = (cx.client.clone(), self.seed.id.clone(), id.clone());
         self.children = cx
             .rt
-            .load(async move { c.episodes(&series, Some(&season)).await });
+            .fetch(async move { c.episodes(&series, Some(&season)).await });
         self.season = Some(id);
     }
 
@@ -664,7 +664,7 @@ impl Detail {
                     "Add items through their “…” menu.",
                 ),
                 Load::Ready(list) => changed = self.tracks(ui, cx, item, list),
-                Load::Pending(_) => spinner(ui),
+                Load::Pending(..) => spinner(ui),
                 Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(14.0), MUTED),
                 Load::Idle => {}
             }

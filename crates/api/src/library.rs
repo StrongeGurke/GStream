@@ -76,6 +76,8 @@ pub struct ItemQuery {
     pub studio: String,
     pub artist: String,
     pub fields: &'static str,
+    /// Counting all matches is extra work for the server.
+    pub count: bool,
 }
 
 impl Default for ItemQuery {
@@ -99,6 +101,7 @@ impl Default for ItemQuery {
             studio: String::new(),
             artist: String::new(),
             fields: LIST_FIELDS,
+            count: true,
         }
     }
 }
@@ -126,6 +129,9 @@ impl ItemQuery {
         }
         if let Some(y) = self.year {
             q.push(("years", y.to_string()));
+        }
+        if !self.count {
+            q.push(("enableTotalRecordCount", "false".into()));
         }
         if self.favorite {
             q.push(("isFavorite", "true".into()));

@@ -2,6 +2,7 @@
 
 Put the portable server from https://repo.jellyfin.org into target/jf/app/jellyfin, then:
     python scripts/test_server.py          generate media, set up and keep running (Ctrl+C stops)
+    python scripts/test_server.py --many   the same with 3000 films and 3000 episodes, to measure search
 
 Accounts, all with the password "test":
     admin       administrator
@@ -18,11 +19,15 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "target" / "jf"
 APP, MEDIA, DATA = ROOT / "app" / "jellyfin", ROOT / "media", ROOT / "data"
+MANY = "--many" in sys.argv
+if MANY:
+    MEDIA, DATA = ROOT / "many", ROOT / "many-data"
 BASE, FILES = "http://127.0.0.1:8098", 8099
 SRT = "".join(f"{i+1}\n00:00:{i*4:02},000 --> 00:00:{i*4+3:02},500\nSubtitle line {i+1}\n\n" for i in range(15))
 
@@ -153,6 +158,67 @@ class Files(BaseHTTPRequestHandler):
         pass
 
 
+def ffmpeg(out, *args):
+    if not out.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([APP / "ffmpeg.exe", "-v", "error", "-y", *args, out], check=True)
+
+
+def others():
+    """Small shows, music, books and photos."""
+    small = ["-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=40", "-f", "lavfi", "-i", "sine=440:d=40", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"]
+    for s, e in ((1, 1), (1, 2), (1, 3), (2, 1)):
+        ffmpeg(MEDIA / f"shows/Test Show (2020)/Season {s:02}/Test Show S{s:02}E{e:02}.mkv", *small)
+    ffmpeg(MEDIA / "photos/Clip.mp4", *small)
+    for n in range(1, 13):
+        ffmpeg(MEDIA / f"photos/{'Trip/' if n > 8 else ''}Photo {n:02}.jpg", "-f", "lavfi", "-i", f"testsrc2=s=1600x{900 if n % 3 else 2400}:r=1:d={n}", "-ss", str(n - 1), "-frames:v", "1")
+    for album in ("First", "Second"):
+        for n in range(1, 4):
+            song = MEDIA / f"music/Test Artist/{album} Album/{n:02} {album} Song {n}.mp3"
+            ffmpeg(song, "-f", "lavfi", "-i", f"sine={200 * n + 100}:d=30", "-metadata", f"title={album} Song {n}", "-metadata", "artist=Test Artist", "-metadata", "album_artist=Test Artist",
+                   "-metadata", f"album={album} Album", "-metadata", f"track={n}", "-metadata", "genre=Test")
+            song.with_suffix(".lrc").write_text("".join(f"[00:{i * 3:02}.00]Line {i + 1} of the lyrics\n" for i in range(10)))
+    ffmpeg(MEDIA / "books/Test Author/Audio Book/Audio Book.mp3", "-f", "lavfi", "-i", "sine=150:d=400", "-metadata", "title=Audio Book", "-metadata", "artist=Test Author")
+    comic = MEDIA / "books/Test Author/Comic/Comic.cbz"
+    if not comic.exists():
+        comic.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(comic, "w") as z:
+            for n in range(1, 11):
+                page = ROOT / "page.png"
+                page.unlink(missing_ok=True)
+                ffmpeg(page, "-f", "lavfi", "-i", f"testsrc2=s=800x1200:r=1:d={n}", "-ss", str(n - 1), "-frames:v", "1")
+                z.write(page, f"{n}.png")  # 10 sorts before 2 unless read as numbers
+    book = MEDIA / "books/Test Author/Novel/Novel.epub"
+    if not book.exists():
+        book.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(book, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
+            z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles>'
+                       '<rootfile full-path="OEBPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+            items = "".join(f'<item id="c{n}" href="text/chapter%20{n}.xhtml" media-type="application/xhtml+xml"/>' for n in range(1, 6))
+            spine = "".join(f'<itemref idref="c{n}"/>' for n in range(1, 6))
+            z.writestr("OEBPS/book.opf", '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                       f'<dc:identifier id="id">test</dc:identifier><dc:title>Novel</dc:title><dc:creator>Test Author</dc:creator><dc:language>en</dc:language></metadata><manifest>{items}</manifest><spine>{spine}</spine></package>')
+            for n in range(1, 6):
+                text = "".join(f"<p>Paragraph {i} of chapter {n} with <em>emphasis</em>, <strong>weight</strong> &amp; an entity&#8212;enough words to wrap over several lines of the page.</p>" for i in range(1, 25))
+                z.writestr(f"OEBPS/text/chapter {n}.xhtml", f'<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title><style>p {{ color: red }}</style></head>'
+                           f"<body><h1>Chapter {n}</h1>{text}</body></html>")
+
+
+def many():
+    words = "Silent River Golden Night Broken Star Hidden Garden Last Winter Paper Moon Iron Harbor Lost Signal Distant Light".split()
+    for n in range(3000):
+        name = f"{words[n % 18]} {words[(n * 7 + 3) % 18]} {n} ({1950 + n % 75})"
+        put = MEDIA / "movies" / name / f"{name}.strm"
+        put.parent.mkdir(parents=True, exist_ok=True)
+        put.write_text(f"http://127.0.0.1:{FILES}/range/movie.mp4")
+    for n in range(3000):
+        show = f"{words[n // 20 % 18]} Series {n // 20}"
+        put = MEDIA / "shows" / show / "Season 01" / f"{show} S01E{n % 20 + 1:02}.strm"
+        put.parent.mkdir(parents=True, exist_ok=True)
+        put.write_text(f"http://127.0.0.1:{FILES}/range/movie.mp4")
+
+
 def call(method, path, body=None, token=None):
     auth = 'MediaBrowser Client="Setup", Device="Test", DeviceId="setup", Version="1"' + (f', Token="{token}"' if token else "")
     req = urllib.request.Request(BASE + path, None if body is None else json.dumps(body).encode(), {"Authorization": auth, "Content-Type": "application/json", "Accept": "application/json; profile=\"PascalCase\""}, method=method)
@@ -170,9 +236,13 @@ def configure():
     call("POST", "/Startup/User", {"Name": "admin", "Password": "test"})
     call("POST", "/Startup/Complete")
     tok = login("admin")["AccessToken"]
-    options = {"LibraryOptions": {"EnableInternetProviders": False, "PathInfos": [{"Path": str(MEDIA / "movies")}],
-                                  "TypeOptions": [{"Type": "Movie", "MetadataFetchers": [], "ImageFetchers": []}]}}
-    call("POST", "/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true", options, tok)
+    kinds = {"movies": "Movie", "tvshows": "Series,Season,Episode", "music": "MusicAlbum,MusicArtist,Audio", "books": "Book,AudioBook", "homevideos": "Photo,Video"}
+    for name, kind, folder in (("Movies", "movies", "movies"), ("Shows", "tvshows", "shows"), ("Music", "music", "music"), ("Books", "books", "books"), ("Photos", "homevideos", "photos")):
+        if (MEDIA / folder).exists():
+            offline = [{"Type": t, "MetadataFetchers": [], "ImageFetchers": []} for t in kinds[kind].split(",")]
+            options = {"LibraryOptions": {"EnableInternetProviders": False, "EnablePhotos": True, "PathInfos": [{"Path": str(MEDIA / folder)}], "TypeOptions": offline}}
+            call("POST", f"/Library/VirtualFolders?name={name}&collectionType={kind}&refreshLibrary=false", options, tok)
+    call("POST", "/Library/Refresh", None, tok)
     for name in ("full", "direct", "limited"):
         user = call("POST", "/Users/New", {"Name": name, "Password": "test"}, tok)
         policy = user["Policy"]
@@ -184,7 +254,11 @@ def configure():
 
 
 def main():
-    media()
+    if MANY:
+        many()
+    else:
+        media()
+        others()
     config = DATA / "config" / "network.xml"
     if not config.exists():
         config.parent.mkdir(parents=True, exist_ok=True)

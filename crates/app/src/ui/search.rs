@@ -1,26 +1,24 @@
-use std::time::Duration;
+use std::time::Instant;
 
-use eframe::egui::{RichText, Ui};
+use eframe::egui::{Id, RichText, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, Kind};
-use gstream_api::{Error, ItemQuery, SortBy};
 
 use super::widgets::{Art, carousel, empty, failed, spinner};
 use crate::cx::Cx;
+use crate::finder::Finder;
 use crate::task::Load;
 use crate::theme::{self, MARGIN, MUTED};
 
 /// The query text itself lives in the island.
 #[derive(Default)]
 pub struct Search {
-    shown_for: String,
-    typed_at: f64,
-    results: Load<Vec<Item>>,
-    shown: Vec<Item>,
+    finder: Finder,
+    groups: [Vec<Item>; GROUPS.len()],
     genres: Load<Vec<Item>>,
 }
 
-const GROUPS: [(&str, &[Kind], Art); 9] = [
+const GROUPS: [(&str, &[Kind], Art); 11] = [
     ("Movies", &[Kind::Movie], Art::Poster),
     ("Shows", &[Kind::Series], Art::Poster),
     ("Episodes", &[Kind::Episode], Art::Wide),
@@ -29,6 +27,8 @@ const GROUPS: [(&str, &[Kind], Art); 9] = [
     ("Artists", &[Kind::MusicArtist], Art::Square),
     ("Albums", &[Kind::MusicAlbum], Art::Square),
     ("Songs", &[Kind::Audio], Art::Square),
+    ("Books", &[Kind::Book, Kind::AudioBook], Art::Poster),
+    ("Photos", &[Kind::Photo, Kind::PhotoAlbum], Art::Wide),
     (
         "Videos & more",
         &[
@@ -44,41 +44,25 @@ const GROUPS: [(&str, &[Kind], Art); 9] = [
 impl Search {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, query: &str) {
         let query = query.trim();
-        let now = ui.input(|i| i.time);
-        if query != self.shown_for {
-            self.shown_for = query.to_owned();
-            self.typed_at = now;
-            self.results = Load::Idle;
+        let version = self.finder.version;
+        if let Some(wait) = self.finder.update(cx.client, cx.rt, query, Instant::now()) {
+            ui.ctx().request_repaint_after(wait);
         }
-        let waiting = !query.is_empty() && self.results.is_idle();
-        if waiting {
-            let left = 0.28 - (now - self.typed_at);
-            if left <= 0.0 {
-                self.start(cx, query);
-            } else {
-                ui.ctx()
-                    .request_repaint_after(Duration::from_secs_f64(left));
-            }
+        if self.finder.version != version {
+            self.sort();
         }
-        if self.results.poll()
-            && let Load::Ready(r) = &mut self.results
-        {
-            self.shown = std::mem::take(r);
-        }
-        if let Load::Failed(e) = &self.results {
-            if failed(ui, &e.clone()) {
-                self.results = Load::Idle;
+        if let Some(e) = self.finder.error.clone() {
+            if failed(ui, &e) {
+                self.finder.retry();
             }
             return;
         }
         if query.is_empty() {
-            self.shown.clear();
             self.idle(ui, cx);
             return;
         }
-        let busy = waiting || self.results.is_pending();
-        if self.shown.is_empty() {
-            if busy {
+        if self.groups.iter().all(Vec::is_empty) {
+            if self.finder.busy() {
                 spinner(ui);
             } else {
                 empty(
@@ -90,69 +74,45 @@ impl Search {
             }
             return;
         }
-        if busy {
-            // Old results stay visible, but step back.
-            ui.set_opacity(0.55);
-        }
-        eframe::egui::ScrollArea::vertical()
+        ScrollArea::vertical()
             .id_salt("search")
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.add_space(theme::TOP + 6.0);
-                for (title, kinds, art) in GROUPS {
-                    let items: Vec<Item> = self
-                        .shown
-                        .iter()
-                        .filter(|i| kinds.contains(&i.kind))
-                        .cloned()
-                        .collect();
-                    carousel(ui, cx, title, &items, art);
+                for (n, (title, _, art)) in GROUPS.iter().enumerate() {
+                    let items = &self.groups[n];
+                    // Rows fade in as they arrive.
+                    let id = Id::unique(("search-row", *title));
+                    let k = ui.ctx().animate_bool_with_time(id, !items.is_empty(), 0.18);
+                    if !items.is_empty() {
+                        ui.scope(|ui| {
+                            ui.multiply_opacity(k.max(0.05));
+                            carousel(ui, cx, title, items, *art);
+                        });
+                    }
                 }
                 super::widgets::page_end(ui);
             });
     }
 
-    fn start(&mut self, cx: &Cx, query: &str) {
-        let (client, term) = (cx.client.clone(), query.to_owned());
-        self.results = cx.rt.load(async move {
-            let find = |kinds, limit| {
-                let q = ItemQuery {
-                    search: term.clone(),
-                    kinds,
-                    limit,
-                    sort: SortBy::Name,
-                    ..Default::default()
-                };
-                let client = client.clone();
-                async move { client.items(&q).await.map(|l| l.items) }
-            };
-            let (video, episodes, music, people, artists) = tokio::join!(
-                find(
-                    "Movie,Series,BoxSet,Video,MusicVideo,Playlist,TvChannel",
-                    80
-                ),
-                find("Episode", 24),
-                find("MusicAlbum,Audio", 60),
-                client.search_people(&term),
-                client.search_artists(&term),
+    /// Once per answer instead of once per frame.
+    fn sort(&mut self) {
+        for (group, (_, kinds, _)) in self.groups.iter_mut().zip(GROUPS) {
+            group.clear();
+            group.extend(
+                self.finder
+                    .items()
+                    .filter(|i| kinds.contains(&i.kind))
+                    .cloned(),
             );
-            // Only fail if the main search did; the rest is a bonus.
-            let mut out = video?;
-            for extra in [episodes, music, people, artists] {
-                out.extend(extra.unwrap_or_else(|e: Error| {
-                    log::warn!("partial search result: {e}");
-                    Vec::new()
-                }));
-            }
-            Ok(out)
-        });
+        }
     }
 
     fn idle(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.genres.is_idle() {
             let client = cx.client.clone();
-            self.genres = cx.rt.load(async move { client.genres("").await });
+            self.genres = cx.rt.fetch(async move { client.genres("").await });
         }
         self.genres.poll();
         ui.add_space(theme::TOP + 20.0);

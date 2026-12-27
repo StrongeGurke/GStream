@@ -39,7 +39,22 @@ impl Rt {
             let _ = tx.send(f.await);
             ctx.request_repaint();
         });
-        Load::Pending(rx)
+        Load::Pending(rx, None)
+    }
+
+    /// Like `load`, for reading only: dropping the result closes the connection, so nobody waits
+    /// for answers that aren't needed any more.
+    pub fn fetch<T: Send + 'static>(
+        &self,
+        f: impl Future<Output = Result<T, Error>> + Send + 'static,
+    ) -> Load<T> {
+        let (tx, rx) = channel();
+        let ctx = self.ctx.clone();
+        let task = self.rt.spawn(async move {
+            let _ = tx.send(f.await);
+            ctx.request_repaint();
+        });
+        Load::Pending(rx, Some(Cancel(task.abort_handle())))
     }
 
     pub fn spawn(&self, f: impl Future<Output = ()> + Send + 'static) {
@@ -56,12 +71,24 @@ impl Rt {
     }
 }
 
+/// Ends a task when dropped.
+pub struct Cancel(tokio::task::AbortHandle);
+
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Result of a request that may still be running.
 #[derive(Default)]
 pub enum Load<T> {
     #[default]
     Idle,
-    Pending(Receiver<Result<T, Error>>),
+    Pending(
+        Receiver<Result<T, Error>>,
+        #[allow(dead_code, reason = "only its drop matters")] Option<Cancel>,
+    ),
     Ready(T),
     Failed(Error),
 }
@@ -69,7 +96,7 @@ pub enum Load<T> {
 impl<T> Load<T> {
     /// Call once per frame. Returns true in the frame the result arrives.
     pub fn poll(&mut self) -> bool {
-        let Self::Pending(rx) = self else {
+        let Self::Pending(rx, _) = self else {
             return false;
         };
         match rx.try_recv() {
@@ -96,13 +123,13 @@ impl<T> Load<T> {
     }
 
     pub fn is_pending(&self) -> bool {
-        matches!(self, Self::Pending(_))
+        matches!(self, Self::Pending(..))
     }
 
     /// Takes the outcome once finished and goes back to idle.
     pub fn take(&mut self) -> Option<Result<T, Error>> {
         self.poll();
-        if matches!(self, Self::Idle | Self::Pending(_)) {
+        if matches!(self, Self::Idle | Self::Pending(..)) {
             return None;
         }
         match std::mem::take(self) {

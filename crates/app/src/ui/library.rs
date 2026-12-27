@@ -254,7 +254,7 @@ impl Library {
             cx.client.clone(),
             self.tabs[self.tab].source == Source::Artists,
         );
-        let load = cx.rt.load(async move {
+        let load = cx.rt.fetch(async move {
             if artists {
                 client.album_artists(&q).await
             } else {
@@ -290,7 +290,7 @@ impl Library {
             self.load_page(cx, 0);
         } else if self.simple.is_idle() {
             let (client, parent) = (cx.client.clone(), self.query.parent.clone());
-            self.simple = cx.rt.load(async move {
+            self.simple = cx.rt.fetch(async move {
                 if source == Source::Upcoming {
                     client.upcoming().await
                 } else {
@@ -430,7 +430,7 @@ impl Library {
             );
             self.filters = cx
                 .rt
-                .load(async move { client.filters(&parent, kinds).await });
+                .fetch(async move { client.filters(&parent, kinds).await });
         }
         self.filters.poll();
         crate::ui::widgets::menu(&button)
@@ -468,7 +468,9 @@ impl Library {
                     ..self.query.clone()
                 },
             );
-            self.simple = cx.rt.load(async move { Ok(client.items(&q).await?.items) });
+            self.simple = cx
+                .rt
+                .fetch(async move { Ok(client.items(&q).await?.items) });
         }
         if self.tabs[self.tab].list
             && let Some(Ok(items)) = self.simple.take()
