@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.0
+
+**Playback**
+- Plays originals from servers that don't convert at all. Files are decoded on this PC, and "The server can't deliver a compatible stream" no longer appears just because transcoding is off
+- Server conversion only with your permission and only if the account may use it. Choosing a lower quality counts as permission
+- Playback recovery: finds the cause of a failure, tries other decoders, audio tracks, subtitles or versions, continues at the same position and tells you what helped. It never changes settings or starts a conversion by itself
+- "Analyze & Optimize Server" for every account: version, permissions, limits, libraries, test files, connection and decoders, with a clear result
+- Second subtitle track, repeating a section, saving a picture, sleep timer
+- Choose the sound output, exclusive mode, bass and treble; font, weight and outline of subtitles
+
+**Search**
+- Results appear while others are still loading, movies and shows first. Outdated requests are cancelled, recent ones remembered
+
+**Look and feel**
+- Menus, dropdowns and dialogs grow out of what you clicked and shrink back into it
+- Highlights of tabs glide, pages and lists move in from where you came from
+- All of it respects reduced motion
+
+**New**
+- Reader for EPUB books and CBZ comics, with chapters, double pages and reading direction. The position is shared with Jellyfin's web client
+- Audiobooks continue where you stopped
+- Photo viewer with zoom and slideshow
+- Playlists: rename, publish, reorder by dragging, remove, delete. Collections: remove titles, delete
+- More filters (in progress, series status, 4K, subtitles, rating, tags, audio language) and sort orders, "Surprise me"
+- Statistics about what you watched and listened to
+- Change your password and profile picture, and more preferences of your Jellyfin profile
+- Similar music keeps playing when the queue ends
+- Choose the rows of the home page and the size of posters
+- Volume of other devices and messages to them, names for watch-together groups
+
+**Fixed**
+- Sign-in details were cut off at the first comma when the engine fetched a file from some servers
+- A broken audio track could keep a video from starting
+
 ## 0.2.0
 
 **New**

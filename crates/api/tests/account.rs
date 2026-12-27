@@ -9,7 +9,7 @@ async fn login(name: &str, password: &str, n: u32) -> Result<Client, gstream_api
     let device = DeviceInfo {
         name: "Test".into(),
         id: format!("gstream-test-{}-{n}", std::process::id()),
-        version: "0".into(),
+        version: "0",
     };
     let c = Client::new(SERVER, device)?;
     let auth = c.login(name, password).await?;

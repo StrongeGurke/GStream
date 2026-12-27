@@ -6,6 +6,8 @@
 - `crates/app` – `app.rs` main loop/shortcuts/actions, `session.rs` page stack + server events, `playback.rs` queue/reporting, `sync.rs` SyncPlay, `cx.rs` what pages may use, `ui/*` one file per page, `ui/widgets.rs` shared controls, `ui/island.rs` navigation, `theme.rs` colors/fonts.
 - `crates/app`, this PC – `hardware.rs` GPU/decoder detection and profiles, `local.rs` stored data, diagnostics and removal, `system.rs` Windows calls, `config.rs` settings, `secrets.rs` tokens.
 - `crates/app/src/ui` – `island.rs` shape and modes, `dashboard.rs` its panels, `setup.rs` first run, `settings.rs` + `privacy.rs` settings pages.
+- Playback problems: `caps.rs` what libmpv can decode, `recovery.rs` causes and steps, `analyzer.rs` server check, `resolve.rs` queue and version choice.
+- `finder.rs` progressive search with cache, `book.rs` EPUB/CBZ, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Release: bump version + `CHANGELOG.md`, push tag `vX.Y.Z` (CI builds installer, zip, checksums).
 
 ## Commands
@@ -14,7 +16,12 @@
 - `scripts/perf.sh [label]` measures CPU, GPU, memory and frames in fixed situations. Compare before and after changes to rendering.
 - Look at the real app: `scripts/drive.sh start|do …|stop` (debug builds, separate profile in `target/`). `scripts/mock_server.py` adds subtitles, segments and Live TV to the public demo server.
 
+- `scripts/test_server.py` runs a real Jellyfin with generated media on port 8098 (users `full`, `direct` without conversion, `limited`; `--many` for search). Then `cargo test --workspace -- --ignored`.
+
 ## Rules learned the hard way
+- An idle app draws no frames, so elapsed time says nothing about whether something was visible. Compare frame numbers.
+- Automatic egui ids contain the position. Anything dragged or reordered needs `Id::unique` with the item's id.
+- Open menus with `motion::menu`, not `egui::Popup`. Dropped `task::Load`s from `Rt::fetch` cancel their request; `Rt::load` lets changes finish.
 - Never call mpv synchronously on the UI thread, never request repaints while idle.
 - Read scroll input for the island before the page consumes it. Popups with a `ScrollArea` need `min_scrolled_height`.
 - Animate only while something changes: `request_repaint` inside a transition, `request_repaint_after` for clocks. `RUST_LOG=GStream=trace` prints what causes frames.

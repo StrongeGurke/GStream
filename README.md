@@ -34,17 +34,20 @@ download with `SHA256SUMS.txt` in the release.
 ## Features
 
 **Video**
-- Direct play first: your server only transcodes when you limit the quality or a file needs it
+- Plays the original file and decodes it on your PC, even if your server has transcoding and remuxing switched off
+- **Playback recovery** finds out why something doesn't play, tries what this PC can do about it and tells you what helped
+- **Analyze & Optimize Server** checks what your account may do and picks matching settings, without administrator rights
 - GPU decoding through D3D11VA, NVDEC or Vulkan, with software decoding as fallback
 - **Detect & Optimize** asks the graphics driver what it can decode and picks a profile: Power Efficient, Balanced or Quality
 - HDR output, high-quality scaling, optional NVIDIA and Intel driver upscaling
-- Audio and subtitle tracks, subtitle style and delay, playback speed, chapters, versions
+- Audio and subtitle tracks, two subtitles at once, style and delay, playback speed, chapters, versions, sleep timer
 - Timeline previews, skip intro and credits, next episode
 - Picture-in-picture, mini-player, playback statistics
 
 **Library**
 - Movies, shows, music, collections, playlists, people, genres, favorites
-- Recommendations, watch history
+- Reader for books (EPUB) and comics (CBZ), audiobooks, photos with slideshow
+- Recommendations, watch history, statistics
 - Search, sorting and filters, resume, watched state, playlist editing
 - Music queue with shuffle, repeat and lyrics
 - Live TV with guide and recordings
@@ -67,7 +70,7 @@ card. Everything can be changed under **Settings → Video & GPU**.
 
 - Windows only for now.
 - No offline downloads and no server administration.
-- GStream decodes video. If a stream has to be converted, your Jellyfin server does that.
+- GStream decodes video but converts nothing. A lower quality for slow connections needs a server that may transcode.
 
 The full list is in [docs/FEATURES.md](docs/FEATURES.md). GStream is developed by StrongeGurke. It was built on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
 not been tested yet, and neither have HDR displays or Live TV with a real tuner. Reports are welcome.

@@ -210,7 +210,13 @@ impl DialogState {
                     .min_scrolled_height(420.0)
                     .show(ui, |ui| w::wrapped(ui, &text, regular(15.0), TEXT));
             }
-            Dialog::Shortcuts => shortcuts(ui),
+            Dialog::Shortcuts => {
+                let height = (ui.ctx().content_rect().height() - 190.0).max(120.0);
+                ScrollArea::vertical()
+                    .max_height(height)
+                    .min_scrolled_height(height)
+                    .show(ui, shortcuts);
+            }
             Dialog::Report(text) => privacy::report(ui, cx, &text),
             Dialog::Erase(kind) => {
                 if privacy::confirm(ui, cx, kind, &mut self.sure) {
