@@ -1,6 +1,7 @@
 //! Everything between "play this queue" and the media engine: stream negotiation, track
 //! mapping, progress reports, segments and queue handling.
 
+use crate::i18n::{tr, tr_with};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
@@ -126,6 +127,8 @@ pub struct Playback {
     more: Load<Vec<Item>>,
     more_for: String,
     picture: Load<()>,
+    /// Series and language of the second subtitles.
+    second_language: Option<(String, String)>,
     /// Entry id in a SyncPlay group.
     pub playlist_item: Option<String>,
     /// Set while in a SyncPlay group: user commands then go to the group, which answers with a
@@ -167,6 +170,7 @@ impl Playback {
             more: Load::Idle,
             more_for: String::new(),
             picture: Load::Idle,
+            second_language: None,
             playlist_item: None,
             group: None,
             decoder: None,
@@ -304,6 +308,8 @@ impl Playback {
         self.state = State {
             buffering: true,
             position: start,
+            volume: self.state.volume,
+            muted: self.state.muted,
             ..State::default()
         };
         self.opening = self.rt.load(async move {
@@ -478,14 +484,14 @@ impl Playback {
             while let Some(e) = p.poll() {
                 events.push(e);
             }
-            if self.opening.is_idle() && self.retry_at.is_none() && self.current.is_some() {
+            // After a failure the engine still reports what it played before.
+            let current = self.current.is_some() && self.failure.is_none();
+            if self.opening.is_idle() && self.retry_at.is_none() && current {
                 self.state = p.state();
-                // The stopped engine still reports its last wait.
-                self.state.buffering &= self.failure.is_none();
                 if !self.state.decoder.is_empty() && !self.state.codec.is_empty() {
                     let how = match self.state.decoder.as_str() {
-                        "no" => "decoded by the CPU".to_owned(),
-                        api => format!("decoded by the GPU through {api}"),
+                        "no" => tr("decoded by the CPU").to_owned(),
+                        api => tr_with("decoded by the GPU through {api}", &[("api", &api)]),
                     };
                     self.decoder = Some(format!("{}, {how}", self.state.codec.to_uppercase()));
                 }
@@ -517,10 +523,10 @@ impl Playback {
         match self.picture.take() {
             Some(Ok(())) => self
                 .notices
-                .push(Notice::Info("Saved in Pictures\\GStream".into())),
+                .push(Notice::Info(tr("Saved in Pictures\\GStream").into())),
             Some(Err(_)) => self
                 .notices
-                .push(Notice::Error("The picture couldn't be saved.".into())),
+                .push(Notice::Error(tr("The picture couldn't be saved.").into())),
             None => {}
         }
         self.confirm();
@@ -540,7 +546,7 @@ impl Playback {
             self.sleep = None;
             self.set_paused(true);
             self.notices
-                .push(Notice::Info("Paused by the sleep timer".into()));
+                .push(Notice::Info(tr("Paused by the sleep timer").into()));
         } else {
             self.rt.ctx.request_repaint_after(at - now);
         }
@@ -585,7 +591,7 @@ impl Playback {
         let dir = dir.join("GStream");
         if std::fs::create_dir_all(&dir).is_err() {
             self.notices
-                .push(Notice::Error("The picture couldn't be saved.".into()));
+                .push(Notice::Error(tr("The picture couldn't be saved.").into()));
             return;
         }
         let name: String = c
@@ -616,9 +622,11 @@ impl Playback {
             return "";
         };
         let (section, text) = match c.section {
-            None => (Some((now, None)), "Loop starts here"),
-            Some((a, None)) if now > a + 0.5 => (Some((a, Some(now))), "Repeating this section"),
-            _ => (None, "Loop off"),
+            None => (Some((now, None)), tr("Loop starts here")),
+            Some((a, None)) if now > a + 0.5 => {
+                (Some((a, Some(now))), tr("Repeating this section"))
+            }
+            _ => (None, tr("Loop off")),
         };
         c.section = section;
         let time = |t: Option<f64>| t.map_or("no".to_owned(), |t| format!("{t:.3}"));
@@ -634,6 +642,23 @@ impl Playback {
         c.loaded = true;
         c.started = true;
         self.pick_tracks(client, false);
+        // The engine starts every file without one.
+        let second = self.current.as_ref().and_then(|c| {
+            c.second_sub.or_else(|| {
+                // The next episode goes on with the same language.
+                let (_, language) = self
+                    .second_language
+                    .as_ref()
+                    .filter(|(series, _)| *series == c.item.series_id)?;
+                let found = c.stream.source.streams("Subtitle").find(|s| {
+                    s.is_text_subtitle_stream && s.language == *language && Some(s.index) != c.sub
+                });
+                found.map(|s| s.index)
+            })
+        });
+        if let Some(second) = second {
+            self.set_second_subtitle(client, Some(second));
+        }
         if let Some(r) = self.make_report() {
             self.last_report = Instant::now();
             let client = client.clone();
@@ -694,6 +719,7 @@ impl Playback {
             source: &source,
             versions: c.versions(),
             audio: c.audio,
+            live: c.item.is_live_channel(),
         };
         let step = assistant.next(&cause, &situation);
         let failure = step
@@ -748,9 +774,13 @@ impl Playback {
     fn give_up(&mut self, client: &Client, cause: &Cause, failure: Option<Failure>) {
         // Playback goes on without this part.
         let missing = match cause {
-            Cause::Engine(Fault::AudioOutput) => Some("Windows offers no working audio output."),
-            Cause::Engine(Fault::AudioDecoder) => Some("There is no audio track this PC can play."),
-            Cause::Engine(Fault::Subtitle) => Some("The subtitle couldn't be loaded."),
+            Cause::Engine(Fault::AudioOutput) => {
+                Some(tr("Windows offers no working audio output."))
+            }
+            Cause::Engine(Fault::AudioDecoder) => {
+                Some(tr("There is no audio track this PC can play."))
+            }
+            Cause::Engine(Fault::Subtitle) => Some(tr("The subtitle couldn't be loaded.")),
             _ => None,
         };
         if let Some(text) = missing {
@@ -1043,31 +1073,44 @@ impl Playback {
         }
     }
 
-    /// Subtitles inside the file that can be shown a second time at the top.
+    /// Subtitles that can be shown at the top at the same time. Pictures can't be moved there.
     pub fn second_choices(&self) -> Vec<(i32, String)> {
         let Some(c) = &self.current else {
             return Vec::new();
         };
-        let direct = c.stream.method == PlayMethod::DirectPlay;
         c.stream
             .source
             .streams("Subtitle")
-            .filter(|s| direct && !s.is_external && s.is_text_subtitle_stream)
+            .filter(|s| s.is_text_subtitle_stream)
             .map(|s| (s.index, s.display_title.clone()))
             .collect()
     }
 
-    pub fn set_second_subtitle(&mut self, index: Option<i32>) {
+    pub fn set_second_subtitle(&mut self, client: &Client, index: Option<i32>) {
         let (Some(c), Some(p)) = (&mut self.current, &self.player) else {
             return;
         };
+        c.second_sub = index;
+        self.second_language = None;
         let streams = &c.stream.source.media_streams;
-        let track = index.and_then(|i| engine_track(streams, &p.state().tracks, "Subtitle", i));
-        c.second_sub = index.filter(|_| track.is_some());
-        p.set(
-            "secondary-sid",
-            &track.map_or("no".to_owned(), |t| t.to_string()),
-        );
+        let Some(sub) = streams
+            .iter()
+            .find(|s| s.kind == "Subtitle" && Some(s.index) == index)
+        else {
+            p.set("secondary-sid", "no");
+            return;
+        };
+        if !c.item.series_id.is_empty() && !sub.language.is_empty() {
+            self.second_language = Some((c.item.series_id.clone(), sub.language.clone()));
+        }
+        let direct = c.stream.method == PlayMethod::DirectPlay && !sub.is_external;
+        match engine_track(streams, &p.state().tracks, "Subtitle", sub.index).filter(|_| direct) {
+            Some(track) => p.set("secondary-sid", &track.to_string()),
+            // Next to the file, or left out of a converted stream.
+            None => {
+                p.add_second_subtitle(&client.subtitle_url(&c.item.id, &c.stream.source.id, sub));
+            }
+        }
     }
 
     fn apply_tracks(&mut self, client: &Client) {
@@ -1148,7 +1191,7 @@ impl Playback {
             c.skipped.push(start);
             self.seek(end);
             self.notices
-                .push(Notice::Info(label.replacen("Skip", "Skipped", 1)));
+                .push(Notice::Info(label.replacen(tr("Skip"), tr("Skipped"), 1)));
         }
     }
 
@@ -1218,11 +1261,11 @@ impl Playback {
 
 fn segment_label(kind: &str, cfg: &Config) -> Option<(&'static str, SkipMode)> {
     Some(match kind {
-        "Intro" => ("Skip intro", cfg.skip_intro),
-        "Recap" => ("Skip recap", cfg.skip_intro),
-        "Commercial" => ("Skip ads", cfg.skip_intro),
-        "Preview" => ("Skip preview", cfg.skip_outro),
-        "Outro" => ("Skip credits", cfg.skip_outro),
+        "Intro" => (tr("Skip intro"), cfg.skip_intro),
+        "Recap" => (tr("Skip recap"), cfg.skip_intro),
+        "Commercial" => (tr("Skip ads"), cfg.skip_intro),
+        "Preview" => (tr("Skip preview"), cfg.skip_outro),
+        "Outro" => (tr("Skip credits"), cfg.skip_outro),
         _ => return None,
     })
 }

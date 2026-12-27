@@ -1,5 +1,6 @@
 //! The Dynamic Island: one pill that morphs between navigation, search, messages and panels.
 
+use crate::i18n::{tr, tr_with};
 use std::collections::VecDeque;
 
 use eframe::egui::{
@@ -40,7 +41,7 @@ impl Panel {
     fn width(self) -> f32 {
         match self {
             Self::Libraries => 340.0,
-            _ => 440.0,
+            _ => 470.0,
         }
     }
 }
@@ -452,7 +453,7 @@ impl Island {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     if place.can_go_back
-                        && round(ui, icon::ARROW_LEFT, "Back (Alt+←)", 38.0, true).clicked()
+                        && round(ui, icon::ARROW_LEFT, tr("Back (Alt+←)"), 38.0, true).clicked()
                     {
                         cx.act(Action::Back);
                     }
@@ -462,7 +463,7 @@ impl Island {
                         + if sync.active() { 40.0 } else { 0.0 }
                         + if place.can_go_back { 40.0 } else { 0.0 };
                     let mut room = screen - fixed;
-                    if self.tab(ui, "home", "Home", place, &mut room) {
+                    if self.tab(ui, "home", tr("Home"), place, &mut room) {
                         cx.go(Route::Home);
                     }
                     let mut rest = Vec::new();
@@ -476,7 +477,7 @@ impl Island {
                         }
                     }
                     if !rest.is_empty()
-                        && round(ui, icon::CARET_DOWN, "All libraries", 34.0, false).clicked()
+                        && round(ui, icon::CARET_DOWN, tr("All libraries"), 34.0, false).clicked()
                     {
                         self.open(ui.ctx(), Panel::Libraries);
                     }
@@ -484,7 +485,7 @@ impl Island {
                     if round(
                         ui,
                         icon::MAGNIFYING_GLASS,
-                        "Search (Ctrl+F)",
+                        tr("Search (Ctrl+F)"),
                         38.0,
                         place.searching,
                     )
@@ -492,7 +493,14 @@ impl Island {
                     {
                         cx.go(Route::Search);
                     }
-                    if round(ui, icon::HEART, "Favorites", 38.0, place.tab == "favorites").clicked()
+                    if round(
+                        ui,
+                        icon::HEART,
+                        tr("Favorites"),
+                        38.0,
+                        place.tab == "favorites",
+                    )
+                    .clicked()
                     {
                         cx.go(Route::Favorites);
                     }
@@ -573,7 +581,7 @@ impl Island {
             egui::WidgetInfo::labeled(
                 egui::Role::Button,
                 true,
-                format!("Now playing: {}", c.item.name),
+                tr_with("Now playing: {name}", &[("name", &c.item.name)]),
             )
         });
         if r.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -597,7 +605,7 @@ impl Island {
         );
         w::focus_ring(p, &r, circle, 16.0);
         r.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, "Account and settings")
+            egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Account and settings"))
         });
         if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.open(ui.ctx(), Panel::Profile);
@@ -664,14 +672,14 @@ impl Island {
             UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 0.0))),
             |ui| {
                 ui.horizontal_centered(|ui| {
-                    if round(ui, icon::ARROW_LEFT, "Back (Esc)", 38.0, true).clicked() {
+                    if round(ui, icon::ARROW_LEFT, tr("Back (Esc)"), 38.0, true).clicked() {
                         cx.act(Action::Back);
                     }
                     let id = Id::unique("island-search");
                     let edit = egui::TextEdit::singleline(&mut self.search)
                         .id(id)
                         .hint_text(
-                            RichText::new("Movies, shows, people, music…").color(theme::FAINT),
+                            RichText::new(tr("Movies, shows, people, music…")).color(theme::FAINT),
                         )
                         .frame(egui::Frame::NONE)
                         .font(regular(16.0))
@@ -680,12 +688,22 @@ impl Island {
                         .min_size(vec2(0.0, 40.0));
                     let edit = ui.add(edit);
                     edit.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search")
+                        egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search"))
                     });
                     if std::mem::take(&mut self.focus_search) {
                         edit.request_focus();
+                        // Typing replaces the last search.
+                        let mut state =
+                            egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+                        let all = egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(self.search.chars().count()),
+                        );
+                        state.cursor.set_char_range(Some(all));
+                        state.store(ui.ctx(), id);
                     }
-                    if !self.search.is_empty() && round(ui, icon::X, "Clear", 34.0, false).clicked()
+                    if !self.search.is_empty()
+                        && round(ui, icon::X, tr("Clear"), 34.0, false).clicked()
                     {
                         self.search.clear();
                         edit.request_focus();

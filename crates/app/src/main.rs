@@ -11,6 +11,7 @@ mod cx;
 mod drive;
 mod finder;
 mod hardware;
+mod i18n;
 mod images;
 mod local;
 mod playback;
@@ -21,6 +22,7 @@ mod session;
 mod sync;
 mod system;
 mod task;
+mod taskbar;
 mod theme;
 mod ui;
 

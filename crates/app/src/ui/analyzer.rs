@@ -1,5 +1,6 @@
 //! Settings → Server: runs the server check and shows what it found.
 
+use crate::i18n::{tr, tr_with};
 use eframe::egui::{self, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 
@@ -38,7 +39,7 @@ impl Analyzer {
                 cx.act(Action::Me(Box::new(facts.user.clone())));
                 self.found = Some((facts.clone(), facts.findings(), tuning));
             }
-            Some(Err(e)) => self.error = Some(e.to_string()),
+            Some(Err(e)) => self.error = Some(crate::i18n::error(&e)),
             None => {}
         }
         self.head(ui, cx);
@@ -46,31 +47,38 @@ impl Analyzer {
             for f in findings {
                 finding(ui, f);
             }
-            list(ui, "Optimized for this server", |ui| {
+            list(ui, tr("Optimized for this server"), |ui| {
                 for c in &tuning.changes {
                     mark(ui, icon::CHECK, GREEN, c);
                 }
                 w::wrapped(
                     ui,
-                    "Saved in GStream for this server and account. Nothing on the server was changed.",
+                    tr(
+                        "Saved in GStream for this server and account. Nothing on the server was changed.",
+                    ),
                     regular(12.5),
                     FAINT,
                 );
             });
-            list(ui, "Your permissions", |ui| table(ui, &facts.permissions()));
-            list(ui, "Server settings", |ui| {
+            list(ui, tr("Your permissions"), |ui| {
+                table(ui, &facts.permissions())
+            });
+            list(ui, tr("Server settings"), |ui| {
                 let mut rows = vec![("Jellyfin", facts.version.clone())];
                 rows.extend(facts.global());
                 table(ui, &rows);
             });
-            list(ui, "Libraries", |ui| {
+            list(ui, tr("Libraries"), |ui| {
                 let rows: Vec<(&str, String)> = facts
                     .libraries
                     .iter()
                     .map(|(name, kind)| (name.as_str(), kind_name(kind).to_owned()))
                     .collect();
                 table(ui, &rows);
-                let text = format!("{} playable titles in total.", facts.titles);
+                let text = tr_with(
+                    "{titles} playable titles in total.",
+                    &[("titles", &facts.titles)],
+                );
                 w::wrapped(ui, &text, regular(12.5), FAINT);
             });
         }
@@ -82,22 +90,22 @@ impl Analyzer {
             let busy = self.check.is_pending();
             let account = cx.cfg.account();
             let checked = account.and_then(|a| a.checked.clone());
-            let title = account.map_or("Server", |a| a.server_name.as_str());
+            let title = account.map_or(tr("Server"), |a| a.server_name.as_str());
             let text = match (&self.error, checked, busy) {
                 (_, _, true) => {
-                    "Reading permissions, looking at your library and trying a few files…".into()
+                    tr("Reading permissions, looking at your library and trying a few files…").into()
                 }
                 (Some(e), ..) => e.clone(),
-                (None, Some(day), _) => format!("Last checked on {day}."),
-                (None, None, _) => "Finds out what this server lets you do and tunes GStream for it. Works with every account.".into(),
+                (None, Some(day), _) => tr_with("Last checked on {day}.", &[("day", &day)]),
+                (None, None, _) => tr("Finds out what this server lets you do and tunes GStream for it. Works with every account.").into(),
             };
             ui.horizontal(|ui| {
                 ui.set_min_height(42.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if busy {
-                        "Analyzing…"
+                        tr("Analyzing…")
                     } else {
-                        "Analyze & Optimize"
+                        tr("Analyze & Optimize")
                     };
                     if pill(ui, icon::STETHOSCOPE, label, true).clicked() && !busy {
                         self.start = true;
@@ -131,31 +139,35 @@ fn conversion(ui: &mut Ui, cx: &mut Cx) {
         row(
             ui,
             title,
-            "Turned off by the server for your account.",
+            tr("Turned off by the server for your account."),
             |ui| {
-                ui.label(RichText::new("Not allowed").size(13.0).color(FAINT));
+                ui.label(RichText::new(tr("Not allowed")).size(13.0).color(FAINT));
             },
         );
     };
     if may_remux {
         switch(
             ui,
-            "Repackage files if needed",
-            "Costs the server little. Used only for files that can't be read directly, like disc folders.",
+            tr("Repackage files if needed"),
+            tr(
+                "Costs the server little. Used only for files that can't be read directly, like disc folders.",
+            ),
             &mut wish.remux,
         );
     } else {
-        denied(ui, "Repackage files if needed");
+        denied(ui, tr("Repackage files if needed"));
     }
     if may_convert {
         switch(
             ui,
-            "Convert video as a last resort",
-            "Heavy work for the server. Off means GStream never asks for it, except when you pick a lower quality.",
+            tr("Convert video as a last resort"),
+            tr(
+                "Heavy work for the server. Off means GStream never asks for it, except when you pick a lower quality.",
+            ),
             &mut wish.transcode,
         );
     } else {
-        denied(ui, "Convert video as a last resort");
+        denied(ui, tr("Convert video as a last resort"));
     }
     if wish != before
         && let Some(a) = cx.cfg.account_mut()
@@ -223,16 +235,16 @@ fn finding(ui: &mut Ui, f: &Finding) {
 
 fn kind_name(kind: &str) -> &'static str {
     match kind {
-        "movies" => "Movies",
-        "tvshows" => "Shows",
-        "music" => "Music",
-        "musicvideos" => "Music videos",
-        "books" => "Books",
-        "homevideos" | "photos" => "Photos and home videos",
-        "boxsets" => "Collections",
-        "playlists" => "Playlists",
-        "livetv" => "Live TV",
-        "trailers" => "Trailers",
-        _ => "Mixed",
+        "movies" => tr("Movies"),
+        "tvshows" => tr("Shows"),
+        "music" => tr("Music"),
+        "musicvideos" => tr("Music videos"),
+        "books" => tr("Books"),
+        "homevideos" | "photos" => tr("Photos and home videos"),
+        "boxsets" => tr("Collections"),
+        "playlists" => tr("Playlists"),
+        "livetv" => tr("Live TV"),
+        "trailers" => tr("Trailers"),
+        _ => tr("Mixed"),
     }
 }

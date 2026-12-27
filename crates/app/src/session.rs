@@ -1,5 +1,6 @@
 //! Everything that belongs to one signed-in user: pages, server events and playback requests.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -144,7 +145,7 @@ impl Session {
         let (view, title, tab, root) = match route {
             Route::Home => (
                 View::Home(Box::default()),
-                "Home".into(),
+                tr("Home").into(),
                 "home".into(),
                 true,
             ),
@@ -165,20 +166,20 @@ impl Session {
                     .map(|v| v.id.clone());
                 (
                     View::Live(Box::default()),
-                    "Live TV".into(),
+                    tr("Live TV").into(),
                     id.unwrap_or(tab),
                     true,
                 )
             }
             Route::Favorites => (
                 View::Library(Box::new(Library::favorites())),
-                "Favorites".into(),
+                tr("Favorites").into(),
                 "favorites".into(),
                 true,
             ),
             Route::History => (
                 View::Library(Box::new(Library::history())),
-                "History".into(),
+                tr("History").into(),
                 String::new(),
                 false,
             ),
@@ -204,31 +205,31 @@ impl Session {
             }
             Route::Search => (
                 View::Search(Box::default()),
-                "Search".into(),
+                tr("Search").into(),
                 String::new(),
                 false,
             ),
             Route::Settings => (
                 View::Settings(Box::default()),
-                "Settings".into(),
+                tr("Settings").into(),
                 String::new(),
                 false,
             ),
             Route::Stats => (
                 View::Stats(Box::default()),
-                "Statistics".into(),
+                tr("Statistics").into(),
                 String::new(),
                 false,
             ),
             Route::Analyzer => (
                 View::Settings(Box::new(Settings::analyzer())),
-                "Settings".into(),
+                tr("Settings").into(),
                 String::new(),
                 false,
             ),
             Route::NowPlaying => (
                 View::NowPlaying(NowPlaying::default()),
-                "Now playing".into(),
+                tr("Now playing").into(),
                 String::new(),
                 false,
             ),
@@ -498,7 +499,7 @@ impl Session {
         let mut done = false;
         self.edits.retain_mut(|e| match e.take() {
             Some(Err(e)) => {
-                island.toast(e.to_string(), icon::WARNING_CIRCLE);
+                island.toast(crate::i18n::error(&e), icon::WARNING_CIRCLE);
                 false
             }
             Some(Ok(())) => {
@@ -513,20 +514,20 @@ impl Session {
         match self.resolving.take() {
             Some(Ok((q, how))) => match how {
                 _ if q.items.is_empty() => {
-                    island.toast("There is nothing to play here", icon::INFO)
+                    island.toast(tr("There is nothing to play here"), icon::INFO)
                 }
                 How::Next | How::Last if pb.current.is_some() => {
                     let text = if how == How::Next {
-                        "Plays next"
+                        tr("Plays next")
                     } else {
-                        "Added to queue"
+                        tr("Added to queue")
                     };
                     island.toast(text, icon::QUEUE);
                     pb.enqueue(q.items, how == How::Next);
                 }
                 _ => self.play_queue(cfg, rt, pb, q, how == How::Shuffled),
             },
-            Some(Err(e)) => island.toast(e.to_string(), icon::WARNING_CIRCLE),
+            Some(Err(e)) => island.toast(crate::i18n::error(&e), icon::WARNING_CIRCLE),
             None => {}
         }
         while let Ok(e) = self.events.try_recv() {
@@ -556,7 +557,7 @@ impl Session {
                 if self.sync.active() {
                     self.sync = Sync::default();
                     (pb.group, pb.playlist_item, pb.hold) = (None, None, false);
-                    island.toast("Lost connection to the group", icon::WARNING_CIRCLE);
+                    island.toast(tr("Lost connection to the group"), icon::WARNING_CIRCLE);
                 }
             }
             ServerEvent::LibraryChanged => {

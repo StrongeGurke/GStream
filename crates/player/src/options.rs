@@ -1,5 +1,7 @@
 //! User-facing playback options and how they translate to mpv.
 
+use crate::Equalizer;
+
 /// Which decoder to try first. mpv falls back to software when the GPU lacks a codec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HwDecoder {
@@ -91,8 +93,11 @@ pub struct PlayerOptions {
     /// Down-mix everything to stereo.
     pub stereo: bool,
     pub normalize: bool,
-    /// Tone controls in dB.
+    pub equalizer: Equalizer,
+    /// Tone controls of 0.3, now part of the equalizer.
+    #[serde(skip_serializing)]
     pub bass: i8,
+    #[serde(skip_serializing)]
     pub treble: i8,
     pub cache_mb: u32,
     pub sub_scale: f32,
@@ -122,6 +127,7 @@ impl Default for PlayerOptions {
             exclusive: false,
             stereo: false,
             normalize: false,
+            equalizer: Equalizer::default(),
             bass: 0,
             treble: 0,
             cache_mb: 256,
@@ -138,23 +144,39 @@ impl Default for PlayerOptions {
 }
 
 impl PlayerOptions {
+    /// Takes over settings of older versions.
+    pub fn migrate(&mut self) {
+        let (bass, treble) = (
+            f32::from(std::mem::take(&mut self.bass)),
+            f32::from(std::mem::take(&mut self.treble)),
+        );
+        if bass != 0.0 || treble != 0.0 {
+            let e = &mut self.equalizer;
+            e.on = true;
+            e.bands[..3].fill(bass);
+            e.bands[3] = bass / 2.0;
+            e.bands[7] = treble / 2.0;
+            e.bands[8..].fill(treble);
+        }
+        self.equalizer = self.equalizer.sane();
+    }
+
+    /// Whether sound runs through the equalizer.
+    pub(crate) fn equalizes(&self) -> bool {
+        self.equalizer.on && !self.passthrough
+    }
+
     /// Sound that goes to a receiver untouched can't be filtered.
     fn filters(&self) -> String {
         if self.passthrough {
             return String::new();
         }
         let mut out = Vec::new();
-        if self.bass != 0 {
-            out.push(format!("lavfi=[bass=g={}:f=110]", self.bass));
-        }
-        if self.treble != 0 {
-            out.push(format!("lavfi=[treble=g={}:f=4000]", self.treble));
-        }
         if self.normalize {
-            out.push("lavfi=[dynaudnorm=f=250:g=15:m=6]".into());
-        } else if self.bass > 0 || self.treble > 0 {
-            // Louder frequencies must not clip.
-            out.push("lavfi=[alimiter=limit=0.97:level=false]".into());
+            out.push("lavfi=[dynaudnorm=f=250:g=15:m=6]".to_owned());
+        }
+        if self.equalizes() {
+            out.push(self.equalizer.chain());
         }
         out.join(",")
     }
@@ -170,7 +192,13 @@ impl PlayerOptions {
             .collect();
         out.extend([
             ("hwdec", self.decoder.mpv().to_owned()),
-            ("target-colorspace-hint", yes_no(self.hdr)),
+            // `auto` leaves displays alone that don't run in HDR.
+            (
+                "target-colorspace-hint",
+                if self.hdr { "auto" } else { "no" }.to_owned(),
+            ),
+            // Broadcasts are often interlaced. Only touches frames marked as such.
+            ("deinterlace", "auto".to_owned()),
             (
                 "video-sync",
                 if self.smooth_motion {
@@ -261,10 +289,34 @@ mod tests {
     }
 
     #[test]
+    fn broadcasts_and_displays_are_handled_on_demand() {
+        let mut o = PlayerOptions::default();
+        assert_eq!(get(&o, "deinterlace"), "auto");
+        assert_eq!(get(&o, "target-colorspace-hint"), "auto");
+        o.hdr = false;
+        assert_eq!(get(&o, "target-colorspace-hint"), "no");
+    }
+
+    #[test]
+    fn tone_controls_become_bands() {
+        let mut o: PlayerOptions = serde_json::from_str(r#"{"bass":6,"treble":-4}"#).unwrap();
+        o.migrate();
+        assert!(o.equalizer.on);
+        assert_eq!((o.equalizer.bands[0], o.equalizer.bands[9]), (6.0, -4.0));
+        let saved = serde_json::to_string(&o).unwrap();
+        assert!(!saved.contains("treble"), "{saved}");
+        assert!(get(&o, "af").contains("equalizer@b9=f=16000:t=o:w=1:g=-4.00"));
+    }
+
+    #[test]
     fn passthrough_disables_filters() {
         let o = PlayerOptions {
             passthrough: true,
             normalize: true,
+            equalizer: Equalizer {
+                on: true,
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert_eq!(get(&o, "af"), "");

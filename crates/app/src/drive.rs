@@ -67,9 +67,10 @@ impl Driver {
     pub fn feed(&mut self, input: &mut RawInput) {
         FRAMES.fetch_add(1, Ordering::Relaxed);
         if let Some(events) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            input.focused = true;
             input.events.extend(events);
         }
+        // The driven window stays in the background, but has to behave like the active one.
+        input.focused |= self.events.is_some();
         if self.events.is_some()
             && let Some(t) = input.time
         {

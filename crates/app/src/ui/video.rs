@@ -10,16 +10,42 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::Item;
 use gstream_api::{PlayMethod, from_ticks};
 
+use super::equalizer;
 use super::now_playing::play_button;
 use super::widgets::{self as w, bar, choice, clock, labels, line, pill, round, shadowed};
 use crate::cx::{Action, Cx, Dialog};
+use crate::i18n::{mark, tr, tr_with};
 use crate::playback::{Playback, Sleep};
 use crate::theme::{self, MARGIN, MUTED, TEXT, alpha, regular, semibold};
 
 const HIDE_AFTER: f64 = 2.8;
 
+/// Labels that come from the player and the API.
+const _: [&str; 20] = [
+    mark("Direct play"),
+    mark("Direct stream"),
+    mark("Transcoding"),
+    mark("File on the server"),
+    mark("Remote file through the server"),
+    mark("Plugin relay through the server"),
+    mark("Mono"),
+    mark("Stereo"),
+    mark("Video codec"),
+    mark("Width"),
+    mark("Height"),
+    mark("Frame rate"),
+    mark("Pixel format"),
+    mark("Transfer"),
+    mark("Decoder"),
+    mark("Renderer"),
+    mark("Video bitrate"),
+    mark("Dropped frames"),
+    mark("Audio codec"),
+    mark("Audio output"),
+];
+
 const QUALITIES: [(&str, Option<i64>); 9] = [
-    ("Original", None),
+    (mark("Original"), None),
     ("4K · 80 Mbps", Some(80_000_000)),
     ("4K · 40 Mbps", Some(40_000_000)),
     ("1080p · 20 Mbps", Some(20_000_000)),
@@ -71,8 +97,8 @@ pub struct Outcome {
 }
 
 const ASPECTS: [(&str, &str, &str); 5] = [
-    ("Fit", "no", "0"),
-    ("Fill (crop)", "no", "1"),
+    (mark("Fit"), "no", "0"),
+    (mark("Fill (crop)"), "no", "1"),
     ("16:9", "16:9", "0"),
     ("4:3", "4:3", "0"),
     ("21:9", "2.35:1", "0"),
@@ -119,7 +145,7 @@ impl VideoUi {
             self.active_at = now;
         }
         let surface = ui.interact(rect, ui.scope_id().with("surface"), Sense::click_and_drag());
-        surface.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Video, true, "Video"));
+        surface.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Video, true, tr("Video")));
         let small = place != Place::Full;
         if surface.clicked() && place == Place::Mini {
             out.pip = true;
@@ -225,7 +251,10 @@ impl VideoUi {
         } else {
             icon::SPEAKER_HIGH
         };
-        self.flash = Some((format!("Volume {v:.0}%"), glyph));
+        self.flash = Some((
+            tr_with("Volume {v}%", &[("v", &format_args!("{:.0}", v))]),
+            glyph,
+        ));
     }
 
     fn keys(
@@ -279,7 +308,7 @@ impl VideoUi {
             let muted = !pb.state.muted;
             pb.set_muted(muted);
             self.flash = Some((
-                if muted { "Muted" } else { "Sound on" }.into(),
+                if muted { tr("Muted") } else { tr("Sound on") }.into(),
                 if muted {
                     icon::SPEAKER_X
                 } else {
@@ -309,7 +338,10 @@ impl VideoUi {
             && let Some((label, to)) = pb.skippable(cx.cfg)
         {
             pb.seek(to);
-            self.flash = Some((label.replacen("Skip", "Skipped", 1), icon::FAST_FORWARD));
+            self.flash = Some((
+                label.replacen(tr("Skip"), tr("Skipped"), 1),
+                icon::FAST_FORWARD,
+            ));
         }
         for (key, kind) in [(Key::C, "Subtitle"), (Key::A, "Audio")] {
             if pressed(key) {
@@ -327,7 +359,10 @@ impl VideoUi {
                 self.sub_delay += step;
                 pb.set_property("sub-delay", &format!("{:.2}", self.sub_delay));
                 self.flash = Some((
-                    format!("Subtitle delay {:+.1}s", self.sub_delay),
+                    tr_with(
+                        "Subtitle delay {sub_delay}s",
+                        &[("sub_delay", &format_args!("{:+.1}", self.sub_delay))],
+                    ),
                     icon::SUBTITLES,
                 ));
             }
@@ -377,7 +412,7 @@ impl VideoUi {
             let next = streams.get(at);
             pb.set_subtitle(cx.client, cx.cfg, next.map(|s| s.0));
             self.flash = Some((
-                next.map_or("Subtitles off".into(), |s| s.1.clone()),
+                next.map_or(tr("Subtitles off").into(), |s| s.1.clone()),
                 icon::SUBTITLES,
             ));
         }
@@ -414,7 +449,7 @@ impl VideoUi {
         if round(
             &mut head,
             icon::ARROW_LEFT,
-            "Back (keeps playing)",
+            tr("Back (keeps playing)"),
             44.0,
             true,
         )
@@ -462,7 +497,7 @@ impl VideoUi {
         } else {
             let live = pb.current.as_ref().is_some_and(|c| c.stream.live);
             body.label(
-                RichText::new(if live { "● LIVE" } else { "" })
+                RichText::new(if live { tr("● LIVE") } else { "" })
                     .font(semibold(13.0))
                     .color(theme::RED),
             );
@@ -472,7 +507,7 @@ impl VideoUi {
             play_button(ui, pb, 46.0);
             ui.add_space(4.0);
             let many = pb.queue.len() > 1;
-            if many && round(ui, icon::SKIP_BACK, "Previous (B)", 40.0, true).clicked() {
+            if many && round(ui, icon::SKIP_BACK, tr("Previous (B)"), 40.0, true).clicked() {
                 pb.previous(cx.client, cx.cfg);
             }
             if pb.can_seek() {
@@ -480,7 +515,7 @@ impl VideoUi {
                 if round(
                     ui,
                     icon::REWIND,
-                    &format!("Back {b} seconds (←)"),
+                    &tr_with("Back {b} seconds (←)", &[("b", &b)]),
                     40.0,
                     true,
                 )
@@ -491,7 +526,7 @@ impl VideoUi {
                 if round(
                     ui,
                     icon::FAST_FORWARD,
-                    &format!("Forward {f} seconds (→)"),
+                    &tr_with("Forward {f} seconds (→)", &[("f", &f)]),
                     40.0,
                     true,
                 )
@@ -500,7 +535,7 @@ impl VideoUi {
                     pb.seek(pb.state.position + f64::from(f));
                 }
             }
-            if many && round(ui, icon::SKIP_FORWARD, "Next (N)", 40.0, true).clicked() {
+            if many && round(ui, icon::SKIP_FORWARD, tr("Next (N)"), 40.0, true).clicked() {
                 pb.next(cx.client, cx.cfg);
             }
             let quiet = pb.state.muted || pb.state.volume < 1.0;
@@ -512,7 +547,11 @@ impl VideoUi {
             if round(
                 ui,
                 glyph,
-                if quiet { "Unmute (M)" } else { "Mute (M)" },
+                if quiet {
+                    tr("Unmute (M)")
+                } else {
+                    tr("Mute (M)")
+                },
                 40.0,
                 true,
             )
@@ -525,7 +564,7 @@ impl VideoUi {
             } else {
                 pb.state.volume as f32 / 100.0
             };
-            let v = bar(ui, 92.0, shown, 0.0, "Volume");
+            let v = bar(ui, 92.0, shown, 0.0, tr("Volume"));
             if (v.response.dragged() || v.response.clicked())
                 && let Some(f) = v.pointer
             {
@@ -542,9 +581,9 @@ impl VideoUi {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (glyph, tip) = if fullscreen {
-                    (icon::CORNERS_IN, "Exit full screen (F)")
+                    (icon::CORNERS_IN, tr("Exit full screen (F)"))
                 } else {
-                    (icon::CORNERS_OUT, "Full screen (F)")
+                    (icon::CORNERS_OUT, tr("Full screen (F)"))
                 };
                 if round(ui, glyph, tip, 40.0, true).clicked() {
                     out.fullscreen = Some(!fullscreen);
@@ -552,7 +591,7 @@ impl VideoUi {
                 if round(
                     ui,
                     icon::PICTURE_IN_PICTURE,
-                    "Picture in picture (P)",
+                    tr("Picture in picture (P)"),
                     40.0,
                     true,
                 )
@@ -563,7 +602,7 @@ impl VideoUi {
                 if round(
                     ui,
                     icon::USERS_THREE,
-                    "Watch together",
+                    tr("Watch together"),
                     40.0,
                     pb.group.is_some(),
                 )
@@ -574,7 +613,7 @@ impl VideoUi {
                 let r = round(
                     ui,
                     icon::SLIDERS_HORIZONTAL,
-                    "Playback settings",
+                    tr("Playback settings"),
                     40.0,
                     true,
                 );
@@ -582,13 +621,13 @@ impl VideoUi {
                     .width(280.0)
                     .show(|ui| self.settings_menu(ui, cx, pb))
                     .is_some();
-                let r = round(ui, icon::WAVEFORM, "Audio (A)", 40.0, true);
+                let r = round(ui, icon::WAVEFORM, tr("Audio (A)"), 40.0, true);
                 self.menu_open |= super::motion::menu(&r)
                     .width(280.0)
                     .show(|ui| self.audio_menu(ui, cx, pb))
                     .is_some();
                 let on = pb.current.as_ref().is_some_and(|c| c.sub.is_some());
-                let r = round(ui, icon::SUBTITLES, "Subtitles (C)", 40.0, on);
+                let r = round(ui, icon::SUBTITLES, tr("Subtitles (C)"), 40.0, on);
                 self.menu_open |= super::motion::menu(&r)
                     .width(280.0)
                     .show(|ui| self.sub_menu(ui, cx, pb))
@@ -605,7 +644,7 @@ impl VideoUi {
             width,
             fraction(pb.state.position),
             fraction(pb.state.cached_until),
-            "Position",
+            tr("Position"),
         );
         let p = ui.painter().clone();
         let Some(c) = &pb.current else { return };
@@ -664,7 +703,7 @@ impl VideoUi {
             .max_height(360.0)
             .min_scrolled_height(360.0)
             .show(ui, |ui| {
-                if choice(ui, "", "Off", selected.is_none()) {
+                if choice(ui, "", tr("Off"), selected.is_none()) {
                     pb.set_subtitle(cx.client, cx.cfg, None);
                 }
                 for (index, name) in &streams {
@@ -676,26 +715,26 @@ impl VideoUi {
         let second = pb.second_choices();
         if selected.is_some() && second.len() > 1 {
             let on = pb.current.as_ref().and_then(|c| c.second_sub);
-            let button = format!("{}  Second language at the top", icon::TRANSLATE);
-            egui::containers::menu::SubMenuButton::new(button).ui(ui, |ui| {
+            let button = format!("{}  {}", icon::TRANSLATE, tr("Second language at the top"));
+            super::motion::submenu(ui, button, |ui| {
                 ui.set_width(260.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
-                if choice(ui, "", "Off", on.is_none()) {
-                    pb.set_second_subtitle(None);
+                if choice(ui, "", tr("Off"), on.is_none()) {
+                    pb.set_second_subtitle(cx.client, None);
                 }
                 for (index, name) in second.iter().filter(|(i, _)| Some(*i) != selected) {
                     if choice(ui, "", name, on == Some(*index)) {
-                        pb.set_second_subtitle(Some(*index));
+                        pb.set_second_subtitle(cx.client, Some(*index));
                     }
                 }
             });
         }
         ui.separator();
-        delay_row(ui, "Delay", &mut self.sub_delay, |v| {
+        delay_row(ui, tr("Delay"), &mut self.sub_delay, |v| {
             pb.set_property("sub-delay", v)
         });
         let mut size = cx.cfg.player.sub_scale;
-        stepper(ui, "Size", &format!("{:.0}%", size * 100.0), |d| {
+        stepper(ui, tr("Size"), &format!("{:.0}%", size * 100.0), |d| {
             size = (size + d as f32 * 0.1).clamp(0.4, 3.0);
         });
         if (size - cx.cfg.player.sub_scale).abs() > 0.01 {
@@ -704,7 +743,7 @@ impl VideoUi {
         }
         let policy = &cx.me.policy;
         if (policy.is_administrator || policy.enable_subtitle_management)
-            && w::entry(ui, icon::MAGNIFYING_GLASS, "Find subtitles…")
+            && w::entry(ui, icon::MAGNIFYING_GLASS, tr("Find subtitles…"))
         {
             cx.act(Action::Dialog(Dialog::Subtitles(item)));
         }
@@ -726,11 +765,16 @@ impl VideoUi {
             }
         }
         ui.separator();
-        delay_row(ui, "Delay", &mut self.audio_delay, |v| {
+        delay_row(ui, tr("Delay"), &mut self.audio_delay, |v| {
             pb.set_property("audio-delay", v)
         });
+        let eq = equalizer::summary(&cx.cfg.player.equalizer, &cx.cfg.presets);
+        let text = format!("{} · {eq}", tr("Equalizer"));
+        if w::entry(ui, icon::SLIDERS_HORIZONTAL, &text) {
+            cx.act(Action::Dialog(Dialog::Equalizer));
+        }
         let mut normalize = cx.cfg.player.normalize;
-        if choice(ui, icon::EQUALIZER, "Even out loudness", normalize) {
+        if choice(ui, icon::EQUALIZER, tr("Even out loudness"), normalize) {
             normalize = !normalize;
             cx.cfg.player.normalize = normalize;
             cx.act(Action::ApplyPlayer);
@@ -754,86 +798,95 @@ impl VideoUi {
             .unwrap_or_default();
         let source = c.stream.source.id.clone();
         ui.label(
-            RichText::new(format!("{}  {}", icon::BROADCAST, method.label()))
+            RichText::new(format!("{}  {}", icon::BROADCAST, tr(method.label())))
                 .size(12.0)
                 .color(MUTED),
         );
         let limit = pb.bitrate.unwrap_or(cx.cfg.max_bitrate);
-        egui::containers::menu::SubMenuButton::new(format!("{}  Quality", icon::MONITOR_PLAY)).ui(
+        super::motion::submenu(
             ui,
+            format!("{}  {}", icon::MONITOR_PLAY, tr("Quality")),
             |ui| {
                 if !cx.me.policy.enable_video_playback_transcoding {
                     ui.set_width(250.0);
-                    choice(ui, "", "Original", true);
-                    let text = "This server doesn't convert video for your account, so everything plays in original quality.";
+                    choice(ui, "", tr("Original"), true);
+                    let text = tr(
+                        "This server doesn't convert video for your account, so everything plays in original quality.",
+                    );
                     ui.label(RichText::new(text).size(12.0).color(MUTED));
                     return;
                 }
                 for (name, value) in QUALITIES {
-                    if choice(ui, "", name, limit == value) {
+                    if choice(ui, "", tr(name), limit == value) {
                         pb.bitrate = Some(value);
                         pb.reopen(cx.client, cx.cfg, None);
                     }
                 }
             },
         );
-        egui::containers::menu::SubMenuButton::new(format!(
-            "{}  Speed · {}×",
-            icon::GAUGE,
-            pb.speed
-        ))
-        .ui(ui, |ui| {
-            ui.set_width(200.0);
-            for s in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
-                if choice(ui, "", &format!("{s}×"), (pb.speed - s).abs() < 0.01) {
-                    pb.set_speed(s);
-                }
-            }
-        });
-        egui::containers::menu::SubMenuButton::new(format!(
-            "{}  Picture · {}",
-            icon::CROP,
-            ASPECTS[self.aspect].0
-        ))
-        .ui(ui, |ui| {
-            ui.set_width(200.0);
-            for (i, (name, aspect, crop)) in ASPECTS.into_iter().enumerate() {
-                if choice(ui, "", name, i == self.aspect) {
-                    self.aspect = i;
-                    pb.set_property("video-aspect-override", aspect);
-                    pb.set_property("panscan", crop);
-                }
-            }
-        });
-        if versions.len() > 1 {
-            egui::containers::menu::SubMenuButton::new(format!("{}  Version", icon::STACK)).ui(
-                ui,
-                |ui| {
-                    for (id, name) in &versions {
-                        if choice(ui, "", name, *id == source) {
-                            pb.reopen(cx.client, cx.cfg, Some(id.clone()));
-                        }
+        super::motion::submenu(
+            ui,
+            format!(
+                "{}  {}",
+                icon::GAUGE,
+                tr_with("Speed · {speed}×", &[("speed", &pb.speed)])
+            ),
+            |ui| {
+                ui.set_width(200.0);
+                for s in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+                    if choice(ui, "", &format!("{s}×"), (pb.speed - s).abs() < 0.01) {
+                        pb.set_speed(s);
                     }
-                },
-            );
+                }
+            },
+        );
+        super::motion::submenu(
+            ui,
+            format!(
+                "{}  {}",
+                icon::CROP,
+                tr_with(
+                    "Picture · {aspect}",
+                    &[("aspect", &tr(ASPECTS[self.aspect].0)),]
+                )
+            ),
+            |ui| {
+                ui.set_width(200.0);
+                for (i, (name, aspect, crop)) in ASPECTS.into_iter().enumerate() {
+                    if choice(ui, "", tr(name), i == self.aspect) {
+                        self.aspect = i;
+                        pb.set_property("video-aspect-override", aspect);
+                        pb.set_property("panscan", crop);
+                    }
+                }
+            },
+        );
+        if versions.len() > 1 {
+            super::motion::submenu(ui, format!("{}  {}", icon::STACK, tr("Version")), |ui| {
+                for (id, name) in &versions {
+                    if choice(ui, "", name, *id == source) {
+                        pb.reopen(cx.client, cx.cfg, Some(id.clone()));
+                    }
+                }
+            });
         }
         ui.separator();
         sleep_menu(ui, pb);
         let (glyph, text, on) = match pb.current.as_ref().and_then(|c| c.section) {
-            None => (icon::REPEAT, "Repeat a section: start (R)", false),
-            Some((_, None)) => (icon::REPEAT, "Repeat a section: end (R)", true),
-            Some(_) => (icon::REPEAT, "Stop repeating (R)", true),
+            None => (icon::REPEAT, tr("Repeat a section: start (R)"), false),
+            Some((_, None)) => (icon::REPEAT, tr("Repeat a section: end (R)"), true),
+            Some(_) => (icon::REPEAT, tr("Stop repeating (R)"), true),
         };
         if pb.can_seek() && choice(ui, glyph, text, on) {
             pb.mark_section();
         }
-        if w::entry(ui, icon::CAMERA, "Save this picture (T)") {
+        if w::entry(ui, icon::CAMERA, tr("Save this picture (T)")) {
             pb.take_picture();
         }
-        if choice(ui, icon::CHART_BAR, "Playback info (I)", self.stats) {
+        if choice(ui, icon::CHART_BAR, tr("Playback info (I)"), self.stats) {
             self.stats = !self.stats;
         }
-        if w::entry(ui, icon::KEYBOARD, "Keyboard shortcuts") {
+        if w::entry(ui, icon::KEYBOARD, tr("Keyboard shortcuts")) {
             cx.act(Action::Dialog(Dialog::Shortcuts));
         }
     }
@@ -883,7 +936,7 @@ impl VideoUi {
             line(
                 &p,
                 pos2(x, card.top() + 13.0),
-                "Up next",
+                tr("Up next"),
                 regular(12.0),
                 MUTED,
                 200.0,
@@ -900,10 +953,10 @@ impl VideoUi {
             let row = Rect::from_min_size(pos2(x, card.top() + 64.0), vec2(210.0, 44.0));
             let mut row = ui.new_child(UiBuilder::new().id_salt("upnext").max_rect(row));
             row.horizontal(|ui| {
-                if pill(ui, icon::PLAY, "Play now", true).clicked() {
+                if pill(ui, icon::PLAY, tr("Play now"), true).clicked() {
                     pb.next(cx.client, cx.cfg);
                 }
-                if round(ui, icon::X, "Keep watching", 40.0, false).clicked() {
+                if round(ui, icon::X, tr("Keep watching"), 40.0, false).clicked() {
                     self.dismissed.clone_from(&pb.queue[pb.index].id);
                 }
             });
@@ -943,13 +996,13 @@ impl VideoUi {
                 .max_rect(top)
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
-        if round(&mut top, icon::X, "Stop", 32.0, true).clicked() {
+        if round(&mut top, icon::X, tr("Stop"), 32.0, true).clicked() {
             out.close = true;
         }
-        if round(&mut top, icon::ARROWS_OUT_SIMPLE, "Expand", 32.0, true).clicked() {
+        if round(&mut top, icon::ARROWS_OUT_SIMPLE, tr("Expand"), 32.0, true).clicked() {
             out.pip = true;
         }
-        if pb.duration() > 0.0 {
+        if pb.can_seek() {
             let f = (pb.state.position / pb.duration()) as f32;
             let track = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 3.0), rect.max);
             ui.painter()
@@ -966,14 +1019,14 @@ impl VideoUi {
 /// "Stop after this" and friends.
 pub fn sleep_menu(ui: &mut Ui, pb: &mut Playback) {
     let text = match pb.sleep {
-        None => "Sleep timer".to_owned(),
-        Some(Sleep::End) => "Sleep timer · after this".to_owned(),
+        None => tr("Sleep timer").to_owned(),
+        Some(Sleep::End) => tr("Sleep timer · after this").to_owned(),
         Some(Sleep::At(at)) => {
             let left = at.saturating_duration_since(Instant::now()).as_secs();
-            format!("Sleep timer · {} min", left.div_ceil(60))
+            tr_with("Sleep timer · {n} min", &[("n", &(left.div_ceil(60)))])
         }
     };
-    egui::containers::menu::SubMenuButton::new(format!("{}  {text}", icon::MOON)).ui(ui, |ui| {
+    super::motion::submenu(ui, format!("{}  {text}", icon::MOON), |ui| {
         ui.set_width(200.0);
         sleep_choices(ui, pb);
     });
@@ -981,14 +1034,19 @@ pub fn sleep_menu(ui: &mut Ui, pb: &mut Playback) {
 
 pub fn sleep_choices(ui: &mut Ui, pb: &mut Playback) {
     ui.spacing_mut().item_spacing.y = 1.0;
-    if choice(ui, "", "Off", pb.sleep.is_none()) {
+    if choice(ui, "", tr("Off"), pb.sleep.is_none()) {
         pb.sleep = None;
     }
-    if choice(ui, "", "After this title", pb.sleep == Some(Sleep::End)) {
+    if choice(ui, "", tr("After this title"), pb.sleep == Some(Sleep::End)) {
         pb.sleep = Some(Sleep::End);
     }
     for minutes in [15, 30, 45, 60, 90, 120] {
-        if choice(ui, "", &format!("In {minutes} minutes"), false) {
+        if choice(
+            ui,
+            "",
+            &tr_with("In {minutes} minutes", &[("minutes", &minutes)]),
+            false,
+        ) {
             pb.sleep = Some(Sleep::At(
                 Instant::now() + Duration::from_secs(minutes * 60),
             ));
@@ -1001,11 +1059,27 @@ fn stepper(ui: &mut Ui, name: &str, value: &str, mut step: impl FnMut(i32)) {
         ui.add_space(12.0);
         ui.label(RichText::new(name).size(13.5));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if round(ui, icon::PLUS, &format!("{name}: more"), 30.0, true).clicked() {
+            if round(
+                ui,
+                icon::PLUS,
+                &tr_with("{name}: more", &[("name", &name)]),
+                30.0,
+                true,
+            )
+            .clicked()
+            {
                 step(1);
             }
             ui.label(RichText::new(value).font(semibold(13.0)));
-            if round(ui, icon::MINUS, &format!("{name}: less"), 30.0, true).clicked() {
+            if round(
+                ui,
+                icon::MINUS,
+                &tr_with("{name}: less", &[("name", &name)]),
+                30.0,
+                true,
+            )
+            .clicked()
+            {
                 step(-1);
             }
         });
@@ -1054,9 +1128,9 @@ fn preview(
             ((at * 1000.0 / f64::from(t.interval)) as u32).min(t.thumbnail_count.saturating_sub(1));
         let per = t.tile_width * t.tile_height;
         let path = format!(
-            "/Videos/{id}/Trickplay/{}/{}.jpg?mediaSourceId={source}",
-            t.width,
-            frame / per
+            "/Videos/{id}/Trickplay/{width}/{per}.jpg?mediaSourceId={source}",
+            width = t.width,
+            per = frame / per
         );
         let size = vec2(width, width * t.height as f32 / t.width as f32);
         let r = Rect::from_min_size(pos2(x - width / 2.0, anchor.y - 40.0 - size.y), size);
@@ -1105,16 +1179,16 @@ fn tile_uv(n: u32, t: &gstream_api::models::Trickplay, [w, h]: [usize; 2]) -> Re
 fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
     let Some(c) = &pb.current else { return };
     let mut rows: Vec<(String, String)> = vec![
-        ("Method".into(), c.stream.method.label().into()),
-        ("Delivery".into(), c.stream.delivery.label().into()),
+        (tr("Method").into(), tr(c.stream.method.label()).into()),
+        (tr("Delivery").into(), tr(c.stream.delivery.label()).into()),
     ];
     if c.stream.method != PlayMethod::DirectPlay {
-        rows.push(("Source".into(), c.stream.source.container.clone()));
-        rows.push(("Reason".into(), c.stream.reasons.join(", ")));
+        rows.push((tr("Source").into(), c.stream.source.container.clone()));
+        rows.push((tr("Reason").into(), c.stream.reasons.join(", ")));
     }
     let fixes = pb.fixes();
     if !fixes.is_empty() {
-        rows.push(("Adjusted".into(), fixes.join(", ")));
+        rows.push((tr("Adjusted").into(), fixes.join(", ")));
     }
     for (name, value) in &pb.state.stats {
         let value = match *name {
@@ -1124,17 +1198,23 @@ fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
             "Frame rate" => value
                 .parse::<f64>()
                 .map_or(value.clone(), |f| format!("{f:.3} fps")),
-            "Decoder" if value == "no" => "Software".into(),
-            "Decoder" => format!("{value} (GPU)"),
+            "Decoder" if value == "no" => tr("Software").into(),
+            "Decoder" => tr_with("{value} (GPU)", &[("value", &value)]),
             _ => value.clone(),
         };
-        rows.push(((*name).into(), value));
+        rows.push((tr(name).into(), value));
     }
     rows.push((
-        "Buffered".into(),
-        format!(
-            "{:.0} s ahead",
-            (pb.state.cached_until - pb.state.position).max(0.0)
+        tr("Buffered").into(),
+        tr_with(
+            "{max} s ahead",
+            &[(
+                "max",
+                &format_args!(
+                    "{:.0}",
+                    (pb.state.cached_until - pb.state.position).max(0.0)
+                ),
+            )],
         ),
     ));
     let r = Rect::from_min_size(

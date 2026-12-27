@@ -1,5 +1,6 @@
 //! The own Jellyfin profile: picture, password and preferences that follow the account.
 
+use crate::i18n::{mark, tr};
 use eframe::egui::{Sense, Ui, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::Error;
@@ -24,17 +25,17 @@ pub struct Profile {
 const SWITCHES: [(&str, &str, &str); 3] = [
     (
         "HidePlayedInLatest",
-        "Hide watched titles in “Latest”",
-        "Saved in your Jellyfin profile, like the next two.",
+        mark("Hide watched titles in “Latest”"),
+        mark("Saved in your Jellyfin profile, like the next two."),
     ),
     (
         "RememberAudioSelections",
-        "Remember the audio track of a series",
+        mark("Remember the audio track of a series"),
         "",
     ),
     (
         "RememberSubtitleSelections",
-        "Remember the subtitles of a series",
+        mark("Remember the subtitles of a series"),
         "",
     ),
 ];
@@ -44,21 +45,21 @@ impl Profile {
         match self.picture.take() {
             Some(Ok(Some(me))) => {
                 cx.act(Action::Me(Box::new(me)));
-                cx.act(Action::Toast("Profile picture changed".into()));
+                cx.act(Action::Toast(tr("Profile picture changed").into()));
             }
-            Some(Err(e)) => cx.act(Action::Toast(e.to_string())),
+            Some(Err(e)) => cx.act(Action::Toast(crate::i18n::error(&e))),
             _ => {}
         }
         let may = cx.me.policy.is_administrator || cx.me.policy.enable_user_preference_access;
         if may {
-            let hint = "Everybody on the server sees it.";
-            row(ui, "Profile picture", hint, |ui| {
+            let hint = tr("Everybody on the server sees it.");
+            row(ui, tr("Profile picture"), hint, |ui| {
                 if self.picture.is_pending() {
                     let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
                     spin(ui.painter(), r.center(), 9.0, TEXT);
                     return;
                 }
-                if pill(ui, icon::IMAGE, "Choose…", false).clicked() {
+                if pill(ui, icon::IMAGE, tr("Choose…"), false).clicked() {
                     let c = cx.client.clone();
                     self.picture = cx.rt.load(async move {
                         let picked = tokio::task::spawn_blocking(|| {
@@ -72,7 +73,7 @@ impl Profile {
                     });
                 }
                 if cx.me.primary_image_tag.is_some()
-                    && pill(ui, icon::TRASH, "Remove", false).clicked()
+                    && pill(ui, icon::TRASH, tr("Remove"), false).clicked()
                 {
                     let c = cx.client.clone();
                     self.picture = cx.rt.load(async move {
@@ -80,9 +81,12 @@ impl Profile {
                         Ok(Some(c.me().await?))
                     });
                 }
+                ui.add_space(6.0);
+                let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+                super::dashboard::face(&ui.painter().clone(), cx, r);
             });
-            row(ui, "Password", "", |ui| {
-                if pill(ui, icon::KEY, "Change…", false).clicked() {
+            row(ui, tr("Password"), "", |ui| {
+                if pill(ui, icon::KEY, tr("Change…"), false).clicked() {
                     cx.act(Action::Dialog(Dialog::Password));
                 }
             });
@@ -91,7 +95,7 @@ impl Profile {
             let before = cx.me.configuration.get(key).and_then(|v| v.as_bool());
             let Some(before) = before else { continue };
             let mut on = before;
-            switch(ui, title, hint, &mut on);
+            switch(ui, tr(title), tr(hint), &mut on);
             if on != before {
                 let mut all = cx.me.configuration.clone();
                 all.insert(key.into(), on.into());
@@ -103,7 +107,17 @@ impl Profile {
 
 /// Makes a small square JPEG, whatever the user picked.
 fn prepare(path: &std::path::Path) -> Result<Vec<u8>, Error> {
-    let bad = || Error::Playback("This picture can't be read.".into());
+    shrink(path, 1.0, SIDE)
+}
+
+/// The same with the shape of a movie poster.
+pub fn poster(path: &std::path::Path) -> Result<Vec<u8>, Error> {
+    shrink(path, 2.0 / 3.0, 800)
+}
+
+/// Cuts the middle out in the shape `width / height`, at most `wide` pixels wide.
+fn shrink(path: &std::path::Path, shape: f32, wide: u32) -> Result<Vec<u8>, Error> {
+    let bad = || Error::Playback(tr("This picture can't be read.").into());
     let bytes = std::fs::read(path).map_err(|_| bad())?;
     let image = crate::images::decode(&bytes).ok_or_else(bad)?;
     let [w, h] = image.resolution().map(|s| s as u32);
@@ -113,13 +127,15 @@ fn prepare(path: &std::path::Path) -> Result<Vec<u8>, Error> {
         .flat_map(|p| [p.r(), p.g(), p.b()])
         .collect();
     let image = image::RgbImage::from_raw(w, h, rgb).ok_or_else(bad)?;
-    let side = w.min(h);
-    let square =
-        image::imageops::crop_imm(&image, (w - side) / 2, (h - side) / 2, side, side).to_image();
-    let small = if side > SIDE {
-        image::imageops::resize(&square, SIDE, SIDE, image::imageops::FilterType::Lanczos3)
+    let cut_w = w.min((h as f32 * shape).round() as u32).max(1);
+    let cut_h = h.min((w as f32 / shape).round() as u32).max(1);
+    let (x, y) = ((w - cut_w) / 2, (h - cut_h) / 2);
+    let cut = image::imageops::crop_imm(&image, x, y, cut_w, cut_h).to_image();
+    let small = if cut_w > wide {
+        let high = (wide as f32 / shape).round() as u32;
+        image::imageops::resize(&cut, wide, high, image::imageops::FilterType::Lanczos3)
     } else {
-        square
+        cut
     };
     let mut out = std::io::Cursor::new(Vec::new());
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)

@@ -1,3 +1,4 @@
+use crate::i18n::{tr, tr_with};
 use eframe::egui::{
     Color32, CursorIcon, Direction, Rect, ScrollArea, Sense, Shape, Ui, UiBuilder, pos2, vec2,
 };
@@ -116,16 +117,16 @@ impl Home {
                 } else {
                     ui.add_space(theme::TOP);
                 }
-                carousel(ui, cx, "Continue watching", &self.shown.0, Art::Wide);
+                carousel(ui, cx, tr("Continue watching"), &self.shown.0, Art::Wide);
                 if rows.reading {
-                    let title = "Continue reading and listening";
+                    let title = tr("Continue reading and listening");
                     carousel(ui, cx, title, &self.shown.2, Art::Poster);
                 }
                 if rows.next_up {
-                    carousel(ui, cx, "Next up", &self.shown.1, Art::Wide);
+                    carousel(ui, cx, tr("Next up"), &self.shown.1, Art::Wide);
                 }
                 if rows.libraries && !cx.views.is_empty() {
-                    carousel(ui, cx, "Libraries", cx.views, Art::Wide);
+                    carousel(ui, cx, tr("Libraries"), cx.views, Art::Wide);
                 }
                 for (view, items) in self.latest.iter().filter(|_| rows.latest) {
                     if let Some(items) = items.ready() {
@@ -136,7 +137,13 @@ impl Home {
                                 Art::of(i.kind)
                             }
                         });
-                        carousel(ui, cx, &format!("Latest in {}", view.name), items, art);
+                        carousel(
+                            ui,
+                            cx,
+                            &tr_with("Latest in {name}", &[("name", &view.name)]),
+                            items,
+                            art,
+                        );
                     }
                 }
                 let recommended = self.recommended.ready().filter(|_| rows.recommendations);
@@ -210,14 +217,14 @@ impl Home {
                 .max_rect(Rect::from_min_size(pos2(left, y - 44.0), vec2(width, 44.0))),
         );
         buttons.horizontal(|ui| {
-            if pill(ui, icon::PLAY, "Play", true).clicked() {
+            if pill(ui, icon::PLAY, tr("Play"), true).clicked() {
                 cx.act(Action::Play {
                     item: item.clone(),
                     from_start: false,
                     shuffle: false,
                 });
             }
-            if pill(ui, icon::INFO, "Details", false).clicked() {
+            if pill(ui, icon::INFO, tr("Details"), false).clicked() {
                 cx.go(Route::Detail(item.clone()));
             }
         });
@@ -265,7 +272,7 @@ impl Home {
                     )
                     .on_hover_cursor(CursorIcon::PointingHand);
                 super::widgets::focus_ring(&p, &r, dot, 4.0);
-                let label = format!("Show {}", item.name);
+                let label = tr_with("Show {name}", &[("name", &item.name)]);
                 r.widget_info(|| {
                     eframe::egui::WidgetInfo::labeled(eframe::egui::Role::Button, true, &label)
                 });
@@ -331,7 +338,7 @@ pub fn facts(i: &Item) -> String {
         out.push(format!("★ {r:.1}"));
     }
     if let Some(r) = i.critic_rating {
-        out.push(format!("Critics {r:.0}%"));
+        out.push(tr_with("Critics {r}%", &[("r", &format_args!("{:.0}", r))]));
     }
     if !i.genres.is_empty() {
         out.push(
@@ -354,10 +361,14 @@ fn reason(r: &Recommendation) -> Option<String> {
         return None;
     }
     Some(match r.recommendation_type.as_str() {
-        "SimilarToRecentlyPlayed" => format!("Because you watched {base}"),
-        "SimilarToLikedItem" => format!("Because you like {base}"),
-        "HasDirectorFromRecentlyPlayed" | "HasLikedDirector" => format!("Directed by {base}"),
-        "HasActorFromRecentlyPlayed" | "HasLikedActor" => format!("With {base}"),
+        "SimilarToRecentlyPlayed" => tr_with("Because you watched {base}", &[("base", &base)]),
+        "SimilarToLikedItem" => tr_with("Because you like {base}", &[("base", &base)]),
+        "HasDirectorFromRecentlyPlayed" | "HasLikedDirector" => {
+            tr_with("Directed by {base}", &[("base", &base)])
+        }
+        "HasActorFromRecentlyPlayed" | "HasLikedActor" => {
+            tr_with("With {base}", &[("base", &base)])
+        }
         _ => return None,
     })
 }

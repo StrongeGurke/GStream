@@ -1,5 +1,6 @@
 //! SyncPlay: keeps playback aligned with a group. The server decides, we follow its schedule.
 
+use crate::i18n::{tr, tr_with};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
@@ -56,7 +57,7 @@ impl Sync {
     ) -> Option<String> {
         match u {
             SyncUpdate::Joined(g) => {
-                let msg = format!("Joined {}", g.group_name);
+                let msg = tr_with("Joined {group_name}", &[("group_name", &g.group_name)]);
                 self.group = Some(g);
                 self.clock_at = None;
                 pb.group = Some(client.clone());
@@ -68,7 +69,7 @@ impl Sync {
                 pb.playlist_item = None;
                 pb.group = None;
                 pb.hold = false;
-                was.then(|| "Left the group".into())
+                was.then(|| tr("Left the group").into())
             }
             SyncUpdate::UserJoined(name) => {
                 if let Some(g) = self
@@ -78,13 +79,13 @@ impl Sync {
                 {
                     g.participants.push(name.clone());
                 }
-                Some(format!("{name} joined"))
+                Some(tr_with("{name} joined", &[("name", &name)]))
             }
             SyncUpdate::UserLeft(name) => {
                 if let Some(g) = &mut self.group {
                     g.participants.retain(|p| *p != name);
                 }
-                Some(format!("{name} left"))
+                Some(tr_with("{name} left", &[("name", &name)]))
             }
             SyncUpdate::State(s) => {
                 self.state = s;

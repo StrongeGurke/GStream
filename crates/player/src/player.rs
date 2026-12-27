@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
+use crate::Equalizer;
 use crate::ffi::{self, Api, Ctx};
 use crate::options::PlayerOptions;
 
@@ -125,6 +126,9 @@ struct Shared {
     state: Mutex<State>,
     quit: AtomicBool,
     want_stats: AtomicBool,
+    /// Filters as they should be, while the running ones only got commands. A seek builds them
+    /// anew from the property and would forget those.
+    filters: Mutex<Option<String>>,
 }
 
 // SAFETY: the mpv client API is documented as thread-safe for a single handle, apart from
@@ -141,6 +145,8 @@ pub struct Player {
     shared: Arc<Shared>,
     events: Receiver<Event>,
     applied: Vec<(&'static str, String)>,
+    /// The equalizer that is running.
+    equalizer: Option<Equalizer>,
 }
 
 fn cstr(s: &str) -> CString {
@@ -158,6 +164,8 @@ unsafe fn text(p: *const c_char) -> String {
 
 /// Marks replies to `sub-add`.
 const SUB_ADD: u64 = 1;
+/// The same for the second track, which gets its place once the file is there.
+const SECOND_ADD: u64 = 2;
 
 /// Understands the messages mpv has no error codes for. Checked against libmpv 0.42.
 fn fault(prefix: &str, msg: &str) -> Option<Fault> {
@@ -201,6 +209,7 @@ impl Support {
             state: Mutex::default(),
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
+            filters: Mutex::new(None),
         };
         for (k, v) in [
             (c"config", c"no"),
@@ -280,6 +289,7 @@ impl Player {
             state: Mutex::default(),
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
+            filters: Mutex::default(),
         });
 
         let set = |k: &str, v: &str| {
@@ -386,6 +396,7 @@ impl Player {
             shared,
             events,
             applied,
+            equalizer: opts.equalizes().then_some(opts.equalizer),
         })
     }
 
@@ -409,6 +420,7 @@ impl Player {
             ..State::default()
         };
         drop(s);
+        self.shared.settle();
         // Setting the property would split the header at its commas and cut off the token.
         self.command(&["change-list", "http-header-fields", "clr", ""]);
         if let Some(a) = &r.authorization {
@@ -442,6 +454,7 @@ impl Player {
         s.position = seconds.max(0.0);
         s.seeking = true;
         drop(s);
+        self.shared.settle();
         self.command(&["seek", &format!("{:.3}", seconds.max(0.0)), "absolute"]);
     }
 
@@ -457,6 +470,7 @@ impl Player {
 
     pub fn set_speed(&self, speed: f64) {
         self.shared.state().speed = speed;
+        self.shared.settle();
         self.set("speed", &format!("{speed:.2}"));
     }
 
@@ -467,11 +481,19 @@ impl Player {
             TrackKind::Audio => "aid",
             TrackKind::Sub => "sid",
         };
+        if kind == TrackKind::Audio {
+            self.shared.settle();
+        }
         self.set(prop, &id.map_or("no".to_owned(), |i| i.to_string()));
     }
 
     pub fn add_subtitle(&self, url: &str) {
         self.command_with(SUB_ADD, &["sub-add", url, "select"]);
+    }
+
+    /// Shown at the top, next to the selected one.
+    pub fn add_second_subtitle(&self, url: &str) {
+        self.command_with(SECOND_ADD, &["sub-add", url, "auto"]);
     }
 
     /// Saves the picture as it is on screen, with subtitles.
@@ -481,23 +503,7 @@ impl Player {
 
     /// Runtime property, for delays, aspect and the like.
     pub fn set(&self, name: &str, value: &str) {
-        let value = cstr(value);
-        let mut data = value.as_ptr();
-        // SAFETY: valid handle; FORMAT_STRING takes a pointer to the string pointer, and mpv
-        // copies the value before returning.
-        let rc = unsafe {
-            (self.shared.api.mpv_set_property_async)(
-                self.shared.ctx,
-                0,
-                cstr(name).as_ptr(),
-                ffi::FORMAT_STRING,
-                (&raw mut data).cast(),
-            )
-        };
-        if rc < 0 {
-            // The value may be a header: never log it.
-            log::warn!("mpv rejected property {name}: {}", self.shared.error(rc));
-        }
+        self.shared.set(name, value);
     }
 
     /// Keeps `State::stats` filled while on.
@@ -510,6 +516,32 @@ impl Player {
 
     pub fn apply(&mut self, opts: &PlayerOptions) {
         let next = opts.properties();
+        let changed =
+            |k: &str, v: &String| !self.applied.iter().any(|(ak, av)| *ak == k && av == v);
+        let equalizer = opts.equalizes().then_some(opts.equalizer);
+        // Turning a knob goes to the running filters: building them anew would click.
+        let live = match (&equalizer, &self.equalizer) {
+            (Some(new), Some(old)) if new != old => {
+                let only = next.iter().all(|(k, v)| *k == "af" || !changed(k, v));
+                only.then(|| new.changes(old))
+            }
+            _ => None,
+        };
+        self.equalizer = equalizer;
+        if let Some(commands) = live {
+            for c in &commands {
+                self.command(&c.each_ref().map(String::as_str));
+            }
+            let af = next.iter().find(|(k, _)| *k == "af");
+            *self
+                .shared
+                .filters
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = af.map(|(_, v)| v.clone());
+            self.applied = next;
+            return;
+        }
+        self.shared.settle();
         for (k, v) in &next {
             if !self.applied.iter().any(|(ak, av)| ak == k && av == v) {
                 self.set(k, v);
@@ -548,6 +580,38 @@ impl Drop for Player {
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set(&self, name: &str, value: &str) {
+        let value = cstr(value);
+        let mut data = value.as_ptr();
+        // SAFETY: valid handle; FORMAT_STRING takes a pointer to the string pointer, and mpv
+        // copies the value before returning.
+        let rc = unsafe {
+            (self.api.mpv_set_property_async)(
+                self.ctx,
+                0,
+                cstr(name).as_ptr(),
+                ffi::FORMAT_STRING,
+                (&raw mut data).cast(),
+            )
+        };
+        if rc < 0 {
+            // The value may be a header: never log it.
+            log::warn!("mpv rejected property {name}: {}", self.error(rc));
+        }
+    }
+
+    /// Makes changes of the running filters permanent.
+    fn settle(&self) {
+        let filters = self
+            .filters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(f) = filters {
+            self.set("af", &f);
+        }
     }
 
     fn error(&self, code: c_int) -> String {
@@ -628,7 +692,18 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
                 (hint, opened, bad_frames) = (None, false, 0);
                 shared.state().loaded = false;
             }
-            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == SUB_ADD && ev.error < 0 => {
+            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == SECOND_ADD && ev.error >= 0 => {
+                let tracks = shared.tracks();
+                let added = tracks
+                    .iter()
+                    .filter(|t| t.kind == TrackKind::Sub && t.external)
+                    .map(|t| t.id)
+                    .max();
+                if let Some(id) = added {
+                    shared.set("secondary-sid", &id.to_string());
+                }
+            }
+            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 && ev.error < 0 => {
                 let _ = tx.send(Event::Trouble(Fault::Subtitle));
                 wake();
             }
@@ -647,6 +722,8 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
                 let _ = tx.send(Event::Loaded);
                 wake();
             }
+            // Also the ones nobody asked for here, like the jump back of a repeated section.
+            ffi::EVENT_SEEK => shared.settle(),
             ffi::EVENT_PLAYBACK_RESTART => {
                 let mut s = shared.state();
                 s.seeking = false;

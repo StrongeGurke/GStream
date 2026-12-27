@@ -1,7 +1,9 @@
 pub mod analyzer;
+pub mod collection;
 pub mod dashboard;
 pub mod detail;
 pub mod dialogs;
+pub mod equalizer;
 pub mod hardware;
 pub mod home;
 pub mod island;

@@ -18,7 +18,7 @@ pub use check::ServerSettings;
 pub use client::{Client, DeviceInfo, probe};
 pub use discovery::{Discovered, discover};
 pub use error::{Error, Result};
-pub use library::{ItemQuery, SortBy};
+pub use library::{CollectionInfo, CollectionOrder, ItemQuery, SortBy};
 pub use playback::{
     Capabilities, Conversion, Delivery, PlayMethod, PlaybackReport, PlaybackRequest, Refusal,
     Stream, device_profile,

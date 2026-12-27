@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -29,7 +30,7 @@ MANY = "--many" in sys.argv
 if MANY:
     MEDIA, DATA = ROOT / "many", ROOT / "many-data"
 READY = None  # called once the server runs
-BASE, FILES = "http://127.0.0.1:8098", 8099
+BASE, FILES, TUNER = "http://127.0.0.1:8098", 8099, 8097
 SRT = "".join(f"{i+1}\n00:00:{i*4:02},000 --> 00:00:{i*4+3:02},500\nSubtitle line {i+1}\n\n" for i in range(15))
 
 V = ["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=60"]
@@ -105,6 +106,11 @@ def media():
     put("External PGS (2014)/External PGS (2014).default.eng.sup", pgs())
     put("External SRT (2015)/External SRT (2015).mp4", src)
     put("External SRT (2015)/External SRT (2015).default.eng.srt", SRT.encode())
+    # One track inside, two next to it: for two at the same time.
+    put("Subtitles (2024)/Subtitles (2024).mkv", (MEDIA / "movies/HEVC 10bit EAC3 ASS (2003)/HEVC 10bit EAC3 ASS (2003).mkv").read_bytes())
+    for code, text in (("ger", "Deutsch"), ("fre", "Français")):
+        lines = "".join(f"{n + 1}\n00:00:{n * 5:02},000 --> 00:00:{n * 5 + 5:02},000\n{text} {n + 1}\n\n" for n in range(11))
+        put(f"Subtitles (2024)/Subtitles (2024).{code}.srt", lines.encode())
     put("Two versions (2016)/Two versions (2016) - 1080p.mkv", (MEDIA / "movies/HEVC 10bit EAC3 ASS (2003)/HEVC 10bit EAC3 ASS (2003).mkv").read_bytes())
     put("Two versions (2016)/Two versions (2016) - 720p.mp4", src)
     # Broken on purpose: intact header, garbage as content.
@@ -159,10 +165,131 @@ class Files(BaseHTTPRequestHandler):
         pass
 
 
+CHANNELS = [  # number, name, file, video, audio
+    ("1", "Test One HD", "1080i.ts", "H264", "AC3"),
+    ("2", "Test Two SD", "576i.ts", "MPEG2", "MPEG"),
+    ("3", "No signal", None, "H264", "AC3"),
+]
+
+
+class Tuner(BaseHTTPRequestHandler):
+    """A network tuner with two receivers. Speaks the documented HTTP interface of an HDHomeRun."""
+    protocol_version = "HTTP/1.1"
+    busy = threading.Semaphore(2)
+
+    def answer(self, body):
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def refuse(self, why):
+        self.send_response(503)
+        self.send_header("X-HDHomeRun-Error", why)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        here = f"http://127.0.0.1:{TUNER}"
+        if self.path.startswith("/discover.json"):
+            return self.answer({"FriendlyName": "HDHomeRun QUATTRO", "ModelNumber": "HDHR5-4DT", "FirmwareName": "hdhomerun5_dvbt", "FirmwareVersion": "20240101",
+                                "DeviceID": "12345678", "DeviceAuth": "test", "BaseURL": here, "LineupURL": f"{here}/lineup.json", "TunerCount": 2})
+        if self.path.startswith("/lineup.json"):
+            return self.answer([{"GuideNumber": n, "GuideName": name, "VideoCodec": v, "AudioCodec": a, "HD": int("HD" in name), "URL": f"{here}/auto/v{n}"} for n, name, _, v, a in CHANNELS])
+        channel = next((c for c in CHANNELS if self.path.split("?")[0] == f"/auto/v{c[0]}"), None)
+        if not channel:
+            return self.send_error(404)
+        if not self.busy.acquire(blocking=False):
+            return self.refuse("805 All Tuners In Use")
+        sender = None
+        try:
+            if not channel[2]:
+                return self.refuse("807 No Video Data")
+            sender = subprocess.Popen([APP / "ffmpeg.exe", "-v", "error", "-re", "-stream_loop", "-1", "-i", ROOT / "tv" / channel[2], "-c", "copy", "-f", "mpegts", "-"], stdout=subprocess.PIPE)
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mpeg")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            while data := sender.stdout.read(188 * 100):
+                self.wfile.write(data)
+        except OSError:
+            pass
+        finally:
+            self.close_connection = True
+            if sender:
+                sender.kill()
+            self.busy.release()
+
+    def log_message(self, *_):
+        pass
+
+
+def tv():
+    """Interlaced broadcasts as they come over the air, and a guide for them."""
+    for name, size, video in (("1080i.ts", "1920x1080", ["libx264", "-preset", "veryfast", "-x264opts", "tff=1", "-g", "25"]), ("576i.ts", "720x576", ["mpeg2video", "-b:v", "5M", "-g", "12"])):
+        ffmpeg(ROOT / "tv" / name, "-f", "lavfi", "-i", f"testsrc2=s={size}:r=50:d=20", "-f", "lavfi", "-i", "sine=440:d=20", "-vf", "tinterlace=interleave_top,fieldorder=tff,format=yuv420p",
+               "-c:v", *video, "-flags", "+ilme+ildct", "-c:a", "ac3" if "1080" in name else "mp2")
+    start = int(time.time()) // 3600 * 3600 - 3600
+    stamp = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t))
+    out = "".join(f'<channel id="{n}"><display-name>{n}</display-name><display-name>{name}</display-name></channel>' for n, name, *_ in CHANNELS)
+    for n, name, *_ in CHANNELS:
+        for i in range(48):
+            a = start + i * 1800
+            out += f'<programme start="{stamp(a)}" stop="{stamp(a + 1800)}" channel="{n}"><title>{name}: Show {i % 6 + 1}</title><desc>Test programme.</desc><episode-num system="xmltv_ns">0.{i}.</episode-num></programme>'
+    (ROOT / "tv" / "guide.xml").write_text(f'<?xml version="1.0" encoding="UTF-8"?><tv>{out}</tv>', encoding="utf-8")
+
+
+def connect_tuner():
+    tok = login("admin")["AccessToken"]
+    live = call("GET", "/System/Configuration/livetv", None, tok)
+    if not live["TunerHosts"]:
+        call("POST", "/LiveTv/TunerHosts", {"Type": "hdhomerun", "Url": f"http://127.0.0.1:{TUNER}"}, tok)
+        call("POST", "/LiveTv/ListingProviders?validateListings=false", {"Type": "xmltv", "Path": str(ROOT / "tv" / "guide.xml"), "EnableAllTuners": True}, tok)
+    task = next(t for t in call("GET", "/ScheduledTasks", None, tok) if t["Key"] == "RefreshGuide")
+    call("POST", f"/ScheduledTasks/Running/{task['Id']}", None, tok)
+
+
 def ffmpeg(out, *args):
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([APP / "ffmpeg.exe", "-v", "error", "-y", *args, out], check=True)
+
+
+def rar5(files):
+    """A RAR 5 archive without compression, as comics often are."""
+    def number(n):
+        out = b""
+        while n > 127:
+            out, n = out + bytes([n & 127 | 128]), n >> 7
+        return out + bytes([n])
+
+    def block(head, data=b""):
+        head = number(len(head)) + head
+        return struct.pack("<I", zlib.crc32(head)) + head + data
+
+    out = b"Rar!\x1a\x07\x01\x00" + block(bytes([1, 0, 0]))
+    for name, data in files:
+        size = number(len(data))
+        out += block(bytes([2, 2]) + size + bytes([4]) + size + bytes([0]) + struct.pack("<I", zlib.crc32(data)) + bytes([0, 1, len(name)]) + name.encode(), data)
+    return out + block(bytes([5, 0, 0]))
+
+
+def pdf(pages):
+    kids = " ".join(f"{4 + n * 2} 0 R" for n in range(pages))
+    objects = ["<</Type/Catalog/Pages 2 0 R>>", f"<</Type/Pages/Count {pages}/Kids[{kids}]>>", "<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>"]
+    for n in range(pages):
+        lines = "".join(f"0 -18 Td (Line {i} of page {n + 1}: small print to judge how sharp the page is drawn, 0123456789.) Tj " for i in range(1, 36))
+        draw = f"0.2 0.4 0.8 rg 60 {700 - n * 20} 120 8 re f 0 g BT /F 26 Tf 60 760 Td (Chapter {n + 1}) Tj /F 11 Tf 0 -20 Td {lines}ET"
+        objects.append(f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F 3 0 R>>>>/Contents {5 + n * 2} 0 R>>")
+        objects.append(f"<</Length {len(draw)}>>stream\n{draw}\nendstream")
+    out, table = "%PDF-1.4\n", ""
+    for n, o in enumerate(objects):
+        table += f"{len(out):010} 00000 n \n"
+        out += f"{n + 1} 0 obj{o}endobj\n"
+    size = len(objects) + 1
+    return f"{out}xref\n0 {size}\n0000000000 65535 f \n{table}trailer<</Size {size}/Root 1 0 R>>\nstartxref\n{len(out)}\n%%EOF".encode()
 
 
 def others():
@@ -189,6 +316,15 @@ def others():
                 page.unlink(missing_ok=True)
                 ffmpeg(page, "-f", "lavfi", "-i", f"testsrc2=s=800x1200:r=1:d={n}", "-ss", str(n - 1), "-frames:v", "1")
                 z.write(page, f"{n}.png")  # 10 sorts before 2 unless read as numbers
+    rar = MEDIA / "books/Test Author/Rar Comic/Rar Comic.cbr"
+    if not rar.exists():
+        rar.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(comic) as z:
+            rar.write_bytes(rar5([(n, z.read(n)) for n in z.namelist()]))
+    document = MEDIA / "books/Test Author/Document/Document.pdf"
+    if not document.exists():
+        document.parent.mkdir(parents=True, exist_ok=True)
+        document.write_bytes(pdf(12))
     book = MEDIA / "books/Test Author/Novel/Novel.epub"
     if not book.exists():
         book.parent.mkdir(parents=True, exist_ok=True)
@@ -247,7 +383,9 @@ def configure():
     for name in ("full", "direct", "limited"):
         user = call("POST", "/Users/New", {"Name": name, "Password": "test"}, tok)
         policy = user["Policy"]
-        if name != "full":
+        if name == "full":
+            policy.update(EnableCollectionManagement=True, EnableLiveTvManagement=True)
+        else:
             policy.update(EnableVideoPlaybackTranscoding=False, EnableAudioPlaybackTranscoding=False, EnablePlaybackRemuxing=False)
         if name == "limited":
             policy["RemoteClientBitrateLimit"] = 1_000_000
@@ -260,6 +398,7 @@ def main():
     else:
         media()
         others()
+        tv()
     config = DATA / "config" / "network.xml"
     if not config.exists():
         config.parent.mkdir(parents=True, exist_ok=True)
@@ -267,6 +406,8 @@ def main():
                           "<AutoDiscovery>false</AutoDiscovery><EnableIPv6>false</EnableIPv6><LocalNetworkAddresses><string>127.0.0.1</string></LocalNetworkAddresses></NetworkConfiguration>")
     files = ThreadingHTTPServer(("127.0.0.1", FILES), Files)
     threading.Thread(target=files.serve_forever, daemon=True).start()
+    tuner = ThreadingHTTPServer(("127.0.0.1", TUNER), Tuner)
+    threading.Thread(target=tuner.serve_forever, daemon=True).start()
     args = [APP / "jellyfin.exe", "--datadir", DATA, "--configdir", DATA / "config", "--cachedir", DATA / "cache", "--logdir", DATA / "log", "--nowebclient"]
     server = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -281,8 +422,12 @@ def main():
             time.sleep(0.5)
         if not info["StartupWizardCompleted"]:
             configure()
+        elif not READY:
+            call("POST", "/Library/Refresh", None, login("admin")["AccessToken"])  # new test media
         if READY:
             READY()
+        elif not MANY:
+            connect_tuner()
         print("ready:", BASE, info["Version"], flush=True)
         server.wait()
     except KeyboardInterrupt:

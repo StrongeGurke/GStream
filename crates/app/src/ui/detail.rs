@@ -12,6 +12,7 @@ use super::widgets::{
     layout, line, pill, round, runtime, shadowed, shelf, spinner,
 };
 use crate::cx::{Action, Cx, Dialog, Route};
+use crate::i18n::{tr, tr_count, tr_with};
 use crate::task::Load;
 use crate::theme::{self, FAINT, MARGIN, MUTED, RED, TEXT, alpha, display, regular, semibold};
 
@@ -105,16 +106,7 @@ impl Detail {
                 });
             }
             Kind::BoxSet => {
-                self.children = fetch!(|c, id| async {
-                    let q = ItemQuery {
-                        parent: id,
-                        sort: SortBy::ReleaseDate,
-                        recursive: false,
-                        limit: 500,
-                        ..Default::default()
-                    };
-                    Ok(c.items(&q).await?.items)
-                });
+                self.children = fetch!(|c, id| async { c.collection_items(&id).await });
             }
             Kind::Person => {
                 self.children = fetch!(|c, id| async {
@@ -194,13 +186,15 @@ impl Detail {
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        if !self.loaded || (self.epoch != cx.epoch && self.seed.kind == Kind::Playlist) {
+        if !self.loaded
+            || (self.epoch != cx.epoch && matches!(self.seed.kind, Kind::Playlist | Kind::BoxSet))
+        {
             self.load(cx);
         }
         match self.edit.take() {
             Some(Ok(())) => self.reload_children(cx),
             Some(Err(e)) => {
-                cx.act(Action::Toast(e.to_string()));
+                cx.act(Action::Toast(crate::i18n::error(&e)));
                 self.reload_children(cx);
             }
             None => {}
@@ -268,22 +262,39 @@ impl Detail {
             let policy = &cx.me.policy;
             let may = policy.is_administrator || policy.enable_collection_management;
             margin(ui, |ui| {
-                if may && !items.is_empty() {
-                    let text = if self.editing {
-                        "Done"
-                    } else {
-                        "Edit collection"
-                    };
-                    if chip(
-                        ui,
-                        &format!("{}  {text}", icon::PENCIL_SIMPLE),
-                        self.editing,
-                    )
-                    .clicked()
-                    {
-                        self.editing = !self.editing;
+                ui.horizontal(|ui| {
+                    if may {
+                        let text = format!("{}  {}", icon::PLUS, tr("Add titles"));
+                        if chip(ui, &text, false).clicked() {
+                            cx.act(Action::Dialog(Dialog::FillCollection(item.clone())));
+                        }
                     }
-                    ui.add_space(6.0);
+                    if may && !items.is_empty() {
+                        let text = if self.editing {
+                            tr("Done")
+                        } else {
+                            tr("Remove titles")
+                        };
+                        let text = format!("{}  {text}", icon::MINUS);
+                        if chip(ui, &text, self.editing).clicked() {
+                            self.editing = !self.editing;
+                        }
+                    }
+                    if (policy.is_administrator || item.can_delete)
+                        && chip(
+                            ui,
+                            &format!("{}  {}", icon::PENCIL_SIMPLE, tr("Edit collection")),
+                            false,
+                        )
+                        .clicked()
+                    {
+                        cx.act(Action::Dialog(Dialog::EditCollection(item.clone())));
+                    }
+                });
+                ui.add_space(6.0);
+                if items.is_empty() {
+                    let text = tr("This collection is empty.");
+                    w::wrapped(ui, text, regular(14.0), MUTED);
                 }
                 if self.editing {
                     for item in items {
@@ -331,7 +342,7 @@ impl Detail {
                 })
                 .collect();
             const W: f32 = 118.0;
-            shelf(ui, "Cast & crew", W + 46.0, W, people.len(), |ui, i| {
+            shelf(ui, tr("Cast & crew"), W + 46.0, W, people.len(), |ui, i| {
                 ui.push_id(i, |ui| {
                     let r = card(ui, cx, &people[i], W, Art::Square);
                     let p = &item.people[i];
@@ -348,13 +359,13 @@ impl Detail {
             });
         }
         if let Some(t) = self.trailers.ready() {
-            carousel(ui, cx, "Trailers", t, Art::Wide);
+            carousel(ui, cx, tr("Trailers"), t, Art::Wide);
         }
         if let Some(x) = self.extras.ready() {
-            carousel(ui, cx, "Extras", x, Art::Wide);
+            carousel(ui, cx, tr("Extras"), x, Art::Wide);
         }
         if let Some(s) = self.similar.ready() {
-            carousel(ui, cx, "More like this", s, Art::Poster);
+            carousel(ui, cx, tr("More like this"), s, Art::Poster);
         }
         about(ui, cx, item, self.version);
     }
@@ -428,7 +439,7 @@ impl Detail {
                 .interact(text_rect, ui.scope_id().with("overview"), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             r.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, "Read the full description")
+                egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Read the full description"))
             });
             focus_ring(&p, &r, text_rect.expand(4.0), 6.0);
             if r.clicked() {
@@ -516,9 +527,9 @@ impl Detail {
         };
         if item.kind == Kind::Book {
             let text = if resume > 0.0 && !data.played {
-                "Continue reading"
+                tr("Continue reading")
             } else {
-                "Read"
+                tr("Read")
             };
             if pill(ui, icon::BOOK_OPEN, text, true).clicked() {
                 cx.act(Action::Read(item.clone()));
@@ -527,9 +538,9 @@ impl Detail {
             return;
         }
         let text = if resume > 0.0 && !data.played {
-            format!("Resume from {}", clock(resume))
+            tr_with("Resume from {clock}", &[("clock", &(clock(resume)))])
         } else {
-            "Play".into()
+            tr("Play").into()
         };
         if pill(ui, icon::PLAY, &text, true).clicked() {
             cx.act(play(false, false));
@@ -538,7 +549,7 @@ impl Detail {
             && round(
                 ui,
                 icon::ARROW_COUNTER_CLOCKWISE,
-                "Play from the beginning",
+                tr("Play from the beginning"),
                 42.0,
                 false,
             )
@@ -547,7 +558,7 @@ impl Detail {
             cx.act(play(true, false));
         }
         if matches!(item.kind, Kind::Series | Kind::BoxSet)
-            && round(ui, icon::SHUFFLE, "Shuffle", 42.0, false).clicked()
+            && round(ui, icon::SHUFFLE, tr("Shuffle"), 42.0, false).clicked()
         {
             cx.act(play(true, true));
         }
@@ -555,7 +566,7 @@ impl Detail {
             let name = item
                 .media_sources
                 .get(self.version)
-                .map_or("Version", |s| s.name.as_str());
+                .map_or(tr("Version"), |s| s.name.as_str());
             motion::menu(&chip(ui, &format!("{}  {name}", icon::STACK), false)).show(|ui| {
                 for (i, s) in item.media_sources.iter().enumerate() {
                     if w::choice(ui, "", &s.name, i == self.version) {
@@ -566,7 +577,7 @@ impl Detail {
         }
         if let Some(t) = item.remote_trailers.first()
             && self.trailers.ready().is_none_or(Vec::is_empty)
-            && pill(ui, icon::FILM_SLATE, "Trailer", false).clicked()
+            && pill(ui, icon::FILM_SLATE, tr("Trailer"), false).clicked()
         {
             cx.act(Action::OpenUrl(t.url.clone()));
         }
@@ -578,35 +589,39 @@ impl Detail {
         let data = cx.data_of(item);
         if item.kind != Kind::BoxSet {
             let tip = match (item.kind == Kind::Book, data.played) {
-                (false, false) => "Mark as watched",
-                (false, true) => "Mark as unwatched",
-                (true, false) => "Mark as read",
-                (true, true) => "Mark as unread",
+                (false, false) => tr("Mark as watched"),
+                (false, true) => tr("Mark as unwatched"),
+                (true, false) => tr("Mark as read"),
+                (true, true) => tr("Mark as unread"),
             };
             if round(ui, icon::CHECK_CIRCLE, tip, 42.0, data.played).clicked() {
                 cx.act(Action::Played(item.clone(), !data.played));
             }
         }
         let tip = if data.is_favorite {
-            "Remove from favorites"
+            tr("Remove from favorites")
         } else {
-            "Add to favorites"
+            tr("Add to favorites")
         };
         if round(ui, icon::HEART, tip, 42.0, data.is_favorite).clicked() {
             cx.act(Action::Favorite(item.clone(), !data.is_favorite));
         }
-        let more = round(ui, icon::DOTS_THREE, "More options", 42.0, false);
+        let more = round(ui, icon::DOTS_THREE, tr("More options"), 42.0, false);
         motion::menu(&more).show(|ui| {
             w::item_menu(ui, cx, item);
             let p = &cx.me.policy;
             if (p.is_administrator || p.enable_subtitle_management)
                 && matches!(item.kind, Kind::Movie | Kind::Episode)
-                && w::entry(ui, icon::SUBTITLES, "Find subtitles…")
+                && w::entry(ui, icon::SUBTITLES, tr("Find subtitles…"))
             {
                 cx.act(Action::Dialog(Dialog::Subtitles(item.clone())));
             }
             for l in &item.external_urls {
-                if w::entry(ui, icon::ARROW_SQUARE_OUT, &format!("Open on {}", l.name)) {
+                if w::entry(
+                    ui,
+                    icon::ARROW_SQUARE_OUT,
+                    &tr_with("Open on {name}", &[("name", &l.name)]),
+                ) {
                     cx.act(Action::OpenUrl(l.url.clone()));
                 }
             }
@@ -637,8 +652,8 @@ impl Detail {
                     empty(
                         ui,
                         icon::TELEVISION_SIMPLE,
-                        "No episodes yet",
-                        "They show up once the server has them.",
+                        tr("No episodes yet"),
+                        tr("They show up once the server has them."),
                     );
                 }
                 Load::Ready(list) => {
@@ -648,7 +663,7 @@ impl Detail {
                         }
                     });
                 }
-                Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(14.0), MUTED),
+                Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(14.0), MUTED),
                 _ => {
                     ui.add_space(20.0);
                     let (r, _) =
@@ -688,9 +703,9 @@ impl Detail {
                 ui.vertical(|ui| {
                     ui.add_space((side - 190.0).max(0.0));
                     let kind = match item.kind {
-                        Kind::Playlist => "Playlist",
-                        Kind::Audio => "Song",
-                        _ => "Album",
+                        Kind::Playlist => tr("Playlist"),
+                        Kind::Audio => tr("Song"),
+                        _ => tr("Album"),
                     };
                     ui.label(RichText::new(kind).font(semibold(12.5)).color(MUTED));
                     w::wrapped(ui, &item.name, display(38.0), TEXT);
@@ -715,11 +730,7 @@ impl Detail {
                             .unwrap_or_default(),
                     ];
                     if !tracks.is_empty() {
-                        meta.push(format!(
-                            "{} item{}",
-                            tracks.len(),
-                            if tracks.len() == 1 { "" } else { "s" }
-                        ));
+                        meta.push(tr_count("{n} item", "{n} items", tracks.len()));
                         meta.push(runtime(total));
                     }
                     meta.push(item.genres.join(", "));
@@ -727,7 +738,7 @@ impl Detail {
                     ui.label(RichText::new(meta.join("  ·  ")).color(MUTED));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if pill(ui, icon::PLAY, "Play", true).clicked() {
+                        if pill(ui, icon::PLAY, tr("Play"), true).clicked() {
                             cx.act(Action::Play {
                                 item: item.clone(),
                                 from_start: false,
@@ -735,7 +746,7 @@ impl Detail {
                             });
                         }
                         if item.kind != Kind::Audio
-                            && pill(ui, icon::SHUFFLE, "Shuffle", false).clicked()
+                            && pill(ui, icon::SHUFFLE, tr("Shuffle"), false).clicked()
                         {
                             cx.act(Action::Play {
                                 item: item.clone(),
@@ -748,9 +759,9 @@ impl Detail {
                             ui,
                             icon::HEART,
                             if fav {
-                                "Remove from favorites"
+                                tr("Remove from favorites")
                             } else {
-                                "Add to favorites"
+                                tr("Add to favorites")
                             },
                             42.0,
                             fav,
@@ -760,14 +771,20 @@ impl Detail {
                             cx.act(Action::Favorite(item.clone(), !fav));
                         }
                         if item.kind == Kind::Playlist && !tracks.is_empty() {
-                            let tip = "Reorder and remove";
+                            let tip = tr("Reorder and remove");
                             let glyph = icon::PENCIL_SIMPLE;
                             if round(ui, glyph, tip, 42.0, self.editing).clicked() {
                                 self.editing = !self.editing;
                             }
                         }
-                        motion::menu(&round(ui, icon::DOTS_THREE, "More options", 42.0, false))
-                            .show(|ui| w::item_menu(ui, cx, item));
+                        motion::menu(&round(
+                            ui,
+                            icon::DOTS_THREE,
+                            tr("More options"),
+                            42.0,
+                            false,
+                        ))
+                        .show(|ui| w::item_menu(ui, cx, item));
                     });
                 });
             });
@@ -776,19 +793,19 @@ impl Detail {
                 Load::Ready(list) if list.is_empty() => empty(
                     ui,
                     icon::PLAYLIST,
-                    "It's empty",
-                    "Add items through their “…” menu.",
+                    tr("It's empty"),
+                    tr("Add items through their “…” menu."),
                 ),
                 Load::Ready(_) if self.editing => self.edit_list(ui, cx, &item.id),
                 Load::Ready(list) => self.tracks(ui, cx, item, list),
                 Load::Pending(..) => spinner(ui),
-                Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(14.0), MUTED),
+                Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(14.0), MUTED),
                 Load::Idle => {}
             }
             ui.add_space(24.0);
         });
         if let Some(s) = self.similar.ready() {
-            carousel(ui, cx, "You might also like", s, Art::Square);
+            carousel(ui, cx, tr("You might also like"), s, Art::Square);
         }
     }
 
@@ -808,7 +825,7 @@ impl Detail {
                 disc = t.parent_index_number;
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new(format!("Disc {}", disc.unwrap_or(1)))
+                    RichText::new(tr_with("Disc {n}", &[("n", &(disc.unwrap_or(1)))]))
                         .font(semibold(13.0))
                         .color(MUTED),
                 );
@@ -969,21 +986,21 @@ impl Detail {
                     }
                     ui.horizontal(|ui| {
                         if item.kind == Kind::MusicArtist {
-                            if pill(ui, icon::PLAY, "Play", true).clicked() {
+                            if pill(ui, icon::PLAY, tr("Play"), true).clicked() {
                                 cx.act(Action::Play {
                                     item: item.clone(),
                                     from_start: false,
                                     shuffle: false,
                                 });
                             }
-                            if pill(ui, icon::SHUFFLE, "Shuffle", false).clicked() {
+                            if pill(ui, icon::SHUFFLE, tr("Shuffle"), false).clicked() {
                                 cx.act(Action::Play {
                                     item: item.clone(),
                                     from_start: true,
                                     shuffle: true,
                                 });
                             }
-                            if pill(ui, icon::SPARKLE, "Instant mix", false).clicked() {
+                            if pill(ui, icon::SPARKLE, tr("Instant mix"), false).clicked() {
                                 cx.act(Action::Mix(item.clone()));
                             }
                         }
@@ -992,9 +1009,9 @@ impl Detail {
                             ui,
                             icon::HEART,
                             if fav {
-                                "Remove from favorites"
+                                tr("Remove from favorites")
                             } else {
-                                "Add to favorites"
+                                tr("Add to favorites")
                             },
                             42.0,
                             fav,
@@ -1008,13 +1025,20 @@ impl Detail {
             });
             ui.add_space(20.0);
             if let Some(songs) = self.songs.ready().filter(|s| !s.is_empty()) {
-                heading(ui, "Popular songs");
+                heading(ui, tr("Popular songs"));
                 self.tracks(ui, cx, item, songs);
                 ui.add_space(20.0);
             }
             if let Some(items) = self.children.ready().filter(|c| !c.is_empty()) {
                 let music = item.kind == Kind::MusicArtist;
-                heading(ui, if music { "Albums" } else { "Appears in" });
+                heading(
+                    ui,
+                    if music {
+                        tr("Albums")
+                    } else {
+                        tr("Appears in")
+                    },
+                );
                 ui.add_space(4.0);
                 grid(
                     ui,
@@ -1027,7 +1051,7 @@ impl Detail {
             }
         });
         if let Some(s) = self.similar.ready() {
-            carousel(ui, cx, "Similar artists", s, Art::Square);
+            carousel(ui, cx, tr("Similar artists"), s, Art::Square);
         }
     }
 }
@@ -1135,13 +1159,19 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
         );
     }
     focus_ring(&p, &r, rect.shrink(3.0), 15.0);
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Play {title}")));
+    r.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            tr_with("Play {title}", &[("title", &title)]),
+        )
+    });
     let info = Rect::from_center_size(
         pos2(rect.right() - 28.0, rect.bottom() - 28.0),
         vec2(38.0, 38.0),
     );
     let mut child = ui.new_child(UiBuilder::new().id_salt(("info", &e.id)).max_rect(info));
-    let details = round(&mut child, icon::INFO, "Episode details", 38.0, false).clicked();
+    let details = round(&mut child, icon::INFO, tr("Episode details"), 38.0, false).clicked();
     if details {
         cx.go(Route::Detail(e.clone()));
     } else if r.clicked() {
@@ -1163,7 +1193,7 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     let still = vec2(W, W * 0.5625);
     shelf(
         ui,
-        "Chapters",
+        tr("Chapters"),
         still.y + 46.0,
         W,
         item.chapters.len(),
@@ -1179,8 +1209,8 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
             p.rect_filled(image, 12.0, theme::RAISED);
             if let Some(tag) = &c.image_tag {
                 let path = format!(
-                    "/Items/{}/Images/Chapter/{i}?maxWidth=420&quality=85&tag={tag}",
-                    item.id
+                    "/Items/{id}/Images/Chapter/{i}?maxWidth=420&quality=85&tag={tag}",
+                    id = item.id
                 );
                 if let Some((tex, _)) = cx.images.get(cx.client, path) {
                     let uv = crate::images::cover(tex.resolution(), image);
@@ -1211,7 +1241,7 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
             }
             focus_ring(&p, &r, image, 12.0);
             let name = if c.name.is_empty() {
-                format!("Chapter {}", i + 1)
+                tr_with("Chapter {i}", &[("i", &(i + 1))])
             } else {
                 c.name.clone()
             };
@@ -1232,7 +1262,11 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                 W,
             );
             r.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Play from {name}"))
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    tr_with("Play from {name}", &[("name", &name)]),
+                )
             });
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 let mut item = item.clone();
@@ -1286,7 +1320,7 @@ fn media_badges(s: &MediaSource) -> Vec<String> {
             }
         };
         out.push(codec);
-        out.extend(a.channels_label().map(str::to_owned));
+        out.extend(a.channels_label().map(|l| tr(l).to_owned()));
     }
     if s.streams("Subtitle").next().is_some() {
         out.push("CC".into());
@@ -1299,7 +1333,7 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
     margin(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         if !item.genre_items.is_empty() || !item.studios.is_empty() {
-            heading(ui, "About");
+            heading(ui, tr("About"));
             ui.horizontal_wrapped(|ui| {
                 for g in &item.genre_items {
                     if chip(ui, &g.name, false).clicked() {
@@ -1321,11 +1355,11 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
             return;
         };
         ui.add_space(14.0);
-        heading(ui, "Media");
+        heading(ui, tr("Media"));
         let mut facts = vec![s.container.to_uppercase()];
         if s.container.eq_ignore_ascii_case("strm") {
             // The size would be that of the link.
-            facts = vec!["Linked file".into()];
+            facts = vec![tr("Linked file").into()];
         } else if let Some(size) = s.size {
             let size = size as f64;
             facts.push(if size < 1e8 {
@@ -1340,9 +1374,9 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
         facts.retain(|f| !f.is_empty());
         ui.label(RichText::new(facts.join("  ·  ")).color(MUTED));
         for (kind, name) in [
-            ("Video", "Video"),
-            ("Audio", "Audio"),
-            ("Subtitle", "Subtitles"),
+            ("Video", tr("Video")),
+            ("Audio", tr("Audio")),
+            ("Subtitle", tr("Subtitles")),
         ] {
             let streams: Vec<_> = s.streams(kind).map(|s| s.display_title.as_str()).collect();
             if !streams.is_empty() {
@@ -1387,7 +1421,7 @@ fn edit_row<R>(
                 );
                 focus_ring(ui.painter(), &handle, r.shrink(4.0), 6.0);
                 handle.widget_info(|| {
-                    let text = "Move, with Alt and the arrow keys";
+                    let text = tr("Move, with Alt and the arrow keys");
                     egui::WidgetInfo::labeled(egui::Role::Button, true, text)
                 });
                 handle.on_hover_cursor(egui::CursorIcon::Grab)
@@ -1397,7 +1431,10 @@ fn edit_row<R>(
                 ui.set_width(width);
                 row(ui);
             });
-            (handle, round(ui, icon::X, "Remove", 34.0, false).clicked())
+            (
+                handle,
+                round(ui, icon::X, tr("Remove"), 34.0, false).clicked(),
+            )
         })
         .inner
     })

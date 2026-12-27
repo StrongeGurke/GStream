@@ -1,11 +1,14 @@
 //! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
 
+use crate::i18n::Language;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use gstream_api::{Conversion, DeviceInfo, SortBy};
 use gstream_player::{PlayerOptions, Quality};
 use serde::{Deserialize, Serialize};
+
+use crate::ui::equalizer::Preset;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,6 +39,8 @@ pub struct Config {
     /// Index into `accounts` to sign in with on start.
     pub active: Option<usize>,
     pub player: PlayerOptions,
+    /// Equalizer presets of the user.
+    pub presets: Vec<Preset>,
     /// `None` picks a quality that suits the GPU.
     pub quality: Option<Quality>,
     /// Bits per second, `None` streams the original.
@@ -47,9 +52,11 @@ pub struct Config {
     pub skip_outro: SkipMode,
     pub skip_back: u32,
     pub skip_forward: u32,
+    pub language: Language,
     pub ui_scale: f32,
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
+    pub taskbar_progress: bool,
     pub check_updates: bool,
     /// Space for posters and backdrops on disk.
     pub artwork_mb: u32,
@@ -143,6 +150,7 @@ impl Default for Config {
             accounts: Vec::new(),
             active: None,
             player: PlayerOptions::default(),
+            presets: Vec::new(),
             quality: None,
             max_bitrate: None,
             allow_hevc: true,
@@ -152,9 +160,11 @@ impl Default for Config {
             skip_outro: SkipMode::Button,
             skip_back: 10,
             skip_forward: 30,
+            language: Language::English,
             ui_scale: 1.0,
             reduce_motion: false,
             start_fullscreen: false,
+            taskbar_progress: true,
             check_updates: true,
             artwork_mb: 400,
             show_titles: true,
@@ -203,6 +213,7 @@ impl Config {
             .unwrap_or_default();
         if first_run {
             cfg.setup = Some(0);
+            cfg.language = Language::Auto;
             cfg.reduce_motion = !crate::system::animations();
             // The closest size on offer that is large enough.
             let text = crate::system::text_scale();
@@ -212,6 +223,7 @@ impl Config {
                 .unwrap_or(1.75);
         }
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
+        cfg.player.migrate();
         cfg.volume = cfg.volume.clamp(0.0, 150.0);
         cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
         if cfg.device_id.is_empty() {
@@ -273,12 +285,14 @@ impl Config {
         let _ = std::fs::remove_dir(dir("LOCALAPPDATA"));
     }
 
-    /// Everything but accounts goes back to its default.
+    /// Everything but accounts, language and own presets goes back to its default.
     pub fn reset_choices(&mut self) {
         *self = Self {
             device_id: std::mem::take(&mut self.device_id),
             accounts: std::mem::take(&mut self.accounts),
             active: self.active,
+            presets: std::mem::take(&mut self.presets),
+            language: self.language,
             ..Self::default()
         };
     }

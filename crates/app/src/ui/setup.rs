@@ -1,6 +1,7 @@
 //! First-run setup. Can be left at any point and reopened from the settings; it only ever adds an
 //! account or changes the settings somebody touches.
 
+use crate::i18n::{mark, tr, tr_with};
 use eframe::egui::{
     self, Color32, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
 };
@@ -21,12 +22,12 @@ use crate::task::{Load, Rt};
 use crate::theme::{self, FAINT, GREEN, MUTED, Spring, TEXT, display, regular, semibold};
 
 const STEPS: [&str; 6] = [
-    "Welcome",
-    "Your server",
-    "Your hardware",
-    "Playback",
-    "Look & privacy",
-    "All set",
+    mark("Welcome"),
+    mark("Your server"),
+    mark("Your hardware"),
+    mark("Playback"),
+    mark("Look & privacy"),
+    mark("All set"),
 ];
 const SERVER: u8 = 1;
 const HARDWARE: u8 = 2;
@@ -134,7 +135,7 @@ impl Setup {
         let mut ui = ui.new_child(UiBuilder::new().id_salt("setup-buttons").max_rect(bar));
         ui.horizontal(|ui| {
             if step > 0 {
-                let back = pill(ui, icon::ARROW_LEFT, "Back", false).clicked();
+                let back = pill(ui, icon::ARROW_LEFT, tr("Back"), false).clicked();
                 if back || ui.input(|i| i.key_pressed(Key::Escape)) {
                     go = Some(step - 1);
                 }
@@ -142,9 +143,9 @@ impl Setup {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let signed_in = cfg.active.is_some();
                 let label = match step {
-                    0 => "Get started",
-                    LAST => "Start watching",
-                    _ => "Continue",
+                    0 => tr("Get started"),
+                    LAST => tr("Start watching"),
+                    _ => tr("Continue"),
                 };
                 // Signing in has its own button; without an account there is nothing to continue.
                 let ready = step != SERVER || (signed_in && !self.another);
@@ -159,10 +160,10 @@ impl Setup {
                     if ready {
                         ui.add_space(12.0);
                     }
-                    let skip = RichText::new("Skip setup").color(MUTED);
+                    let skip = RichText::new(tr("Skip setup")).color(MUTED);
                     if ui
                         .link(skip)
-                        .on_hover_text("You can run it again from the settings.")
+                        .on_hover_text(tr("You can run it again from the settings."))
                         .clicked()
                     {
                         over = true;
@@ -184,7 +185,7 @@ impl Setup {
     /// The island during setup: where we are, as a row of dots.
     fn progress(&mut self, ui: &mut Ui, cfg: &Config, step: u8) {
         let p = ui.painter().clone();
-        let title = STEPS[usize::from(step)];
+        let title = tr(STEPS[usize::from(step)]);
         let g = w::layout(&p, title, semibold(13.5), TEXT, 200.0, 1);
         let target = g.size().x + 62.0 + STEPS.len() as f32 * 12.0 + 14.0;
         if cfg.reduce_motion {
@@ -220,7 +221,14 @@ impl Setup {
             let color = Color32::from_white_alpha(50).lerp_to_gamma(Color32::WHITE, k);
             clip.circle_filled(pos2(x, rect.center().y), 2.5 + k, color);
         }
-        let label = format!("Step {} of {}: {title}", step + 1, STEPS.len());
+        let label = tr_with(
+            "Step {step} of {count}: {title}",
+            &[
+                ("step", &(step + 1)),
+                ("count", &STEPS.len()),
+                ("title", &title),
+            ],
+        );
         ui.interact(rect, ui.scope_id().with("progress"), Sense::hover())
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
     }
@@ -247,11 +255,13 @@ impl Setup {
             SERVER => {
                 let known = active(cfg).filter(|_| !self.another);
                 if let Some((a, _)) = known {
-                    let text =
-                        format!("You are signed in as {} on {}.", a.user_name, a.server_name);
-                    intro(ui, "You're connected", &text);
+                    let text = tr_with(
+                        "You are signed in as {user_name} on {server_name}.",
+                        &[("user_name", &a.user_name), ("server_name", &a.server_name)],
+                    );
+                    intro(ui, tr("You're connected"), &text);
                     rise(ui, t, 1, |ui| {
-                        if pill(ui, icon::USER_PLUS, "Use another account", false).clicked() {
+                        if pill(ui, icon::USER_PLUS, tr("Use another account"), false).clicked() {
                             self.another = true;
                         }
                     });
@@ -259,8 +269,8 @@ impl Setup {
                 }
                 intro(
                     ui,
-                    "Connect to Jellyfin",
-                    "Enter your server's address. GStream tests the connection right away.",
+                    tr("Connect to Jellyfin"),
+                    tr("Enter your server's address. GStream tests the connection right away."),
                 );
                 let width = ui.available_width();
                 self.login.untitled = true;
@@ -283,49 +293,60 @@ impl Setup {
             HARDWARE => {
                 intro(
                     ui,
-                    "Made for this PC",
-                    "GStream asks your graphics driver which formats it can decode and picks a profile.",
+                    tr("Made for this PC"),
+                    tr(
+                        "GStream asks your graphics driver which formats it can decode and picks a profile.",
+                    ),
                 );
                 rise(ui, t, 1, |ui| self.optimizer.show(ui, rt, cfg));
             }
             3 => {
                 intro(
                     ui,
-                    "How do you like to watch?",
-                    "All of this can be changed later.",
+                    tr("How do you like to watch?"),
+                    tr("All of this can be changed later."),
                 );
                 rise(ui, t, 1, |ui| self.languages(ui, rt, cfg));
                 rise(ui, t, 2, |ui| {
                     select(
                         ui,
-                        "Streaming quality",
-                        "“Original” plays files untouched. Lower limits help on slow connections.",
+                        tr("Streaming quality"),
+                        tr(
+                            "“Original” plays files untouched. Lower limits help on slow connections.",
+                        ),
                         &mut cfg.max_bitrate,
                         qualities(),
                     );
-                    select(ui, "Skip intros", "", &mut cfg.skip_intro, &SKIP_MODES);
-                    let next = "Play next episode automatically";
+                    select(ui, tr("Skip intros"), "", &mut cfg.skip_intro, &SKIP_MODES);
+                    let next = tr("Play next episode automatically");
                     switch(ui, next, "", &mut cfg.autoplay_next);
-                    let full = "Start videos in full screen";
+                    let full = tr("Start videos in full screen");
                     switch(ui, full, "", &mut cfg.start_fullscreen);
                 });
             }
             4 => {
                 intro(
                     ui,
-                    "Yours, and private",
-                    "GStream talks to your server only. The one exception is up to you.",
+                    tr("Yours, and private"),
+                    tr("GStream talks to your server only. The one exception is up to you."),
                 );
                 rise(ui, t, 1, |ui| {
+                    settings::language(ui, cfg);
                     settings::scale(ui, cfg);
-                    let motion = "Less movement, for comfort or on slow PCs.";
-                    switch(ui, "Reduce motion", motion, &mut cfg.reduce_motion);
+                    let motion = tr("Less movement, for comfort or on slow PCs.");
+                    switch(ui, tr("Reduce motion"), motion, &mut cfg.reduce_motion);
                 });
                 rise(ui, t, 2, |ui| {
-                    let github = "Asks GitHub for the latest version number, once per start.";
-                    switch(ui, "Check for updates", github, &mut cfg.check_updates);
-                    let titles = "Lets the lock screen and volume overlay show what is playing.";
-                    switch(ui, "Show titles in Windows", titles, &mut cfg.show_titles);
+                    let github = tr("Asks GitHub for the latest version number, once per start.");
+                    switch(ui, tr("Check for updates"), github, &mut cfg.check_updates);
+                    let titles =
+                        tr("Lets the lock screen and volume overlay show what is playing.");
+                    switch(
+                        ui,
+                        tr("Show titles in Windows"),
+                        titles,
+                        &mut cfg.show_titles,
+                    );
                 });
             }
             _ => summary(ui, cfg, t, go),
@@ -354,18 +375,23 @@ impl Setup {
         let mut change = None;
         for (title, hint, key, options) in [
             (
-                "Audio language",
-                "Saved in your Jellyfin profile.",
+                tr("Audio language"),
+                tr("Saved in your Jellyfin profile."),
                 "AudioLanguagePreference",
                 &LANGUAGES[..],
             ),
             (
-                "Subtitle language",
+                tr("Subtitle language"),
                 "",
                 "SubtitleLanguagePreference",
                 &LANGUAGES[..],
             ),
-            ("Show subtitles", "", "SubtitleMode", &SUBTITLE_MODES[..]),
+            (
+                tr("Show subtitles"),
+                "",
+                "SubtitleMode",
+                &SUBTITLE_MODES[..],
+            ),
         ] {
             change = preference(ui, &user.configuration, title, hint, key, options).or(change);
         }
@@ -374,7 +400,7 @@ impl Setup {
             self.saving = rt.load(async move { client.set_configuration(&c).await });
         }
         if let Load::Failed(e) = &self.saving {
-            w::wrapped(ui, &e.to_string(), regular(13.0), theme::RED);
+            w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::RED);
         }
     }
 }
@@ -392,11 +418,11 @@ fn welcome(ui: &mut Ui, logo: &egui::TextureHandle, t: f32) {
         });
         ui.add_space(12.0);
         rise(ui, t, 2, |ui| {
-            ui.label(RichText::new("Welcome to GStream").font(display(34.0)));
+            ui.label(RichText::new(tr("Welcome to GStream")).font(display(34.0)));
         });
         rise(ui, t, 3, |ui| {
             ui.label(
-                RichText::new("Your Jellyfin library, as it should feel on Windows.")
+                RichText::new(tr("Your Jellyfin library, as it should feel on Windows."))
                     .size(15.5)
                     .color(MUTED),
             );
@@ -404,7 +430,7 @@ fn welcome(ui: &mut Ui, logo: &egui::TextureHandle, t: f32) {
         ui.add_space(18.0);
         rise(ui, t, 5, |ui| {
             ui.label(
-                RichText::new("Connect  ·  Optimize for this PC  ·  Make it yours")
+                RichText::new(tr("Connect  ·  Optimize for this PC  ·  Make it yours"))
                     .size(13.5)
                     .color(FAINT),
             );
@@ -420,42 +446,52 @@ fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
                     .font(theme::filled(30.0))
                     .color(GREEN),
             );
-            ui.label(RichText::new("All set").font(display(30.0)));
+            ui.label(RichText::new(tr("All set")).font(display(30.0)));
         });
-        let text = "This is what you chose. The setup stays available in the settings.";
+        let text = tr("This is what you chose. The setup stays available in the settings.");
         w::wrapped(ui, text, regular(14.5), MUTED);
         ui.add_space(8.0);
     });
     let account = cfg.active.and_then(|i| cfg.accounts.get(i)).map_or_else(
-        || "Not signed in yet".into(),
-        |a| format!("{} on {}", a.user_name, a.server_name),
+        || tr("Not signed in yet").into(),
+        |a| {
+            tr_with(
+                "{user_name} on {server_name}",
+                &[("user_name", &a.user_name), ("server_name", &a.server_name)],
+            )
+        },
     );
     let quality = qualities()
         .iter()
         .find(|(_, v)| *v == cfg.max_bitrate)
-        .map_or("Custom", |(n, _)| n);
-    let on = |b: bool| if b { "on" } else { "off" };
+        .map_or(tr("Custom"), |(n, _)| n);
+    let on = |b: bool| if b { tr("on") } else { tr("off") };
     let rows = [
-        ("Account", account, SERVER),
+        (tr("Account"), account, SERVER),
         (
-            "Performance profile",
+            tr("Performance profile"),
             Profile::current(cfg)
-                .map_or("Custom", Profile::name)
+                .map_or(tr("Custom"), Profile::name)
                 .to_owned(),
             HARDWARE,
         ),
         (
-            "Playback",
-            format!("{quality}, next episode {}", on(cfg.autoplay_next)),
+            tr("Playback"),
+            tr_with(
+                "{quality}, next episode {on}",
+                &[("quality", &quality), ("on", &(on(cfg.autoplay_next)))],
+            ),
             3,
         ),
         (
-            "Look & privacy",
-            format!(
-                "Size {:.0}%, reduced motion {}, update check {}",
-                cfg.ui_scale * 100.0,
-                on(cfg.reduce_motion),
-                on(cfg.check_updates)
+            tr("Look & privacy"),
+            tr_with(
+                "Size {scale}%, reduced motion {on}, update check {updates}",
+                &[
+                    ("scale", &format_args!("{:.0}", cfg.ui_scale * 100.0)),
+                    ("on", &(on(cfg.reduce_motion))),
+                    ("updates", &(on(cfg.check_updates))),
+                ],
             ),
             4,
         ),
@@ -464,7 +500,7 @@ fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
         rise(ui, t, i + 1, |ui| {
             ui.push_id(i, |ui| {
                 settings::row(ui, title, value, |ui| {
-                    if pill(ui, icon::PENCIL_SIMPLE, "Change", false).clicked() {
+                    if pill(ui, icon::PENCIL_SIMPLE, tr("Change"), false).clicked() {
                         *go = Some(*step);
                     }
                 });

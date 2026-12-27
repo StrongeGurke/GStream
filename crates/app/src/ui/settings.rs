@@ -1,8 +1,9 @@
-use eframe::egui::{self, Slider, Ui};
+use eframe::egui::{self, Ui};
 use egui_phosphor::regular as icon;
 use gstream_player::{HwDecoder, Quality, Upscaler};
 
 use super::analyzer::Analyzer;
+use super::equalizer;
 use super::hardware::Optimizer;
 use super::motion;
 use super::privacy::{self, Data};
@@ -10,6 +11,7 @@ use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
 use crate::config::{Config, SkipMode};
 use crate::cx::{Action, Cx, Dialog};
+use crate::i18n::{self, Language, mark, tr};
 use crate::task::Load;
 use crate::theme::{self, MUTED, TEXT, regular, semibold};
 
@@ -61,22 +63,22 @@ impl Settings {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         let before = cx.cfg.clone();
         w::page(ui, "settings", |ui| {
-            ui.set_max_width(ui.available_width().min(860.0));
-            page_title(ui, "Settings");
+            page_title(ui, tr("Settings"));
             let before = self.section;
             let tabs = [
-                (Section::Playback, "Playback"),
-                (Section::Server, "Server"),
-                (Section::Video, "Video & GPU"),
-                (Section::Audio, "Audio"),
-                (Section::Subtitles, "Subtitles"),
-                (Section::Interface, "Interface"),
-                (Section::Account, "Account"),
-                (Section::Privacy, "Privacy"),
-                (Section::Data, "Data"),
-                (Section::About, "About"),
+                (Section::Playback, tr("Playback")),
+                (Section::Server, tr("Server")),
+                (Section::Video, tr("Video & GPU")),
+                (Section::Audio, tr("Audio")),
+                (Section::Subtitles, tr("Subtitles")),
+                (Section::Interface, tr("Interface")),
+                (Section::Account, tr("Account")),
+                (Section::Privacy, tr("Privacy")),
+                (Section::Data, tr("Data")),
+                (Section::About, tr("About")),
             ];
             motion::tabs(ui, "settings", &mut self.section, &tabs);
+            ui.set_max_width(ui.available_width().min(860.0));
             // New content comes from the side its tab is on.
             let side = if self.section as u8 >= before as u8 {
                 1.0
@@ -175,12 +177,12 @@ pub fn select<T: PartialEq + Copy>(
         let current = options
             .iter()
             .find(|(_, v)| v == value)
-            .map_or("Custom", |(n, _)| n);
+            .map_or(tr("Custom"), |(n, _)| tr(n));
         let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
         super::motion::menu(&r).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (name, v) in options {
-                if w::choice(ui, "", name, v == value) {
+                if w::choice(ui, "", tr(name), v == value) {
                     *value = *v;
                 }
             }
@@ -194,44 +196,54 @@ fn playback(ui: &mut Ui, cx: &mut Cx) {
     if converts || cfg.max_bitrate.is_some() {
         select(
             ui,
-            "Streaming quality",
-            "“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert.",
+            tr("Streaming quality"),
+            tr(
+                "“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert.",
+            ),
             &mut cfg.max_bitrate,
             qualities(),
         );
     } else {
         row(
             ui,
-            "Streaming quality",
-            "This server doesn't convert video for your account, so everything plays untouched and is decoded on this PC.",
+            tr("Streaming quality"),
+            tr(
+                "This server doesn't convert video for your account, so everything plays untouched and is decoded on this PC.",
+            ),
             |ui| {
-                ui.label(egui::RichText::new("Original").color(MUTED));
+                ui.label(egui::RichText::new(tr("Original")).color(MUTED));
             },
         );
     }
     if converts {
         switch(
             ui,
-            "Allow HEVC when converting",
-            "Better picture at the same bitrate, if the server can encode it.",
+            tr("Allow HEVC when converting"),
+            tr("Better picture at the same bitrate, if the server can encode it."),
             &mut cfg.allow_hevc,
         );
     }
     switch(
         ui,
-        "Play next episode automatically",
+        tr("Play next episode automatically"),
         "",
         &mut cfg.autoplay_next,
     );
     let modes = SKIP_MODES;
     select(
         ui,
-        "Intros, recaps and ads",
-        "Needs media segments on the server.",
+        tr("Intros, recaps and ads"),
+        tr("Needs media segments on the server."),
         &mut cfg.skip_intro,
         &modes,
     );
-    select(ui, "Credits and previews", "", &mut cfg.skip_outro, &modes);
+    select(
+        ui,
+        tr("Credits and previews"),
+        "",
+        &mut cfg.skip_outro,
+        &modes,
+    );
     let steps = [
         ("5 s", 5),
         ("10 s", 10),
@@ -239,8 +251,8 @@ fn playback(ui: &mut Ui, cx: &mut Cx) {
         ("30 s", 30),
         ("60 s", 60),
     ];
-    select(ui, "Skip back", "", &mut cfg.skip_back, &steps);
-    select(ui, "Skip forward", "", &mut cfg.skip_forward, &steps);
+    select(ui, tr("Skip back"), "", &mut cfg.skip_back, &steps);
+    select(ui, tr("Skip forward"), "", &mut cfg.skip_forward, &steps);
     let sizes = [
         ("64 MB", 64),
         ("128 MB", 128),
@@ -250,68 +262,80 @@ fn playback(ui: &mut Ui, cx: &mut Cx) {
     ];
     select(
         ui,
-        "Stream buffer",
-        "Kept in memory only. More helps on unstable connections.",
+        tr("Stream buffer"),
+        tr("Kept in memory only. More helps on unstable connections."),
         &mut cfg.player.cache_mb,
         &sizes,
     );
     switch(
         ui,
-        "Start videos in full screen",
+        tr("Start videos in full screen"),
         "",
         &mut cfg.start_fullscreen,
     );
 }
 
+/// PCI vendor numbers.
+const NVIDIA: u32 = 0x10DE;
+const INTEL: u32 = 0x8086;
+
 fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
     let auto = auto_quality(cx.gpus);
     let gpus = cx.gpus;
     let cfg = &mut *cx.cfg;
+    let mut decoders = vec![
+        (tr("Automatic"), HwDecoder::Auto),
+        ("D3D11VA", HwDecoder::D3d11va),
+        ("NVDEC (NVIDIA)", HwDecoder::Nvdec),
+        ("Vulkan Video", HwDecoder::Vulkan),
+        (tr("Compatible (copy)"), HwDecoder::Copy),
+        (tr("Software (CPU)"), HwDecoder::Software),
+    ];
+    let nvidia = gpus.iter().any(|g| g.vendor == NVIDIA);
+    // Offered elsewhere only to those who already have it set, e.g. after changing the card.
+    decoders.retain(|(_, d)| nvidia || *d != HwDecoder::Nvdec || cfg.player.decoder == *d);
     select(
         ui,
-        "Hardware decoding",
-        "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.",
+        tr("Hardware decoding"),
+        tr(
+            "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.",
+        ),
         &mut cfg.player.decoder,
-        &[
-            ("Automatic", HwDecoder::Auto),
-            ("D3D11VA", HwDecoder::D3d11va),
-            ("NVDEC (NVIDIA)", HwDecoder::Nvdec),
-            ("Vulkan Video", HwDecoder::Vulkan),
-            ("Compatible (copy)", HwDecoder::Copy),
-            ("Software (CPU)", HwDecoder::Software),
-        ],
+        &decoders,
     );
-    let used = decoder.unwrap_or("Play a video to see which decoder it really uses.");
-    row(ui, "Last used decoder", used, |_| {});
+    let used = decoder.unwrap_or(tr("Play a video to see which decoder it really uses."));
+    row(ui, tr("Last used decoder"), used, |_| {});
     let auto_name = match auto {
-        Quality::High => "Automatic (High)",
-        Quality::Balanced => "Automatic (Balanced)",
-        Quality::Fast => "Automatic (Fast)",
+        Quality::High => tr("Automatic (High)"),
+        Quality::Balanced => tr("Automatic (Balanced)"),
+        Quality::Fast => tr("Automatic (Fast)"),
     };
     select(
         ui,
-        "Rendering quality",
-        "Scaling, debanding and tone mapping. Automatic picks what suits your GPU.",
+        tr("Rendering quality"),
+        tr("Scaling, debanding and tone mapping. Automatic picks what suits your GPU."),
         &mut cfg.quality,
         &[
             (auto_name, None),
-            ("Fast", Some(Quality::Fast)),
-            ("Balanced", Some(Quality::Balanced)),
-            ("High", Some(Quality::High)),
+            (tr("Fast"), Some(Quality::Fast)),
+            (tr("Balanced"), Some(Quality::Balanced)),
+            (tr("High"), Some(Quality::High)),
         ],
     );
-    let mut options = vec![("Off", Upscaler::Off)];
-    if gpus.iter().any(|g| g.vendor == 0x10DE) {
+    let mut options = vec![(tr("Off"), Upscaler::Off)];
+    if nvidia {
         options.push(("NVIDIA RTX Video", Upscaler::Nvidia));
     }
-    if gpus.iter().any(|g| g.vendor == 0x8086) {
+    if gpus.iter().any(|g| g.vendor == INTEL) {
         options.push(("Intel Super Resolution", Upscaler::Intel));
     }
     if options.len() > 1 {
         select(
             ui,
-            "AI upscaling",
-            "Sharpens low-resolution video in the graphics driver. Also has to be enabled in the driver's own settings.",
+            tr("AI upscaling"),
+            tr(
+                "Sharpens low-resolution video in the graphics driver. Also has to be enabled in the driver's own settings.",
+            ),
             &mut cfg.player.upscaler,
             &options,
         );
@@ -319,17 +343,17 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
     if gpus.len() > 1 {
         row(
             ui,
-            "Graphics card",
-            "Decodes and renders video. Applies to the next video.",
+            tr("Graphics card"),
+            tr("Decodes and renders video. Applies to the next video."),
             |ui| {
                 let current = if cfg.player.adapter.is_empty() {
-                    "System default"
+                    tr("System default")
                 } else {
                     &cfg.player.adapter
                 };
                 let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
                 super::motion::menu(&r).show(|ui| {
-                    if w::choice(ui, "", "System default", cfg.player.adapter.is_empty()) {
+                    if w::choice(ui, "", tr("System default"), cfg.player.adapter.is_empty()) {
                         cfg.player.adapter.clear();
                     }
                     for g in gpus {
@@ -343,44 +367,46 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
     }
     switch(
         ui,
-        "HDR output",
-        "Uses HDR on displays that have it switched on in Windows. Otherwise HDR is tone mapped.",
+        tr("HDR output"),
+        tr(
+            "Uses HDR on displays that have it switched on in Windows. Otherwise HDR is tone mapped.",
+        ),
         &mut cfg.player.hdr,
     );
     switch(
         ui,
-        "Smooth motion",
-        "Matches video to the display's refresh rate. Costs some GPU power.",
+        tr("Smooth motion"),
+        tr("Matches video to the display's refresh rate. Costs some GPU power."),
         &mut cfg.player.smooth_motion,
     );
 }
 
 pub const LANGUAGES: [(&str, &str); 25] = [
-    ("Any", ""),
-    ("Arabic", "ara"),
-    ("Chinese", "chi"),
-    ("Czech", "cze"),
-    ("Danish", "dan"),
-    ("Dutch", "dut"),
-    ("English", "eng"),
-    ("Finnish", "fin"),
-    ("French", "fre"),
-    ("German", "ger"),
-    ("Greek", "gre"),
-    ("Hindi", "hin"),
-    ("Hungarian", "hun"),
-    ("Italian", "ita"),
-    ("Japanese", "jpn"),
-    ("Korean", "kor"),
-    ("Norwegian", "nor"),
-    ("Polish", "pol"),
-    ("Portuguese", "por"),
-    ("Romanian", "rum"),
-    ("Russian", "rus"),
-    ("Spanish", "spa"),
-    ("Swedish", "swe"),
-    ("Turkish", "tur"),
-    ("Ukrainian", "ukr"),
+    (mark("Any"), ""),
+    (mark("Arabic"), "ara"),
+    (mark("Chinese"), "chi"),
+    (mark("Czech"), "cze"),
+    (mark("Danish"), "dan"),
+    (mark("Dutch"), "dut"),
+    (mark("English"), "eng"),
+    (mark("Finnish"), "fin"),
+    (mark("French"), "fre"),
+    (mark("German"), "ger"),
+    (mark("Greek"), "gre"),
+    (mark("Hindi"), "hin"),
+    (mark("Hungarian"), "hun"),
+    (mark("Italian"), "ita"),
+    (mark("Japanese"), "jpn"),
+    (mark("Korean"), "kor"),
+    (mark("Norwegian"), "nor"),
+    (mark("Polish"), "pol"),
+    (mark("Portuguese"), "por"),
+    (mark("Romanian"), "rum"),
+    (mark("Russian"), "rus"),
+    (mark("Spanish"), "spa"),
+    (mark("Swedish"), "swe"),
+    (mark("Turkish"), "tur"),
+    (mark("Ukrainian"), "ukr"),
 ];
 
 /// A preference that lives in the user's Jellyfin profile. Returns the profile after a change.
@@ -406,21 +432,21 @@ pub fn preference(
 }
 
 pub const SUBTITLE_MODES: [(&str, &str); 5] = [
-    ("Default and forced tracks", "Default"),
-    ("When the audio is foreign", "Smart"),
-    ("Always", "Always"),
-    ("Only forced", "OnlyForced"),
-    ("Never", "None"),
+    (mark("Default and forced tracks"), "Default"),
+    (mark("When the audio is foreign"), "Smart"),
+    (mark("Always"), "Always"),
+    (mark("Only forced"), "OnlyForced"),
+    (mark("Never"), "None"),
 ];
 
 pub const SKIP_MODES: [(&str, SkipMode); 3] = [
-    ("Off", SkipMode::Off),
-    ("Show button", SkipMode::Button),
-    ("Skip automatically", SkipMode::Auto),
+    (mark("Off"), SkipMode::Off),
+    (mark("Show button"), SkipMode::Button),
+    (mark("Skip automatically"), SkipMode::Auto),
 ];
 
 const PROFILE_HINT: &str =
-    "Saved in your Jellyfin profile, so it also applies to your other devices.";
+    mark("Saved in your Jellyfin profile, so it also applies to your other devices.");
 
 fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
     if outputs.is_idle() {
@@ -436,18 +462,18 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
     outputs.poll();
     let p = &mut cx.cfg.player;
     let list = outputs.ready().map_or(&[][..], |l| l);
-    let hint = "Applies at once. If the device is unplugged, choose another one here.";
-    row(ui, "Output", hint, |ui| {
+    let hint = tr("Applies at once. If the device is unplugged, choose another one here.");
+    row(ui, tr("Output"), hint, |ui| {
         let name = match list.iter().find(|(id, _)| *id == p.audio_device) {
-            _ if p.audio_device == "auto" => "Windows default",
+            _ if p.audio_device == "auto" => tr("Windows default"),
             Some((_, name)) => name,
             None if outputs.is_pending() => "…",
-            None => "Not connected",
+            None => tr("Not connected"),
         };
         let r = chip(ui, &format!("{name}   {}", icon::CARET_DOWN), false);
         motion::menu(&r).width(340.0).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            if w::choice(ui, "", "Windows default", p.audio_device == "auto") {
+            if w::choice(ui, "", tr("Windows default"), p.audio_device == "auto") {
                 p.audio_device = "auto".into();
             }
             for (id, name) in list.iter().filter(|(id, _)| id.starts_with("wasapi/")) {
@@ -459,15 +485,15 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
     });
     switch(
         ui,
-        "Exclusive mode",
-        "Bypasses the Windows mixer for bit-perfect sound. Other apps are silent meanwhile.",
+        tr("Exclusive mode"),
+        tr("Bypasses the Windows mixer for bit-perfect sound. Other apps are silent meanwhile."),
         &mut p.exclusive,
     );
     if let Some(c) = preference(
         ui,
         &cx.me.configuration,
-        "Preferred language",
-        PROFILE_HINT,
+        tr("Preferred language"),
+        tr(PROFILE_HINT),
         "AudioLanguagePreference",
         &LANGUAGES,
     ) {
@@ -476,29 +502,38 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
     let cfg = &mut *cx.cfg;
     switch(
         ui,
-        "Bitstream passthrough",
-        "Sends Dolby and DTS untouched to a receiver, including Atmos and DTS:X. Leave off for speakers and headphones.",
+        tr("Bitstream passthrough"),
+        tr(
+            "Sends Dolby and DTS untouched to a receiver, including Atmos and DTS:X. Leave off for speakers and headphones.",
+        ),
         &mut cfg.player.passthrough,
     );
-    switch(ui, "Downmix to stereo", "", &mut cfg.player.stereo);
+    switch(ui, tr("Downmix to stereo"), "", &mut cfg.player.stereo);
     switch(
         ui,
-        "Even out loudness",
-        "Raises quiet dialogue and tames explosions. Not available with passthrough.",
+        tr("Even out loudness"),
+        tr("Raises quiet dialogue and tames explosions. Not available with passthrough."),
         &mut cfg.player.normalize,
     );
-    for (name, value) in [
-        ("Bass", &mut cfg.player.bass),
-        ("Treble", &mut cfg.player.treble),
-    ] {
-        row(ui, name, "", |ui| {
-            ui.add(Slider::new(value, -10..=10).custom_formatter(|v, _| format!("{v:+.0} dB")));
-        });
+    let summary = equalizer::summary(&cfg.player.equalizer, &cfg.presets);
+    let mut open = false;
+    row(
+        ui,
+        tr("Equalizer"),
+        tr("Ten bands, preamp and presets. Not available with passthrough."),
+        |ui| {
+            let r = chip(ui, &format!("{summary}   {}", icon::CARET_RIGHT), false);
+            open = r.clicked();
+        },
+    );
+    if open {
+        cx.act(Action::Dialog(Dialog::Equalizer));
     }
+    let cfg = &mut *cx.cfg;
     switch(
         ui,
-        "Keep playing similar music",
-        "Your server picks matching songs when the queue ends.",
+        tr("Keep playing similar music"),
+        tr("Your server picks matching songs when the queue ends."),
         &mut cfg.keep_playing,
     );
 }
@@ -508,15 +543,15 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
     let mode = preference(
         ui,
         profile,
-        "Show subtitles",
-        PROFILE_HINT,
+        tr("Show subtitles"),
+        tr(PROFILE_HINT),
         "SubtitleMode",
         &SUBTITLE_MODES,
     );
     let language = preference(
         ui,
         profile,
-        "Preferred language",
+        tr("Preferred language"),
         "",
         "SubtitleLanguagePreference",
         &LANGUAGES,
@@ -525,27 +560,29 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
         cx.act(Action::Configure(c));
     }
     let p = &mut cx.cfg.player;
-    row(ui, "Size", "", |ui| {
-        ui.add(
-            Slider::new(&mut p.sub_scale, 0.4..=3.0)
-                .step_by(0.1)
-                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
-        );
+    row(ui, tr("Size"), "", |ui| {
+        w::slider(ui, tr("Size"), &mut p.sub_scale, 0.4..=3.0, 0.1, |v| {
+            format!("{:.0}%", v * 100.0)
+        });
     });
     row(
         ui,
-        "Position",
-        "Lower values move subtitles up, e.g. out of black bars.",
+        tr("Position"),
+        tr("Lower values move subtitles up, e.g. out of black bars."),
         |ui| {
-            ui.add(Slider::new(&mut p.sub_pos, 50..=100).suffix("%"));
+            let mut at = p.sub_pos as f32;
+            w::slider(ui, tr("Position"), &mut at, 50.0..=100.0, 1.0, |v| {
+                format!("{v:.0}%")
+            });
+            p.sub_pos = at as u32;
         },
     );
-    row(ui, "Color", "", |ui| {
+    row(ui, tr("Color"), "", |ui| {
         for (name, hex) in [
-            ("Cyan", "#7DE3FF"),
-            ("Green", "#9CFF9C"),
-            ("Yellow", "#FFE55C"),
-            ("White", "#FFFFFF"),
+            (tr("Cyan"), "#7DE3FF"),
+            (tr("Green"), "#9CFF9C"),
+            (tr("Yellow"), "#FFE55C"),
+            (tr("White"), "#FFFFFF"),
         ] {
             if chip(ui, name, p.sub_color == hex).clicked() {
                 p.sub_color = hex.into();
@@ -562,15 +599,15 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
         "Trebuchet MS",
         "Verdana",
     ];
-    row(ui, "Font", "", |ui| {
+    row(ui, tr("Font"), "", |ui| {
         let name = if p.sub_font.is_empty() {
-            "Default"
+            tr("Default")
         } else {
             &p.sub_font
         };
         let r = chip(ui, &format!("{name}   {}", icon::CARET_DOWN), false);
         motion::menu(&r).show(|ui| {
-            if w::choice(ui, "", "Default", p.sub_font.is_empty()) {
+            if w::choice(ui, "", tr("Default"), p.sub_font.is_empty()) {
                 p.sub_font.clear();
             }
             for f in fonts {
@@ -580,23 +617,41 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
             }
         });
     });
-    switch(ui, "Bold", "", &mut p.sub_bold);
-    row(ui, "Outline", "", |ui| {
-        ui.add(Slider::new(&mut p.sub_outline, 0.0..=5.0).step_by(0.25));
+    switch(ui, tr("Bold"), "", &mut p.sub_bold);
+    row(ui, tr("Outline"), "", |ui| {
+        w::slider(
+            ui,
+            tr("Outline"),
+            &mut p.sub_outline,
+            0.0..=5.0,
+            0.25,
+            |v| format!("{v:.2}"),
+        );
     });
-    switch(ui, "Dark background", "", &mut p.sub_background);
+    switch(ui, tr("Dark background"), "", &mut p.sub_background);
     switch(
         ui,
-        "Override styled subtitles",
-        "Forces this look on ASS subtitles, which can break signs and karaoke.",
+        tr("Override styled subtitles"),
+        tr("Forces this look on ASS subtitles, which can break signs and karaoke."),
         &mut p.sub_override,
     );
+}
+
+pub fn language(ui: &mut Ui, cfg: &mut Config) {
+    select(
+        ui,
+        tr("Language"),
+        tr("Of this app. Titles and descriptions come from your server in its language."),
+        &mut cfg.language,
+        &Language::ALL.map(|l| (l.name(), l)),
+    );
+    i18n::set(cfg.language);
 }
 
 pub fn scale(ui: &mut Ui, cfg: &mut Config) {
     select(
         ui,
-        "Interface size",
+        tr("Interface size"),
         "",
         &mut cfg.ui_scale,
         &[
@@ -612,52 +667,59 @@ pub fn scale(ui: &mut Ui, cfg: &mut Config) {
 }
 
 fn interface(ui: &mut Ui, cx: &mut Cx) {
+    language(ui, cx.cfg);
     scale(ui, cx.cfg);
     select(
         ui,
-        "Poster size",
+        tr("Poster size"),
         "",
         &mut cx.cfg.card_size,
         &[
-            ("Small", 80),
-            ("Normal", 100),
-            ("Large", 125),
-            ("Huge", 155),
+            (tr("Small"), 80),
+            (tr("Normal"), 100),
+            (tr("Large"), 125),
+            (tr("Huge"), 155),
         ],
     );
     let home = &mut cx.cfg.home;
     for (name, hint, on) in [
         (
-            "Home: spotlight",
-            "The large pictures at the top.",
+            tr("Home: spotlight"),
+            tr("The large pictures at the top."),
             &mut home.spotlight,
         ),
-        ("Home: books and audiobooks", "", &mut home.reading),
-        ("Home: next up", "", &mut home.next_up),
-        ("Home: libraries", "", &mut home.libraries),
-        ("Home: latest additions", "", &mut home.latest),
-        ("Home: recommendations", "", &mut home.recommendations),
+        (tr("Home: books and audiobooks"), "", &mut home.reading),
+        (tr("Home: next up"), "", &mut home.next_up),
+        (tr("Home: libraries"), "", &mut home.libraries),
+        (tr("Home: latest additions"), "", &mut home.latest),
+        (tr("Home: recommendations"), "", &mut home.recommendations),
     ] {
         switch(ui, name, hint, on);
     }
     switch(
         ui,
-        "Reduce motion",
-        "Turns off page transitions, springs and the rotating spotlight.",
+        tr("Reduce motion"),
+        tr("Turns off page transitions, springs and the rotating spotlight."),
         &mut cx.cfg.reduce_motion,
+    );
+    switch(
+        ui,
+        tr("Progress on the taskbar"),
+        tr("Shows how far a title has played, also while the window is minimized."),
+        &mut cx.cfg.taskbar_progress,
     );
     row(
         ui,
-        "Setup",
-        "Goes through the first steps again. Accounts and settings stay as they are.",
+        tr("Setup"),
+        tr("Goes through the first steps again. Accounts and settings stay as they are."),
         |ui| {
-            if pill(ui, icon::MAGIC_WAND, "Open", false).clicked() {
+            if pill(ui, icon::MAGIC_WAND, tr("Open"), false).clicked() {
                 cx.act(Action::Setup);
             }
         },
     );
-    row(ui, "Keyboard shortcuts", "", |ui| {
-        if pill(ui, icon::KEYBOARD, "Show", false).clicked() {
+    row(ui, tr("Keyboard shortcuts"), "", |ui| {
+        if pill(ui, icon::KEYBOARD, tr("Show"), false).clicked() {
             cx.act(Action::Dialog(Dialog::Shortcuts));
         }
     });
@@ -672,10 +734,10 @@ fn account(ui: &mut Ui, cx: &mut Cx) {
             &format!("{}  ·  {}", a.server_name, a.server),
             |ui| {
                 if Some(i) == active {
-                    if pill(ui, icon::SIGN_OUT, "Sign out", false).clicked() {
+                    if pill(ui, icon::SIGN_OUT, tr("Sign out"), false).clicked() {
                         cx.act(Action::SignOut);
                     }
-                } else if pill(ui, icon::ARROWS_LEFT_RIGHT, "Switch", false).clicked() {
+                } else if pill(ui, icon::ARROWS_LEFT_RIGHT, tr("Switch"), false).clicked() {
                     cx.act(Action::SwitchAccount(i));
                 }
             },
@@ -683,20 +745,20 @@ fn account(ui: &mut Ui, cx: &mut Cx) {
     }
     row(
         ui,
-        "Add another account",
-        "Other servers or other people on this one.",
+        tr("Add another account"),
+        tr("Other servers or other people on this one."),
         |ui| {
-            if pill(ui, icon::PLUS, "Add", false).clicked() {
+            if pill(ui, icon::PLUS, tr("Add"), false).clicked() {
                 cx.act(Action::AddAccount);
             }
         },
     );
     row(
         ui,
-        "Quick Connect",
-        "Sign in another device by entering its code here.",
+        tr("Quick Connect"),
+        tr("Sign in another device by entering its code here."),
         |ui| {
-            if pill(ui, icon::LIGHTNING, "Enter code", false).clicked() {
+            if pill(ui, icon::LIGHTNING, tr("Enter code"), false).clicked() {
                 cx.act(Action::Dialog(Dialog::QuickConnect));
             }
         },
@@ -708,10 +770,10 @@ fn account(ui: &mut Ui, cx: &mut Cx) {
     };
     row(
         ui,
-        "Server settings",
-        "What only the web interface can change opens in your browser.",
+        tr("Server settings"),
+        tr("What only the web interface can change opens in your browser."),
         |ui| {
-            if pill(ui, icon::ARROW_SQUARE_OUT, "Open", false).clicked() {
+            if pill(ui, icon::ARROW_SQUARE_OUT, tr("Open"), false).clicked() {
                 cx.act(Action::OpenUrl(format!(
                     "{}/web/#/{admin}",
                     cx.client.base()
@@ -725,12 +787,12 @@ fn about(ui: &mut Ui, cx: &mut Cx) {
     row(
         ui,
         &format!("GStream {}", env!("CARGO_PKG_VERSION")),
-        "A native Jellyfin client by StrongeGurke. MIT licensed.",
+        tr("A native Jellyfin client by StrongeGurke. MIT licensed."),
         |ui| {
             if pill(ui, icon::GITHUB_LOGO, "GitHub", false).clicked() {
                 cx.act(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").into()));
             }
-            if pill(ui, icon::ARROW_CLOCKWISE, "Check for updates", false).clicked() {
+            if pill(ui, icon::ARROW_CLOCKWISE, tr("Check for updates"), false).clicked() {
                 cx.act(Action::CheckUpdates);
             }
         },
@@ -741,11 +803,11 @@ fn about(ui: &mut Ui, cx: &mut Cx) {
         .map(|g| g.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    row(ui, "Graphics", &gpus, |_| {});
+    row(ui, tr("Graphics"), &gpus, |_| {});
     row(
         ui,
-        "Open source",
-        "Playback by mpv and FFmpeg (LGPL). UI by egui and wgpu. Font: Inter. Icons: Phosphor.",
+        tr("Open source"),
+        tr("Playback by mpv and FFmpeg (LGPL). UI by egui and wgpu. Font: Inter. Icons: Phosphor."),
         |_| {},
     );
 }

@@ -1,6 +1,7 @@
 //! "Analyze & Optimize Server": what this server lets this user do, and how GStream should play
 //! from it. Works for every account and only reads; the result is stored in GStream alone.
 
+use crate::i18n::{tr, tr_with};
 use std::collections::BTreeMap;
 
 use gstream_api::models::{Item, MediaSource, User};
@@ -198,8 +199,10 @@ async fn probe(client: &Client, item: &Item, user: &User, caps: &Capabilities) -
     Probe {
         title: item.name.clone(),
         outcome: check.await.map_err(|e: Error| match e {
-            Error::NotFound | Error::Server(_) => "The server couldn't deliver the file.".into(),
-            e => e.to_string(),
+            Error::NotFound | Error::Server(_) => {
+                tr("The server couldn't deliver the file.").into()
+            }
+            e => crate::i18n::error(&e),
         }),
     }
 }
@@ -235,35 +238,44 @@ impl Facts {
     /// How this account may use the server, in words.
     pub fn permissions(&self) -> Vec<(&'static str, String)> {
         let p = &self.user.policy;
-        let yes = |b: bool| if b { "Allowed" } else { "Not allowed" }.to_owned();
+        let yes = |b: bool| if b { tr("Allowed") } else { tr("Not allowed") }.to_owned();
         let limit = p.remote_client_bitrate_limit;
         vec![
-            ("Play media", yes(p.enable_media_playback)),
-            ("Convert video", yes(p.enable_video_playback_transcoding)),
-            ("Convert audio", yes(p.enable_audio_playback_transcoding)),
-            ("Repackage files", yes(p.enable_playback_remuxing)),
+            (tr("Play media"), yes(p.enable_media_playback)),
             (
-                "Remote files",
+                tr("Convert video"),
+                yes(p.enable_video_playback_transcoding),
+            ),
+            (
+                tr("Convert audio"),
+                yes(p.enable_audio_playback_transcoding),
+            ),
+            (tr("Repackage files"), yes(p.enable_playback_remuxing)),
+            (
+                tr("Remote files"),
                 if p.force_remote_source_transcoding {
-                    "Only converted".into()
+                    tr("Only converted").into()
                 } else {
-                    "Original".into()
+                    tr("Original").into()
                 },
             ),
             (
-                "Bitrate from outside",
+                tr("Bitrate from outside"),
                 if limit > 0 {
-                    format!("{:.1} Mbit/s for your account", limit as f64 / 1e6)
+                    tr_with(
+                        "{rate} Mbit/s for your account",
+                        &[("rate", &format_args!("{:.1}", limit as f64 / 1e6))],
+                    )
                 } else {
-                    "No limit for your account".into()
+                    tr("No limit for your account").into()
                 },
             ),
             (
-                "Libraries",
+                tr("Libraries"),
                 if p.enable_all_folders {
-                    "All".into()
+                    tr("All").into()
                 } else {
-                    format!("{} shared with you", p.enabled_folders.len())
+                    tr_with("{n} shared with you", &[("n", &p.enabled_folders.len())])
                 },
             ),
         ]
@@ -271,20 +283,23 @@ impl Facts {
 
     /// Settings of the whole server, clearly marked when this account can't see them.
     pub fn global(&self) -> Vec<(&'static str, String)> {
-        let hidden = || "Only visible to administrators".to_owned();
+        let hidden = || tr("Only visible to administrators").to_owned();
         let s = self.settings.as_ref();
         vec![
             (
-                "Bitrate limit",
+                tr("Bitrate limit"),
                 s.map_or_else(hidden, |s| match s.remote_bitrate_limit {
-                    0 => "None".into(),
-                    b => format!("{:.1} Mbit/s from outside", b as f64 / 1e6),
+                    0 => tr("None").into(),
+                    b => tr_with(
+                        "{rate} Mbit/s from outside",
+                        &[("rate", &format_args!("{:.1}", b as f64 / 1e6))],
+                    ),
                 }),
             ),
             (
-                "Hardware encoder",
+                tr("Hardware encoder"),
                 s.map_or_else(hidden, |s| match s.hardware_acceleration.as_str() {
-                    "none" | "" => "None, conversion runs on the CPU".into(),
+                    "none" | "" => tr("None, conversion runs on the CPU").into(),
                     h => h.to_uppercase(),
                 }),
             ),
@@ -304,8 +319,8 @@ impl Facts {
         if !p.enable_media_playback {
             add(
                 Level::Problem,
-                "Playback is turned off for your account",
-                "Only the server's owner can change that.".into(),
+                tr("Playback is turned off for your account"),
+                tr("Only the server's owner can change that.").into(),
             );
         }
         let failed: Vec<&Probe> = self.probes.iter().filter(|x| x.outcome.is_err()).collect();
@@ -321,50 +336,52 @@ impl Facts {
         if direct > 0 {
             add(
                 Level::Good,
-                "Direct play works",
-                format!(
-                    "{direct} of {} test files arrived in their original form, without conversion on the server.",
-                    self.probes.len()
+                tr("Direct play works"),
+                tr_with(
+                    "{direct} of {probes} test files arrived in their original form, without conversion on the server.",
+                    &[("direct", &direct), ("probes", &self.probes.len())],
                 ),
             );
         }
         if worked.iter().any(|w| w.delivery == Delivery::Relay) {
             add(
                 Level::Good,
-                "Files from a plugin play in original quality",
-                "A plugin such as TorBoxfin or Protonfin hands these files through the server unchanged. This PC decodes them.".into(),
+                tr("Files from a plugin play in original quality"),
+                tr("A plugin such as TorBoxfin or Protonfin hands these files through the server unchanged. This PC decodes them.").into(),
             );
         }
         if direct < worked.len() {
             add(
                 Level::Good,
-                "Some files are repackaged",
-                format!(
-                    "{} of {} test files need a new container from the server. The picture stays untouched.",
-                    worked.len() - direct,
-                    self.probes.len()
+                tr("Some files are repackaged"),
+                tr_with(
+                    "{direct} of {probes} test files need a new container from the server. The picture stays untouched.",
+                    &[
+                        ("direct", &(worked.len() - direct)),
+                        ("probes", &self.probes.len()),
+                    ],
                 ),
             );
         }
         for f in failed {
             add(
                 Level::Problem,
-                &format!("\u{201c}{}\u{201d} can't be played", f.title),
+                &tr_with("“{title}” can't be played", &[("title", &f.title)]),
                 f.outcome.clone().unwrap_err(),
             );
         }
         if worked.iter().any(|w| !w.confirmed) {
             add(
                 Level::Note,
-                "The server has doubts, GStream doesn't",
-                "For some files Jellyfin lacks media information and would refuse direct play. GStream plays the original anyway.".into(),
+                tr("The server has doubts, GStream doesn't"),
+                tr("For some files Jellyfin lacks media information and would refuse direct play. GStream plays the original anyway.").into(),
             );
         }
         if worked.iter().any(|w| !w.seekable) {
             add(
                 Level::Note,
-                "Seeking is limited for some files",
-                "Their storage delivers them only from start to end, so jumping far ahead takes a while.".into(),
+                tr("Seeking is limited for some files"),
+                tr("Their storage delivers them only from start to end, so jumping far ahead takes a while.").into(),
             );
         }
         // --- The library against this PC ---
@@ -380,7 +397,7 @@ impl Facts {
             };
             if !self.capabilities.video(&v.codec) {
                 let name = match v.codec.as_str() {
-                    "" => "unrecognized video".into(),
+                    "" => tr("unrecognized video").into(),
                     c => codec_name(c),
                 };
                 *missing.entry(name).or_default() += 1;
@@ -397,8 +414,8 @@ impl Facts {
             for a in s.streams("Audio") {
                 if !self.capabilities.audio(&a.codec) {
                     let name = match a.codec.as_str() {
-                        "" => "unrecognized sound".into(),
-                        c => format!("{} sound", codec_name(c)),
+                        "" => tr("unrecognized sound").into(),
+                        c => tr_with("{codec_name} sound", &[("codec_name", &(codec_name(c)))]),
                     };
                     *missing.entry(name).or_default() += 1;
                 }
@@ -406,62 +423,71 @@ impl Facts {
         }
         if gpu + cpu > 0 {
             let detail = match (gpu, cpu) {
-                (_, 0) => format!("The graphics card decodes all {gpu} videos looked at."),
-                (0, _) => format!(
-                    "The processor decodes all {cpu} videos looked at, because the graphics card lacks the formats."
+                (_, 0) => tr_with(
+                    "The graphics card decodes all {gpu} videos looked at.",
+                    &[("gpu", &gpu)],
                 ),
-                _ => format!(
-                    "The graphics card decodes {gpu} of {} videos looked at, the processor takes the rest.",
-                    gpu + cpu
+                (0, _) => tr_with(
+                    "The processor decodes all {cpu} videos looked at, because the graphics card lacks the formats.",
+                    &[("cpu", &cpu)],
+                ),
+                _ => tr_with(
+                    "The graphics card decodes {gpu} of {cpu} videos looked at, the processor takes the rest.",
+                    &[("gpu", &gpu), ("cpu", &(gpu + cpu))],
                 ),
             };
-            add(Level::Good, "This PC can play your library", detail);
+            add(Level::Good, tr("This PC can play your library"), detail);
         }
         for (codec, n) in missing {
             add(
                 Level::Problem,
-                &format!("No decoder for {codec}"),
-                format!(
-                    "Affects {n} of the files looked at. They need another version or audio track."
+                &tr_with("No decoder for {codec}", &[("codec", &codec)]),
+                tr_with(
+                    "Affects {n} of the files looked at. They need another version or audio track.",
+                    &[("n", &n)],
                 ),
             );
         }
         if unknown > 0 {
             add(
                 Level::Note,
-                "Files without media information",
-                format!(
-                    "{unknown} of {} files haven't been analyzed by the server, which is common for linked files. They play, but details like audio tracks appear only then.",
-                    self.sample.len()
+                tr("Files without media information"),
+                tr_with(
+                    "{unknown} of {sample} files haven't been analyzed by the server, which is common for linked files. They play, but details like audio tracks appear only then.",
+                    &[("unknown", &unknown), ("sample", &self.sample.len())],
                 ),
             );
         }
         if let Some(speed) = self.speed {
             let need = top as f64 / 1e6;
-            let detail = format!(
-                "Measured {speed:.0} Mbit/s, the most demanding file needs {need:.0} Mbit/s."
+            let detail = tr_with(
+                "Measured {speed} Mbit/s, the most demanding file needs {need} Mbit/s.",
+                &[
+                    ("speed", &format_args!("{:.0}", speed)),
+                    ("need", &format_args!("{:.0}", need)),
+                ],
             );
             if need > 0.0 && speed < need * 1.2 {
                 add(
                     Level::Note,
-                    "The connection may be too slow at times",
+                    tr("The connection may be too slow at times"),
                     detail,
                 );
             } else {
-                add(Level::Good, "The connection is fast enough", detail);
+                add(Level::Good, tr("The connection is fast enough"), detail);
             }
         }
         if !p.enable_video_playback_transcoding && !p.enable_playback_remuxing {
             add(
                 Level::Note,
-                "This server doesn't convert for you",
-                "That's fine: GStream plays originals. Only disc folders, segmented streams and lower qualities would need conversion.".into(),
+                tr("This server doesn't convert for you"),
+                tr("That's fine: GStream plays originals. Only disc folders, segmented streams and lower qualities would need conversion.").into(),
             );
         }
         if p.force_remote_source_transcoding {
             add(
                 Level::Problem,
-                "Remote files are only available converted",
+                tr("Remote files are only available converted"),
                 Refusal::ForcedConversion.to_string(),
             );
         }
@@ -472,21 +498,23 @@ impl Facts {
     /// The best settings for this server and user. `limit` is the current local bitrate limit.
     pub fn tuning(&self, limit: Option<i64>) -> Tuning {
         let p = &self.user.policy;
-        let mut changes = vec!["Originals are always tried first and decoded on this PC.".into()];
+        let mut changes =
+            vec![tr("Originals are always tried first and decoded on this PC.").into()];
         let conversion = Conversion {
             remux: p.enable_playback_remuxing,
             // Never on its own: that costs the server a lot and is up to the user.
             transcode: false,
         };
         changes.push(if conversion.remux {
-            "Files may be repackaged by the server when they can't be read directly.".into()
+            tr("Files may be repackaged by the server when they can't be read directly.").into()
         } else {
-            "No conversion is requested from the server at all.".into()
+            tr("No conversion is requested from the server at all.").into()
         });
         let drop_limit = limit.is_some() && !p.enable_video_playback_transcoding;
         if drop_limit {
             changes.push(
-                "Your bitrate limit was removed, because this server can't convert to it.".into(),
+                tr("Your bitrate limit was removed, because this server can't convert to it.")
+                    .into(),
             );
         }
         Tuning {

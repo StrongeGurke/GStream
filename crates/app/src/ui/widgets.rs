@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::motion;
 use crate::cx::{Action, Cx, Dialog, Route};
+use crate::i18n::{tr, tr_count, tr_with};
 use crate::theme::{
     self, ACCENT, FAINT, HOVER, LINE, MUTED, RAISED, RED, TEXT, alpha, display, filled, regular,
     semibold,
@@ -155,7 +156,9 @@ pub fn labels(i: &Item) -> (String, String) {
         Kind::Series => {
             let end = i.end_date.get(..4).filter(|e| *e != year);
             let years = match (i.status.as_str(), end) {
-                ("Continuing", _) if !year.is_empty() => format!("{year} – now"),
+                ("Continuing", _) if !year.is_empty() => {
+                    tr_with("{year} – now", &[("year", &year)])
+                }
                 ("Ended", Some(end)) => format!("{year} – {end}"),
                 _ => year,
             };
@@ -182,7 +185,7 @@ pub fn labels(i: &Item) -> (String, String) {
             (
                 i.name.clone(),
                 if n > 0 {
-                    format!("{n} item{}", if n == 1 { "" } else { "s" })
+                    tr_count("{n} item", "{n} items", n as usize)
                 } else {
                     String::new()
                 },
@@ -510,8 +513,13 @@ pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
 
 /// Returns true when the user wants to retry.
 pub fn failed(ui: &mut Ui, e: &Error) -> bool {
-    empty(ui, icon::WIFI_SLASH, "That didn't work", &e.to_string());
-    ui.vertical_centered(|ui| pill(ui, icon::ARROW_CLOCKWISE, "Try again", false).clicked())
+    empty(
+        ui,
+        icon::WIFI_SLASH,
+        tr("That didn't work"),
+        &crate::i18n::error(e),
+    );
+    ui.vertical_centered(|ui| pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked())
         .inner
 }
 
@@ -753,7 +761,11 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     if playable(item.kind) {
         ui.set_width(236.0);
         let resume = data.playback_position_ticks > 0 && !data.played;
-        if entry(ui, icon::PLAY, if resume { "Resume" } else { "Play" }) {
+        if entry(
+            ui,
+            icon::PLAY,
+            if resume { tr("Resume") } else { tr("Play") },
+        ) {
             cx.act(Action::Play {
                 item: item.clone(),
                 from_start: false,
@@ -761,7 +773,11 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
             });
         }
         if (resume || item.kind == Kind::Series)
-            && entry(ui, icon::ARROW_COUNTER_CLOCKWISE, "Play from the beginning")
+            && entry(
+                ui,
+                icon::ARROW_COUNTER_CLOCKWISE,
+                tr("Play from the beginning"),
+            )
         {
             cx.act(Action::Play {
                 item: item.clone(),
@@ -769,7 +785,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                 shuffle: false,
             });
         }
-        if container && entry(ui, icon::SHUFFLE, "Shuffle") {
+        if container && entry(ui, icon::SHUFFLE, tr("Shuffle")) {
             cx.act(Action::Play {
                 item: item.clone(),
                 from_start: true,
@@ -777,13 +793,13 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
             });
         }
         if cx.playing.is_some() && !item.is_live_channel() {
-            if entry(ui, icon::QUEUE, "Play next") {
+            if entry(ui, icon::QUEUE, tr("Play next")) {
                 cx.act(Action::Enqueue {
                     item: item.clone(),
                     next: true,
                 });
             }
-            if entry(ui, icon::LIST_PLUS, "Add to queue") {
+            if entry(ui, icon::LIST_PLUS, tr("Add to queue")) {
                 cx.act(Action::Enqueue {
                     item: item.clone(),
                     next: false,
@@ -793,21 +809,21 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         if matches!(
             item.kind,
             Kind::Audio | Kind::MusicAlbum | Kind::MusicArtist
-        ) && entry(ui, icon::SPARKLE, "Instant mix")
+        ) && entry(ui, icon::SPARKLE, tr("Instant mix"))
         {
             cx.act(Action::Mix(item.clone()));
         }
         ui.separator();
     }
     if matches!(item.kind, Kind::Photo | Kind::PhotoAlbum)
-        && entry(ui, icon::SLIDESHOW, "Slideshow")
+        && entry(ui, icon::SLIDESHOW, tr("Slideshow"))
     {
         cx.act(Action::Photos {
             from: item.clone(),
             slideshow: true,
         });
     }
-    if item.kind == Kind::Book && entry(ui, icon::BOOK_OPEN, "Read") {
+    if item.kind == Kind::Book && entry(ui, icon::BOOK_OPEN, tr("Read")) {
         cx.act(Action::Read(item.clone()));
     }
     if !item.is_audio()
@@ -822,9 +838,9 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         )
     {
         let text = if data.played {
-            "Mark as unwatched"
+            tr("Mark as unwatched")
         } else {
-            "Mark as watched"
+            tr("Mark as watched")
         };
         if entry(
             ui,
@@ -842,9 +858,9 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         ui,
         icon::HEART,
         if data.is_favorite {
-            "Remove from favorites"
+            tr("Remove from favorites")
         } else {
-            "Add to favorites"
+            tr("Add to favorites")
         },
     ) {
         cx.act(Action::Favorite(item.clone(), !data.is_favorite));
@@ -855,27 +871,35 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     ) {
         return;
     }
-    if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, "Edit playlist…") {
+    if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, tr("Edit playlist…")) {
         cx.act(Action::Dialog(Dialog::EditPlaylist(item.clone())));
     }
     if playable(item.kind)
         && item.kind != Kind::Playlist
-        && entry(ui, icon::PLAYLIST, "Add to playlist…")
+        && entry(ui, icon::PLAYLIST, tr("Add to playlist…"))
     {
         cx.act(Action::Dialog(Dialog::AddToPlaylist(vec![item.clone()])));
     }
     let policy = &cx.me.policy;
     if (policy.is_administrator || policy.enable_collection_management)
         && matches!(item.kind, Kind::Movie | Kind::Series)
-        && entry(ui, icon::STACK_PLUS, "Add to collection…")
+        && entry(ui, icon::STACK_PLUS, tr("Add to collection…"))
     {
         cx.act(Action::Dialog(Dialog::AddToCollection(item.clone())));
     }
-    if item.kind == Kind::BoxSet && item.can_delete && entry(ui, icon::TRASH, "Delete collection…")
-    {
-        cx.act(Action::Dialog(Dialog::DeleteCollection(item.clone())));
+    if item.kind == Kind::BoxSet {
+        let policy = &cx.me.policy;
+        let fill = policy.is_administrator || policy.enable_collection_management;
+        // Only administrators may change its details, deleting is a permission of its own.
+        let edit = policy.is_administrator || item.can_delete;
+        if fill && entry(ui, icon::PLUS, tr("Add titles…")) {
+            cx.act(Action::Dialog(Dialog::FillCollection(item.clone())));
+        }
+        if edit && entry(ui, icon::PENCIL_SIMPLE, tr("Edit collection…")) {
+            cx.act(Action::Dialog(Dialog::EditCollection(item.clone())));
+        }
     }
-    if playable(item.kind) && entry(ui, icon::SCREENCAST, "Play on another device…") {
+    if playable(item.kind) && entry(ui, icon::SCREENCAST, tr("Play on another device…")) {
         cx.act(Action::Dialog(Dialog::Devices(Some(item.clone()))));
     }
     let link = |kind, id: &str, name: &str| Item {
@@ -886,7 +910,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     };
     if item.kind == Kind::Episode
         && !item.series_id.is_empty()
-        && entry(ui, icon::TELEVISION_SIMPLE, "Go to series")
+        && entry(ui, icon::TELEVISION_SIMPLE, tr("Go to series"))
     {
         cx.go(Route::Detail(link(
             Kind::Series,
@@ -896,7 +920,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     }
     if item.kind == Kind::Audio
         && !item.album_id.is_empty()
-        && entry(ui, icon::VINYL_RECORD, "Go to album")
+        && entry(ui, icon::VINYL_RECORD, tr("Go to album"))
     {
         cx.go(Route::Detail(link(
             Kind::MusicAlbum,
@@ -906,7 +930,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     }
     if let Some(a) = item.artist_items.first().or(item.album_artists.first())
         && matches!(item.kind, Kind::Audio | Kind::MusicAlbum)
-        && entry(ui, icon::USER, "Go to artist")
+        && entry(ui, icon::USER, tr("Go to artist"))
     {
         cx.go(Route::Detail(link(Kind::MusicArtist, &a.id, &a.name)));
     }
@@ -965,7 +989,7 @@ pub fn shelf(
                     if round(
                         ui,
                         icon::CARET_RIGHT,
-                        &format!("{title}: next"),
+                        &tr_with("{title}: next", &[("title", &title)]),
                         32.0,
                         false,
                     )
@@ -978,7 +1002,7 @@ pub fn shelf(
                     if round(
                         ui,
                         icon::CARET_LEFT,
-                        &format!("{title}: previous"),
+                        &tr_with("{title}: previous", &[("title", &title)]),
                         32.0,
                         false,
                     )
@@ -1270,6 +1294,54 @@ pub fn bar(ui: &mut Ui, width: f32, value: f32, secondary: f32, label: &str) -> 
         pointer,
         rect: track,
     }
+}
+
+/// A setting on a scale, in the look of [`bar`] with its value beside it. Arrow keys move it by
+/// one step.
+pub fn slider(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    text: impl Fn(f32) -> String,
+) {
+    let (min, max) = (*range.start(), *range.end());
+    let part = |v: f32| (v - min) / (max - min);
+    ui.horizontal(|ui| {
+        let b = bar(ui, 160.0, part(*value), 0.0, label);
+        let r = &b.response;
+        let mut wanted = *value;
+        if (r.dragged() || r.clicked())
+            && let Some(f) = b.pointer
+        {
+            wanted = min + f * (max - min);
+        }
+        if r.clicked() || r.drag_started() {
+            r.request_focus();
+            // Keys are only kept from moving the focus once a frame saw it.
+            ui.ctx().request_repaint();
+        }
+        if r.has_focus() {
+            ui.memory_mut(|m| {
+                let filter = egui::EventFilter {
+                    horizontal_arrows: true,
+                    ..Default::default()
+                };
+                m.set_focus_lock_filter(r.id, filter);
+            });
+            ui.input(|i| {
+                wanted += step
+                    * (i.num_presses(egui::Key::ArrowRight) as f32
+                        - i.num_presses(egui::Key::ArrowLeft) as f32);
+            });
+        }
+        *value = (min + ((wanted - min) / step).round() * step).clamp(min, max);
+        ui.add_sized(
+            vec2(44.0, 20.0),
+            egui::Label::new(RichText::new(text(*value)).font(semibold(13.0)).color(TEXT)),
+        );
+    });
 }
 
 /// Labels that may shrink never push other widgets out of the window.

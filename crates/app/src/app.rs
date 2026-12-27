@@ -1,5 +1,6 @@
 //! Window, sign-in and wiring between pages, player and system.
 
+use crate::i18n::{tr, tr_with};
 use std::ffi::c_void;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ use crate::playback::{Notice, Playback};
 use crate::resolve::Queue;
 use crate::session::{Env, Session};
 use crate::task::{Load, Rt};
+use crate::taskbar::Taskbar;
 use crate::theme;
 use crate::ui::dialogs::{DialogState, Step};
 use crate::ui::island::{Island, Place as Where};
@@ -84,6 +86,7 @@ pub struct App {
     leaving: bool,
     /// Hidden for long enough that memory was given back.
     asleep: bool,
+    taskbar: Taskbar,
     #[cfg(debug_assertions)]
     driver: crate::drive::Driver,
 }
@@ -101,6 +104,7 @@ impl App {
     ) -> std::io::Result<Self> {
         let ctx = cc.egui_ctx.clone();
         theme::install(&ctx);
+        system::set_window(hwnd);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ctx.set_zoom_factor(cfg.ui_scale);
         let rt = Rt::new(ctx.clone())?;
@@ -171,6 +175,7 @@ impl App {
             hwnd,
             opened: None,
             asleep: false,
+            taskbar: Taskbar::new(hwnd),
             leaving: false,
             #[cfg(debug_assertions)]
             driver: crate::drive::Driver::new(&ctx),
@@ -199,7 +204,7 @@ impl App {
         };
         match secrets::load(&account.key()) {
             Some(token) => self.connect(account, &token),
-            None => self.ask_again(account.server, "Please sign in again."),
+            None => self.ask_again(account.server, tr("Please sign in again.")),
         }
     }
 
@@ -214,7 +219,7 @@ impl App {
                     load,
                 };
             }
-            Err(e) => self.ask_login(Some(e.to_string())),
+            Err(e) => self.ask_login(Some(crate::i18n::error(&e))),
         }
     }
 
@@ -265,7 +270,7 @@ impl App {
             }
             Load::Failed(Error::Unauthorized) => {
                 let server = std::mem::take(&mut account.server);
-                self.ask_again(server, "Your session has ended. Please sign in again.");
+                self.ask_again(server, tr("Your session has ended. Please sign in again."));
             }
             Load::Failed(e) => {
                 let mut leave = false;
@@ -274,8 +279,13 @@ impl App {
                     ui.add_space(ui.available_height() * 0.3);
                     retry = w::failed(ui, e);
                     ui.add_space(8.0);
-                    leave = w::pill(ui, icon::ARROWS_LEFT_RIGHT, "Choose another server", false)
-                        .clicked();
+                    leave = w::pill(
+                        ui,
+                        icon::ARROWS_LEFT_RIGHT,
+                        tr("Choose another server"),
+                        false,
+                    )
+                    .clicked();
                 });
                 if retry {
                     *load = connect(&self.rt, client);
@@ -432,6 +442,14 @@ impl App {
         let ctx = ui.ctx().clone();
         let fullscreen = is_fullscreen(&ctx);
         let rect = ui.max_rect();
+        // Too small to explain what went wrong.
+        if self.pb.failure.is_some() {
+            match self.place {
+                Place::Full => {}
+                Place::Mini => self.place = Place::Full,
+                Place::Pip => self.leave_pip(&ctx),
+            }
+        }
         self.place_video(ui, rect);
         let playing = self.pb.current.as_ref().map(|c| c.item.id.clone());
         let mut env = Env {
@@ -552,6 +570,9 @@ impl App {
                         Dialog::Overview(..)
                             | Dialog::Shortcuts
                             | Dialog::Subtitles(_)
+                            | Dialog::Equalizer
+                            | Dialog::EditCollection(_)
+                            | Dialog::FillCollection(_)
                             | Dialog::Report(_)
                     );
                     if covered || long {
@@ -642,7 +663,7 @@ impl App {
         {
             log::warn!("could not start the removal: {e}");
             self.island.toast(
-                "The removal could not be started. Nothing was deleted.",
+                tr("The removal could not be started. Nothing was deleted."),
                 icon::WARNING_CIRCLE,
             );
             return;
@@ -974,23 +995,26 @@ impl App {
             match r {
                 Ok(Some((version, url))) if asked => {
                     self.island.toast(
-                        format!("GStream {version} is available"),
+                        tr_with("GStream {version} is available", &[("version", &version)]),
                         icon::DOWNLOAD_SIMPLE,
                     );
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 }
                 Ok(Some((version, _))) => {
                     self.island.toast(
-                        format!("GStream {version} is available. Get it in Settings › About."),
+                        tr_with(
+                            "GStream {version} is available. Get it in Settings › About.",
+                            &[("version", &version)],
+                        ),
                         icon::DOWNLOAD_SIMPLE,
                     );
                 }
                 Ok(None) if asked => self
                     .island
-                    .toast("You have the latest version", icon::CHECK_CIRCLE),
+                    .toast(tr("You have the latest version"), icon::CHECK_CIRCLE),
                 Err(_) if asked => self
                     .island
-                    .toast("Couldn't reach GitHub", icon::WARNING_CIRCLE),
+                    .toast(tr("Couldn't reach GitHub"), icon::WARNING_CIRCLE),
                 _ => {}
             }
         }
@@ -1051,6 +1075,7 @@ impl eframe::App for App {
             self.tick(ctx, &mut session);
             self.gate = Gate::In(session);
         }
+        self.taskbar.update(self.cfg.taskbar_progress, &self.pb);
         self.housekeeping(ctx);
     }
 
@@ -1060,6 +1085,7 @@ impl eframe::App for App {
             return;
         }
         let ctx = ui.ctx().clone();
+        crate::i18n::set(self.cfg.language);
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         w::set_card_size(self.cfg.card_size);
         self.images.begin_frame(ctx.input(|i| i.time));
@@ -1128,7 +1154,7 @@ impl eframe::App for App {
         }
         if let Gate::In(s) = &self.gate {
             if s.sync.active() {
-                let _ = self.rt.finish(s.client.sync_command("Leave"));
+                let _ = self.rt.finish(s.client.sync_command(tr("Leave")));
             }
             self.pb.shutdown(&s.client);
         }
