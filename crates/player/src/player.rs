@@ -1,5 +1,5 @@
 use std::ffi::{CStr, CString, c_char, c_double, c_int};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
@@ -94,6 +94,8 @@ pub enum Fault {
     AudioOutput,
     VideoOutput,
     Subtitle,
+    /// The one shown next to the main subtitle, which isn't affected.
+    SecondSubtitle,
     /// Neither picture nor sound could be played.
     Nothing,
     Other,
@@ -129,6 +131,8 @@ struct Shared {
     /// Filters as they should be, while the running ones only got commands. A seek builds them
     /// anew from the property and would forget those.
     filters: Mutex<Option<String>>,
+    /// Number of the newest subtitle choice per `Place`.
+    choices: [AtomicU64; 2],
 }
 
 // SAFETY: the mpv client API is documented as thread-safe for a single handle, apart from
@@ -162,10 +166,39 @@ unsafe fn text(p: *const c_char) -> String {
     }
 }
 
-/// Marks replies to `sub-add`.
-const SUB_ADD: u64 = 1;
-/// The same for the second track, which gets its place once the file is there.
-const SECOND_ADD: u64 = 2;
+/// The two places where subtitles can be. Files from the network arrive some time after they were
+/// asked for, so every choice gets a number and only the newest one per place counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Main = 0,
+    Second = 1,
+}
+
+impl Place {
+    const ALL: [Self; 2] = [Self::Main, Self::Second];
+
+    fn property(self) -> &'static str {
+        ["sid", "secondary-sid"][self as usize]
+    }
+
+    fn fault(self) -> Fault {
+        [Fault::Subtitle, Fault::SecondSubtitle][self as usize]
+    }
+
+    /// Marks the reply to `sub-add`. Never 0, which all other commands use.
+    fn ticket(self, choice: u64) -> u64 {
+        choice * 2 + self as u64
+    }
+
+    fn of(ticket: u64) -> Option<(Self, u64)> {
+        (ticket > 1).then(|| (Self::ALL[(ticket % 2) as usize], ticket / 2))
+    }
+}
+
+/// Finds the added file again. Several can load at once, so the newest isn't always the right one.
+fn title(ticket: u64) -> String {
+    format!("gstream-{ticket}")
+}
 
 /// Understands the messages mpv has no error codes for. Checked against libmpv 0.42.
 fn fault(prefix: &str, msg: &str) -> Option<Fault> {
@@ -210,6 +243,7 @@ impl Support {
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
             filters: Mutex::new(None),
+            choices: Default::default(),
         };
         for (k, v) in [
             (c"config", c"no"),
@@ -290,6 +324,7 @@ impl Player {
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
             filters: Mutex::default(),
+            choices: Default::default(),
         });
 
         let set = |k: &str, v: &str| {
@@ -431,7 +466,8 @@ impl Player {
         let audio = r.audio.map_or("auto".to_owned(), |n| n.to_string());
         self.set("aid", &audio);
         // `Loaded` is the point where the caller picks subtitles.
-        self.set("sid", "no");
+        self.select(TrackKind::Sub, None);
+        self.select_second(None);
         self.set("speed", "1");
         self.set("sub-delay", "0");
         self.set("audio-delay", "0");
@@ -484,16 +520,34 @@ impl Player {
         if kind == TrackKind::Audio {
             self.shared.settle();
         }
+        if kind == TrackKind::Sub {
+            self.shared.choose(Place::Main);
+        }
         self.set(prop, &id.map_or("no".to_owned(), |i| i.to_string()));
     }
 
-    pub fn add_subtitle(&self, url: &str) {
-        self.command_with(SUB_ADD, &["sub-add", url, "select"]);
+    /// Subtitle at the top, next to the selected one.
+    pub fn select_second(&self, id: Option<i64>) {
+        self.shared.choose(Place::Second);
+        self.set(
+            Place::Second.property(),
+            &id.map_or("no".to_owned(), |i| i.to_string()),
+        );
     }
 
-    /// Shown at the top, next to the selected one.
+    /// Shown once it is loaded. If that fails, `Fault::Subtitle` arrives.
+    pub fn add_subtitle(&self, url: &str) {
+        self.add(Place::Main, url);
+    }
+
+    /// The same at the top. If that fails, `Fault::SecondSubtitle` arrives.
     pub fn add_second_subtitle(&self, url: &str) {
-        self.command_with(SECOND_ADD, &["sub-add", url, "auto"]);
+        self.add(Place::Second, url);
+    }
+
+    fn add(&self, place: Place, url: &str) {
+        let ticket = place.ticket(self.shared.choose(place));
+        self.command_with(ticket, &["sub-add", url, "auto", &title(ticket)]);
     }
 
     /// Saves the picture as it is on screen, with subtitles.
@@ -602,6 +656,15 @@ impl Shared {
         }
     }
 
+    /// Makes everything asked for earlier outdated and returns the number of the new choice.
+    fn choose(&self, place: Place) -> u64 {
+        self.choices[place as usize].fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn is_newest(&self, place: Place, choice: u64) -> bool {
+        self.choices[place as usize].load(Ordering::Acquire) == choice
+    }
+
     /// Makes changes of the running filters permanent.
     fn settle(&self) {
         let filters = self
@@ -639,6 +702,14 @@ impl Shared {
             (self.api.mpv_get_property)(self.ctx, cstr(name).as_ptr(), ffi::FORMAT_DOUBLE, &mut out)
         };
         (rc >= 0).then_some(out)
+    }
+
+    /// Number of the track with this title.
+    fn titled(&self, title: &str) -> Option<i64> {
+        let count = self.number("track-list/count")? as usize;
+        let i = (0..count)
+            .find(|i| self.get(&format!("track-list/{i}/title")).as_deref() == Some(title))?;
+        Some(self.number(&format!("track-list/{i}/id"))? as i64)
     }
 
     fn tracks(&self) -> Vec<Track> {
@@ -692,20 +763,23 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
                 (hint, opened, bad_frames) = (None, false, 0);
                 shared.state().loaded = false;
             }
-            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata == SECOND_ADD && ev.error >= 0 => {
-                let tracks = shared.tracks();
-                let added = tracks
-                    .iter()
-                    .filter(|t| t.kind == TrackKind::Sub && t.external)
-                    .map(|t| t.id)
-                    .max();
-                if let Some(id) = added {
-                    shared.set("secondary-sid", &id.to_string());
+            ffi::EVENT_COMMAND_REPLY => {
+                let Some((place, choice)) = Place::of(ev.reply_userdata) else {
+                    continue;
+                };
+                // Something else was chosen meanwhile, or another file is playing.
+                if !shared.is_newest(place, choice) {
+                    continue;
                 }
-            }
-            ffi::EVENT_COMMAND_REPLY if ev.reply_userdata != 0 && ev.error < 0 => {
-                let _ = tx.send(Event::Trouble(Fault::Subtitle));
-                wake();
+                let added = (ev.error >= 0)
+                    .then(|| shared.titled(&title(ev.reply_userdata)))
+                    .flatten();
+                if let Some(id) = added {
+                    shared.set(place.property(), &id.to_string());
+                } else {
+                    let _ = tx.send(Event::Trouble(place.fault()));
+                    wake();
+                }
             }
             ffi::EVENT_FILE_LOADED => {
                 let tracks = shared.tracks();
@@ -872,6 +946,19 @@ mod tests {
             Some(Fault::AudioOutput)
         );
         assert_eq!(fault("mkv", "Corrupt file detected."), None);
+    }
+
+    #[test]
+    fn subtitle_replies_know_their_place() {
+        for choice in 1..4 {
+            for place in Place::ALL {
+                assert_eq!(Place::of(place.ticket(choice)), Some((place, choice)));
+            }
+        }
+        // Replies to all other commands.
+        assert_eq!(Place::of(0), None);
+        assert_eq!(Place::Second.fault(), Fault::SecondSubtitle);
+        assert_eq!(Place::Main.fault(), Fault::Subtitle);
     }
 
     #[test]

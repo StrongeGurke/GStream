@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::Duration;
 
-use gstream_player::{Equalizer, Event, LoadRequest, Player, PlayerOptions};
+use gstream_player::{Equalizer, Event, Fault, LoadRequest, Player, PlayerOptions, TrackKind};
 
 /// The header holds commas, which separate entries in mpv's lists.
 #[test]
@@ -136,4 +136,97 @@ fn equalizer_changes_the_sound_by_what_it_says() {
             near("switched off", level, 0.0);
         });
     });
+}
+
+/// Serves one subtitle under `/good` after a moment and nothing else.
+fn subtitle_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut s = s;
+                let mut buf = [0; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let answer = if request.contains("/good") {
+                    let body = "1\n00:00:00,000 --> 00:01:00,000\nHello\n";
+                    if request.contains("slow") {
+                        std::thread::sleep(Duration::from_millis(700));
+                    }
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/x-subrip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .into()
+                };
+                let _ = s.write_all(answer.as_bytes());
+            });
+        }
+    });
+    port
+}
+
+/// A broken second subtitle is reported as such, and the main one stays on.
+#[test]
+#[ignore = "needs libmpv-2.dll"]
+fn a_broken_second_subtitle_leaves_the_main_one_alone() {
+    let base = format!("http://127.0.0.1:{}", subtitle_server());
+    let player = Player::new(None, &PlayerOptions::default(), "GStream/test", || {}).unwrap();
+    player.set("ao", "null");
+    player.load(&LoadRequest {
+        url: "av://lavfi:testsrc=duration=60:size=320x240:rate=25".into(),
+        paused: true,
+        ..Default::default()
+    });
+    // Everything that arrives until nothing has for a while.
+    let events = || {
+        let mut out = Vec::new();
+        let mut quiet = 0;
+        while quiet < 100 {
+            match player.poll() {
+                Some(e) => {
+                    out.push(e);
+                    quiet = 0;
+                }
+                None => quiet += 1,
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        out
+    };
+    let selected = || {
+        player
+            .state()
+            .tracks
+            .iter()
+            .filter(|t| t.kind == TrackKind::Sub && t.selected)
+            .count()
+    };
+    assert!(events().contains(&Event::Loaded));
+
+    player.add_subtitle(&format!("{base}/good.srt"));
+    player.add_second_subtitle(&format!("{base}/missing.srt"));
+    assert_eq!(events(), [Event::Trouble(Fault::SecondSubtitle)]);
+    assert_eq!(selected(), 1, "the main subtitle must stay on");
+
+    // Both at once, the main one arriving last: each gets its own place.
+    player.add_subtitle(&format!("{base}/good-slow.srt"));
+    player.add_second_subtitle(&format!("{base}/good2.srt"));
+    assert_eq!(events(), []);
+    assert_eq!(selected(), 2);
+
+    // Turned off before the file arrived: it must not come back.
+    player.add_second_subtitle(&format!("{base}/good-slow3.srt"));
+    player.select_second(None);
+    // An outdated failure isn't worth a message.
+    player.add_second_subtitle(&format!("{base}/missing2.srt"));
+    player.select_second(None);
+    assert_eq!(events(), []);
+    assert_eq!(selected(), 1);
+
+    player.add_subtitle(&format!("{base}/missing.srt"));
+    assert_eq!(events(), [Event::Trouble(Fault::Subtitle)]);
 }

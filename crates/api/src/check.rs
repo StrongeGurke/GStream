@@ -48,7 +48,8 @@ impl Client {
         Ok(got as f64 * 8.0 / 1e6 / start.elapsed().as_secs_f64().max(0.001))
     }
 
-    /// Fetches the first bytes of an original file. Returns whether seeking will work.
+    /// Fetches a byte from the middle of an original file. Returns whether seeking will work.
+    /// Repackaged streams depend on this as well, because the server reads the same source.
     pub async fn reach_original(&self, item: &str, source: &str, audio: bool) -> Result<bool> {
         let kind = if audio { "Audio" } else { "Videos" };
         let res = self
@@ -56,12 +57,18 @@ impl Client {
                 Method::GET,
                 &format!("/{kind}/{item}/stream?static=true&mediaSourceId={source}"),
             )
-            .header(header::RANGE, "bytes=0-1")
+            .header(header::RANGE, "bytes=1-1")
             .send()
             .await?;
         // Dropping the response closes the connection, so a server that ignores the range
         // doesn't send the whole file.
-        crate::client::check(res).map(|r| r.status().as_u16() == 206)
+        let res = crate::client::check(res)?;
+        // Some servers answer 206 but start at the beginning anyway.
+        let range = res.headers().get(header::CONTENT_RANGE);
+        Ok(res.status().as_u16() == 206
+            && range
+                .and_then(|r| r.to_str().ok())
+                .is_some_and(|r| r.trim().starts_with("bytes 1-")))
     }
 
     /// Only administrators get an answer; everyone else `Error::Forbidden`.
@@ -78,5 +85,45 @@ impl Client {
                 .unwrap_or("none")
                 .to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::client::Client;
+    use crate::client::tests::{device, serve_raw};
+
+    /// Asks for one byte and returns the verdict with the request.
+    async fn reach(answer: &'static str) -> (crate::Result<bool>, String) {
+        let (base, mut seen) = serve_raw(answer).await;
+        let client = Client::new(&base, device()).unwrap();
+        let verdict = client.reach_original("i", "s", false).await;
+        (verdict, seen.recv().await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn only_a_real_range_counts_as_seekable() {
+        let (yes, request) = reach(
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1-1/500\r\nContent-Length: 1\r\n\r\nx",
+        )
+        .await;
+        assert!(yes.unwrap());
+        assert!(request.to_lowercase().contains("range: bytes=1-1"));
+
+        for answer in [
+            // Ignores the range and sends everything.
+            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc",
+            // Claims to honor it, but starts over.
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-2/3\r\nContent-Length: 3\r\n\r\nabc",
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\n\r\nx",
+        ] {
+            assert!(!reach(answer).await.0.unwrap(), "{answer}");
+        }
+        assert!(
+            reach("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .0
+                .is_err()
+        );
     }
 }

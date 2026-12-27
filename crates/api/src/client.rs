@@ -327,6 +327,18 @@ pub(crate) mod tests {
         status: &'static str,
         body: &'static str,
     ) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        serve_raw(format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ))
+        .await
+    }
+
+    /// The same with a complete answer, headers included.
+    pub async fn serve_raw(
+        answer: impl Into<String>,
+    ) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let answer = answer.into();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -335,11 +347,7 @@ pub(crate) mod tests {
                 let mut buf = vec![0; 16384];
                 let n = s.read(&mut buf).await.unwrap_or(0);
                 let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned());
-                let msg = format!(
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = s.write_all(msg.as_bytes()).await;
+                let _ = s.write_all(answer.as_bytes()).await;
             }
         });
         (format!("http://{addr}"), rx)

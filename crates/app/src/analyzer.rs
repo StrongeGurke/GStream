@@ -45,7 +45,8 @@ pub struct Played {
     pub delivery: Delivery,
     /// The server agreed, instead of GStream knowing better.
     pub confirmed: bool,
-    pub seekable: bool,
+    /// Whether the source delivers from any position. `None` if that couldn't be found out.
+    pub seekable: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -184,11 +185,15 @@ async fn probe(client: &Client, item: &Item, user: &User, caps: &Capabilities) -
     let check = async {
         let info = client.playback_info(&request, false).await?;
         let stream = client.pick_stream(&request, info).map_err(Error::Refused)?;
-        // Asking for a repackaged stream would start the work, so only originals are fetched.
-        let seekable = stream.method != PlayMethod::DirectPlay
-            || client
-                .reach_original(&item.id, &stream.source.id, request.audio)
-                .await?;
+        // Asking for a repackaged stream would start the work. The server reads the same source
+        // for it, so jumping ahead there needs a source that can do that, too.
+        let reached = client
+            .reach_original(&item.id, &stream.source.id, request.audio)
+            .await;
+        let seekable = match (stream.method, reached) {
+            (PlayMethod::DirectPlay, r) => Some(r?),
+            (_, r) => r.ok(),
+        };
         Ok(Played {
             method: stream.method,
             delivery: stream.delivery,
@@ -377,11 +382,18 @@ impl Facts {
                 tr("For some files Jellyfin lacks media information and would refuse direct play. GStream plays the original anyway.").into(),
             );
         }
-        if worked.iter().any(|w| !w.seekable) {
+        if worked.iter().any(|w| w.seekable == Some(false)) {
             add(
                 Level::Note,
                 tr("Seeking is limited for some files"),
                 tr("Their storage delivers them only from start to end, so jumping far ahead takes a while.").into(),
+            );
+        }
+        if worked.iter().any(|w| w.seekable.is_none()) {
+            add(
+                Level::Note,
+                tr("Seeking couldn't be checked for some files"),
+                tr("The server repackages them, but didn't hand out the source for a test. Jumping ahead may not work.").into(),
             );
         }
         // --- The library against this PC ---
@@ -581,7 +593,7 @@ mod tests {
                     method: PlayMethod::DirectPlay,
                     delivery: Delivery::File,
                     confirmed: false,
-                    seekable: true,
+                    seekable: Some(true),
                 }),
             }],
             speed: Some(10.0),
@@ -636,7 +648,7 @@ mod tests {
                 method,
                 delivery,
                 confirmed: true,
-                seekable: true,
+                seekable: Some(true),
             }),
         };
         f.probes = vec![
@@ -647,6 +659,77 @@ mod tests {
         assert!(all.iter().all(|x| x.level == Level::Good), "{all:?}");
         assert!(all.iter().any(|x| x.title.contains("plugin")));
         assert!(all.iter().any(|x| x.title.contains("repackaged")));
+    }
+
+    /// Answers playback info with one source that needs repackaging, and `stream` for its file.
+    async fn remux_server(stream: &'static str) -> Client {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let info = r#"{"PlaySessionId":"p","MediaSources":[{"Id":"m","Container":"mkv","SupportsDirectPlay":false,"SupportsDirectStream":true,"SupportsTranscoding":true,"TranscodingUrl":"/videos/i/master.m3u8?VideoCodec=copy&TranscodeReasons=ContainerNotSupported","TranscodingSubProtocol":"hls","TranscodingContainer":"ts","MediaStreams":[{"Type":"Video","Codec":"vvc","Index":0}]}]}"#;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = vec![0; 65536];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let answer = if request.contains("/PlaybackInfo") {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{info}",
+                        info.len()
+                    )
+                } else {
+                    assert!(
+                        request.contains("/Videos/i/stream?static=true"),
+                        "{request}"
+                    );
+                    format!("HTTP/1.1 {stream}Connection: close\r\n\r\nx")
+                };
+                let _ = s.write_all(answer.as_bytes()).await;
+            }
+        });
+        let device = gstream_api::DeviceInfo {
+            name: "Test".into(),
+            id: "t".into(),
+            version: "0",
+        };
+        Client::new(&base, device).unwrap().with_session("t", "u")
+    }
+
+    #[tokio::test]
+    async fn repackaged_streams_are_only_seekable_if_their_source_is() {
+        let user = User {
+            policy: UserPolicy {
+                enable_playback_remuxing: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let item = Item {
+            id: "i".into(),
+            ..Default::default()
+        };
+        for (stream, expected) in [
+            (
+                "206 Partial Content\r\nContent-Range: bytes 1-1/9\r\nContent-Length: 1\r\n",
+                Some(true),
+            ),
+            ("200 OK\r\nContent-Length: 1\r\n", Some(false)),
+            ("502 Bad Gateway\r\nContent-Length: 1\r\n", None),
+        ] {
+            let client = remux_server(stream).await;
+            let p = probe(&client, &item, &user, &Capabilities::default()).await;
+            let played = p.outcome.expect(stream);
+            assert_ne!(played.method, PlayMethod::DirectPlay);
+            assert_eq!(played.seekable, expected, "{stream}");
+
+            let mut f = facts(user.policy.clone());
+            f.probes = vec![Probe {
+                title: "B".into(),
+                outcome: Ok(played),
+            }];
+            let warned = f.findings().iter().any(|x| x.title.starts_with("Seeking"));
+            assert_eq!(warned, expected != Some(true), "{stream}");
+        }
     }
 
     #[test]

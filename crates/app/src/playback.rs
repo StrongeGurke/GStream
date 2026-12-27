@@ -514,6 +514,7 @@ impl Playback {
                 Event::Ended(EndReason::Error(fault)) => {
                     self.recover(client, cfg, Cause::Engine(fault));
                 }
+                Event::Trouble(Fault::SecondSubtitle) => self.drop_second_subtitle(),
                 Event::Trouble(fault) => self.recover(client, cfg, Cause::Engine(fault)),
             }
         }
@@ -1087,6 +1088,19 @@ impl Playback {
             .collect()
     }
 
+    /// It couldn't be loaded. Everything else, the main subtitle included, stays as it is.
+    fn drop_second_subtitle(&mut self) {
+        log::warn!("the second subtitle couldn't be loaded");
+        if let Some(c) = &mut self.current {
+            c.second_sub = None;
+        }
+        // Or the next episode would try the same language again.
+        self.second_language = None;
+        self.notices.push(Notice::Error(
+            tr("The second subtitle couldn't be loaded and is off.").into(),
+        ));
+    }
+
     pub fn set_second_subtitle(&mut self, client: &Client, index: Option<i32>) {
         let (Some(c), Some(p)) = (&mut self.current, &self.player) else {
             return;
@@ -1098,7 +1112,7 @@ impl Playback {
             .iter()
             .find(|s| s.kind == "Subtitle" && Some(s.index) == index)
         else {
-            p.set("secondary-sid", "no");
+            p.select_second(None);
             return;
         };
         if !c.item.series_id.is_empty() && !sub.language.is_empty() {
@@ -1106,7 +1120,7 @@ impl Playback {
         }
         let direct = c.stream.method == PlayMethod::DirectPlay && !sub.is_external;
         match engine_track(streams, &p.state().tracks, "Subtitle", sub.index).filter(|_| direct) {
-            Some(track) => p.set("secondary-sid", &track.to_string()),
+            Some(track) => p.select_second(Some(track)),
             // Next to the file, or left out of a converted stream.
             None => {
                 p.add_second_subtitle(&client.subtitle_url(&c.item.id, &c.stream.source.id, sub));

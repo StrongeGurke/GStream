@@ -213,6 +213,8 @@ impl Assistant {
                 }
             }
             Cause::Engine(Fault::Subtitle) => return vec![Step::NoSubtitle],
+            // Nothing else depends on it.
+            Cause::Engine(Fault::SecondSubtitle) => return out,
             Cause::Engine(Fault::Http(404 | 410) | Fault::Format) => {}
             Cause::Engine(Fault::Http(401 | 403)) => {
                 if self.retries() == 0 {
