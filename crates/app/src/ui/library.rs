@@ -508,7 +508,7 @@ impl Library {
             ..Default::default()
         };
         if (self.has_photos() || kinds == "Photo")
-            && pill(ui, icon::SLIDESHOW, "Slideshow", false).clicked()
+            && chip(ui, &format!("{}  Slideshow", icon::SLIDESHOW), false).clicked()
         {
             cx.act(Action::Photos {
                 from: parent,

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{RichText, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, RichText, Sense, Ui, pos2, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, ItemList};
 use gstream_api::{Client, Error, ItemQuery, SortBy};
@@ -58,7 +58,12 @@ async fn collect(c: Client) -> Result<Numbers, Error> {
 /// Hours of everything that was played, counting repeats.
 fn hours(items: &[Item]) -> f64 {
     let times = |i: &Item| f64::from(i.user_data.play_count.max(1));
-    items.iter().map(|i| i.runtime() * times(i)).sum::<f64>().max(0.0) / 3600.0
+    items
+        .iter()
+        .map(|i| i.runtime() * times(i))
+        .sum::<f64>()
+        .max(0.0)
+        / 3600.0
 }
 
 fn genres(items: &[&[Item]]) -> Vec<(String, usize)> {
@@ -153,13 +158,19 @@ impl Stats {
                 let columns = (ui.available_width() / 230.0).floor().clamp(2.0, 5.0);
                 let width = (ui.available_width() - 12.0 * (columns - 1.0)) / columns - 0.5;
                 let whole = |h: f64| {
-                    if h < 10.0 {
+                    if h < 1.0 {
+                        format!("{:.0} min", h * 60.0)
+                    } else if h < 10.0 {
                         format!("{h:.1} h")
                     } else {
                         format!("{h:.0} h")
                     }
                 };
-                let days = format!("{:.1} days", time / 24.0);
+                let days = if time < 24.0 {
+                    String::new()
+                } else {
+                    format!("{:.1} days", time / 24.0)
+                };
                 tile(ui, width, icon::CLOCK, &whole(time), "Watched", &days);
                 for (glyph, list, text, total) in [
                     (icon::FILM_STRIP, &n.movies, "Movies", n.total[0]),
@@ -193,21 +204,19 @@ impl Stats {
                 }
                 ui.add_space(20.0);
             }
-            let shows: Vec<Item> = series(&n.episodes.items)
-                .into_iter()
-                .map(|(mut s, n)| {
-                    // Shown below the name.
-                    s.child_count = Some(n as i32);
-                    s
-                })
-                .collect();
+            let shows = series(&n.episodes.items).into_iter().map(|s| s.0);
+            let shows: Vec<Item> = shows.collect();
             let again = |l: &ItemList| -> Vec<Item> {
                 let often = l.items.iter().filter(|i| i.user_data.play_count > 1);
                 often.take(12).cloned().collect()
             };
-            carousel(ui, cx, "Most watched series", &shows, Art::Poster);
-            carousel(ui, cx, "Watched again", &again(&n.movies), Art::Poster);
-            carousel(ui, cx, "Songs on repeat", &again(&n.songs), Art::Square);
+            // Rows bring their own margin, so that they can scroll to the edge.
+            let whole = egui::Margin::symmetric(-(theme::MARGIN as i8), 0);
+            egui::Frame::NONE.outer_margin(whole).show(ui, |ui| {
+                carousel(ui, cx, "Most watched series", &shows, Art::Poster);
+                carousel(ui, cx, "Watched again", &again(&n.movies), Art::Poster);
+                carousel(ui, cx, "Songs on repeat", &again(&n.songs), Art::Square);
+            });
             ui.add_space(8.0);
             let text = "Counted from what your server remembers about this account. GStream itself records nothing.";
             ui.label(RichText::new(text).size(12.5).color(MUTED));

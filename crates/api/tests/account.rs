@@ -133,3 +133,37 @@ async fn filters_narrow_the_list() {
     let f = c.filters("", "Movie").await.unwrap();
     println!("languages: {:?}", f.audio_languages);
 }
+
+#[tokio::test]
+#[ignore = "needs scripts/test_server.py"]
+async fn another_device_gets_messages_and_commands() {
+    use gstream_api::ServerEvent;
+    let device = login("limited", "test", 5).await.unwrap();
+    let remote = login("limited", "test", 6).await.unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let listening = device.clone();
+    tokio::spawn(async move {
+        gstream_api::listen(listening, move |e| tx.send(e).is_ok()).await;
+    });
+    let wait = std::time::Duration::from_secs(10);
+    let connected = tokio::time::timeout(wait, rx.recv()).await.unwrap();
+    assert!(matches!(connected, Some(ServerEvent::Connected)));
+    device.announce().await.unwrap();
+
+    let all = remote.remote_targets().await.unwrap();
+    let suffix = format!("-{}-5", std::process::id());
+    let target = all.iter().find(|s| s.device_id.ends_with(&suffix)).unwrap();
+    remote.send_message(&target.id, "Dinner!").await.unwrap();
+    remote
+        .general_command(&target.id, "VolumeUp", None)
+        .await
+        .unwrap();
+    let (mut message, mut volume) = (false, false);
+    while !(message && volume) {
+        let e = tokio::time::timeout(wait, rx.recv()).await.unwrap();
+        if let Some(ServerEvent::General { name, args }) = e {
+            message |= args.values().any(|v| v == "Dinner!");
+            volume |= name == "VolumeUp";
+        }
+    }
+}
