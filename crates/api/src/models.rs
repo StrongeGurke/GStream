@@ -16,7 +16,9 @@ macro_rules! dto {
 
 dto! {
     ServerInfo { id: String, server_name: String, version: String }
-    User { id: String, name: String, primary_image_tag: Option<String>, has_password: bool, policy: UserPolicy }
+    User { id: String, name: String, primary_image_tag: Option<String>, has_password: bool, policy: UserPolicy,
+        /// Kept as it came, because saving replaces all of it, also parts we don't know.
+        configuration: serde_json::Map<String, serde_json::Value> }
     UserPolicy {
         is_administrator: bool, enable_collection_management: bool, enable_subtitle_management: bool,
         enable_live_tv_access: bool, enable_live_tv_management: bool, sync_play_access: String,
@@ -24,6 +26,8 @@ dto! {
     AuthResult { access_token: String, user: User }
     QuickConnect { authenticated: bool, secret: String, code: String }
 
+    /// `BaselineItemName` is what the recommendation is based on.
+    Recommendation { items: Vec<Item>, recommendation_type: String, baseline_item_name: String }
     ItemList { items: Vec<Item>, total_record_count: usize }
     Item {
         id: String, name: String, original_title: String, #[serde(rename = "Type")] kind: Kind,

@@ -205,24 +205,19 @@ impl Island {
         });
         rise(ui, t, 2, |ui| {
             ui.horizontal(|ui| {
+                let watched = "What you watched";
                 if tile(
                     ui,
                     half,
-                    icon::HEART,
-                    "Favorites",
-                    "Everything you love",
+                    icon::CLOCK_COUNTER_CLOCKWISE,
+                    "History",
+                    watched,
                     false,
                 ) {
-                    cx.go(Route::Favorites);
+                    cx.go(Route::History);
                 }
-                if tile(
-                    ui,
-                    half,
-                    icon::LIGHTNING,
-                    "Quick Connect",
-                    "Approve a sign-in",
-                    false,
-                ) {
+                let approve = "Approve a sign-in";
+                if tile(ui, half, icon::LIGHTNING, "Quick Connect", approve, false) {
                     self.host(Dialog::QuickConnect, true);
                 }
             });

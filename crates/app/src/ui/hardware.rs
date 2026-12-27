@@ -79,7 +79,7 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
     let wide = ui.available_width() > 560.0;
     let columns = if wide { 3 } else { 1 };
     let width = (ui.available_width() - gap * (columns - 1) as f32) / columns as f32;
-    let height = if wide { 104.0 } else { 78.0 };
+    let height = if wide { 88.0 } else { 78.0 };
     let mut add = |ui: &mut Ui, p: Profile| {
         let on = current == Some(p);
         let (rect, r) = ui.allocate_exact_size(vec2(width, height), egui::Sense::click());

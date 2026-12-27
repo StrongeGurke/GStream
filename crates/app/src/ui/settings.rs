@@ -1,4 +1,4 @@
-use eframe::egui::{self, RichText, Slider, Ui};
+use eframe::egui::{self, Slider, Ui};
 use egui_phosphor::regular as icon;
 use gstream_player::{HwDecoder, Quality, Upscaler};
 
@@ -7,7 +7,7 @@ use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
 use crate::config::{Config, SkipMode};
 use crate::cx::{Action, Cx, Dialog};
-use crate::theme::{self, FAINT, MUTED, TEXT, regular, semibold};
+use crate::theme::{self, MUTED, TEXT, regular, semibold};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Section {
@@ -64,8 +64,8 @@ impl Settings {
                     self.optimizer.show(ui, cx.rt, cx.cfg);
                     video(ui, cx, decoder);
                 }
-                Section::Audio => audio(ui, cx.cfg),
-                Section::Subtitles => subtitles(ui, cx.cfg),
+                Section::Audio => audio(ui, cx),
+                Section::Subtitles => subtitles(ui, cx),
                 Section::Interface => interface(ui, cx),
                 Section::Account => account(ui, cx),
                 Section::About => about(ui, cx),
@@ -291,7 +291,65 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
     );
 }
 
-fn audio(ui: &mut Ui, cfg: &mut Config) {
+const LANGUAGES: [(&str, &str); 25] = [
+    ("Any", ""),
+    ("Arabic", "ara"),
+    ("Chinese", "chi"),
+    ("Czech", "cze"),
+    ("Danish", "dan"),
+    ("Dutch", "dut"),
+    ("English", "eng"),
+    ("Finnish", "fin"),
+    ("French", "fre"),
+    ("German", "ger"),
+    ("Greek", "gre"),
+    ("Hindi", "hin"),
+    ("Hungarian", "hun"),
+    ("Italian", "ita"),
+    ("Japanese", "jpn"),
+    ("Korean", "kor"),
+    ("Norwegian", "nor"),
+    ("Polish", "pol"),
+    ("Portuguese", "por"),
+    ("Romanian", "rum"),
+    ("Russian", "rus"),
+    ("Spanish", "spa"),
+    ("Swedish", "swe"),
+    ("Turkish", "tur"),
+    ("Ukrainian", "ukr"),
+];
+
+/// A preference that lives in the user's Jellyfin profile.
+fn preference(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    title: &str,
+    hint: &str,
+    key: &str,
+    options: &[(&str, &'static str)],
+) {
+    let text = cx.me.configuration.get(key).and_then(|v| v.as_str());
+    let text = text.unwrap_or_default();
+    let known = options.iter().map(|(_, v)| *v).find(|v| *v == text);
+    let mut value = known.unwrap_or("?");
+    select(ui, title, hint, &mut value, options);
+    if value != known.unwrap_or("?") {
+        let mut all = cx.me.configuration.clone();
+        all.insert(key.into(), value.into());
+        cx.act(Action::Configure(all));
+    }
+}
+
+fn audio(ui: &mut Ui, cx: &mut Cx) {
+    preference(
+        ui,
+        cx,
+        "Preferred language",
+        "Saved in your Jellyfin profile, so it also applies to your other devices.",
+        "AudioLanguagePreference",
+        &LANGUAGES,
+    );
+    let cfg = &mut *cx.cfg;
     switch(
         ui,
         "Bitstream passthrough",
@@ -307,13 +365,30 @@ fn audio(ui: &mut Ui, cfg: &mut Config) {
     );
 }
 
-fn subtitles(ui: &mut Ui, cfg: &mut Config) {
-    ui.label(
-        RichText::new("The language comes from your Jellyfin profile.")
-            .size(12.5)
-            .color(FAINT),
+fn subtitles(ui: &mut Ui, cx: &mut Cx) {
+    preference(
+        ui,
+        cx,
+        "Show subtitles",
+        "Saved in your Jellyfin profile, so it also applies to your other devices.",
+        "SubtitleMode",
+        &[
+            ("Default and forced tracks", "Default"),
+            ("When the audio is foreign", "Smart"),
+            ("Always", "Always"),
+            ("Only forced", "OnlyForced"),
+            ("Never", "None"),
+        ],
     );
-    let p = &mut cfg.player;
+    preference(
+        ui,
+        cx,
+        "Preferred language",
+        "",
+        "SubtitleLanguagePreference",
+        &LANGUAGES,
+    );
+    let p = &mut cx.cfg.player;
     row(ui, "Size", "", |ui| {
         ui.add(
             Slider::new(&mut p.sub_scale, 0.4..=3.0)

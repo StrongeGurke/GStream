@@ -161,6 +161,12 @@ impl Session {
                 "favorites".into(),
                 true,
             ),
+            Route::History => (
+                View::Library(Box::new(Library::history())),
+                "History".into(),
+                String::new(),
+                false,
+            ),
             Route::Genre {
                 name,
                 parent,
@@ -377,6 +383,13 @@ impl Session {
 
     pub fn is_resolving(&self) -> bool {
         self.resolving.is_pending()
+    }
+
+    pub fn configure(&mut self, rt: &Rt, c: serde_json::Map<String, serde_json::Value>) {
+        self.me.configuration.clone_from(&c);
+        let client = self.client.clone();
+        self.edits
+            .push(rt.load(async move { client.set_configuration(&c).await }));
     }
 
     // --- Watched and favorite ---

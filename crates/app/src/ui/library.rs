@@ -35,6 +35,10 @@ struct Tab {
 
 pub struct Library {
     title: String,
+    /// Under which the chosen order is remembered, empty if it isn't.
+    key: String,
+    /// Tab whose remembered order was applied.
+    restored: Option<usize>,
     tabs: Vec<Tab>,
     tab: usize,
     query: ItemQuery,
@@ -124,7 +128,10 @@ impl Library {
                 },
             )],
         };
-        Self::with_tabs(view.name.clone(), tabs, view.collection_type == "music")
+        Self {
+            key: view.id.clone(),
+            ..Self::with_tabs(view.name.clone(), tabs, view.collection_type == "music")
+        }
     }
 
     pub fn genre(name: &str, parent: &str, music: bool) -> Self {
@@ -180,13 +187,37 @@ impl Library {
             tab("Collections", "BoxSet", Art::Poster, &base),
             tab("Playlists", "Playlist", Art::Square, &base),
         ];
-        Self::with_tabs("Favorites".into(), tabs, false)
+        Self {
+            key: "favorites".into(),
+            ..Self::with_tabs("Favorites".into(), tabs, false)
+        }
+    }
+
+    pub fn history() -> Self {
+        let base = ItemQuery {
+            played: Some(true),
+            sort: SortBy::DatePlayed,
+            descending: true,
+            ..Default::default()
+        };
+        let tabs = vec![
+            tab("Everything", "Movie,Episode,Video", Art::Wide, &base),
+            tab("Movies", "Movie", Art::Poster, &base),
+            tab("Episodes", "Episode", Art::Wide, &base),
+            Tab {
+                list: true,
+                ..tab("Songs", "Audio", Art::Square, &base)
+            },
+        ];
+        Self::with_tabs("History".into(), tabs, false)
     }
 
     fn with_tabs(title: String, tabs: Vec<Tab>, music: bool) -> Self {
         let query = tabs[0].query.clone();
         Self {
             title,
+            key: String::new(),
+            restored: None,
             tabs,
             tab: 0,
             query,
@@ -197,6 +228,10 @@ impl Library {
             music,
             generation: 0,
         }
+    }
+
+    fn sort_key(&self) -> String {
+        format!("{}/{}", self.key, self.tabs[self.tab].name)
     }
 
     fn reset(&mut self) {
@@ -230,6 +265,12 @@ impl Library {
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if self.restored != Some(self.tab) {
+            self.restored = Some(self.tab);
+            if let Some((sort, descending)) = cx.cfg.sorting.get(&self.sort_key()) {
+                (self.query.sort, self.query.descending) = (*sort, *descending);
+            }
+        }
         let source = self.tabs[self.tab].source;
         let mut error = None;
         for l in self.pages.values_mut() {
@@ -372,7 +413,7 @@ impl Library {
         let active = usize::from(q.genre != base.genre)
             + usize::from(q.year.is_some())
             + usize::from(!q.rating.is_empty())
-            + usize::from(q.played.is_some())
+            + usize::from(q.played != base.played)
             + usize::from(q.favorite != base.favorite);
         let label = if active > 0 {
             format!("{}  Filters · {active}", icon::FUNNEL)
@@ -432,6 +473,12 @@ impl Library {
             && let Some(Ok(items)) = self.simple.take()
         {
             cx.act(Action::PlayQueue { items, index: 0 });
+        }
+        if (self.query.sort, self.query.descending) != (before.sort, before.descending)
+            && !self.key.is_empty()
+        {
+            let order = (self.query.sort, self.query.descending);
+            cx.cfg.sorting.insert(self.sort_key(), order);
         }
         if self.query != before {
             self.reset();

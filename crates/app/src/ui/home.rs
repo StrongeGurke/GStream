@@ -3,7 +3,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use gstream_api::Error;
-use gstream_api::models::{Item, Kind};
+use gstream_api::models::{Item, Kind, Recommendation};
 
 use super::widgets::{Art, carousel, failed, layout, pill, runtime, shadowed, spinner};
 use crate::cx::{Action, Cx, Route};
@@ -18,6 +18,7 @@ pub struct Home {
     resume: Load<Vec<Item>>,
     next_up: Load<Vec<Item>>,
     latest: Vec<(Item, Load<Vec<Item>>)>,
+    recommended: Load<Vec<Recommendation>>,
     // Shown until the refreshed lists arrive, so rows don't flicker.
     shown: (Vec<Item>, Vec<Item>),
     epoch: Option<u64>,
@@ -37,6 +38,10 @@ impl Home {
     fn load(&mut self, cx: &Cx) {
         let c = cx.client.clone();
         self.spotlight = cx.rt.load(async move { c.spotlight().await });
+        if cx.views.iter().any(|v| v.collection_type == "movies") {
+            let c = cx.client.clone();
+            self.recommended = cx.rt.load(async move { c.recommendations().await });
+        }
         self.latest = cx
             .views
             .iter()
@@ -71,6 +76,7 @@ impl Home {
         if let Some(Ok(v)) = self.next_up.take() {
             self.shown.1 = v;
         }
+        self.recommended.poll();
         for (_, l) in &mut self.latest {
             l.poll();
         }
@@ -114,6 +120,11 @@ impl Home {
                             }
                         });
                         carousel(ui, cx, &format!("Latest in {}", view.name), items, art);
+                    }
+                }
+                for r in self.recommended.ready().into_iter().flatten() {
+                    if let Some(title) = reason(r) {
+                        carousel(ui, cx, &title, &r.items, Art::Poster);
                     }
                 }
                 ui.add_space(50.0);
@@ -311,4 +322,19 @@ pub fn facts(i: &Item) -> String {
     }
     out.retain(|s| !s.is_empty());
     out.join("  ·  ")
+}
+
+/// Heading of a recommendation row; the server decides which kinds there are.
+fn reason(r: &Recommendation) -> Option<String> {
+    let base = &r.baseline_item_name;
+    if base.is_empty() {
+        return None;
+    }
+    Some(match r.recommendation_type.as_str() {
+        "SimilarToRecentlyPlayed" => format!("Because you watched {base}"),
+        "SimilarToLikedItem" => format!("Because you like {base}"),
+        "HasDirectorFromRecentlyPlayed" | "HasLikedDirector" => format!("Directed by {base}"),
+        "HasActorFromRecentlyPlayed" | "HasLikedActor" => format!("With {base}"),
+        _ => return None,
+    })
 }

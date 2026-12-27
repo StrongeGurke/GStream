@@ -512,6 +512,7 @@ impl App {
                     self.rt.spawn(async move { drop(c.logout().await) });
                     self.ask_login(None);
                 }
+                Action::Configure(c) => session.configure(&self.rt, c),
                 Action::CheckUpdates => {
                     self.update_asked = true;
                     self.update = check_update(&self.rt);

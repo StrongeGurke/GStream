@@ -10,7 +10,7 @@ use crate::models::*;
 const LIST_FIELDS: &str = "PrimaryImageAspectRatio,ChildCount";
 const DETAIL_KINDS: &str = "Primary,Backdrop,Thumb,Logo";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SortBy {
     Name,
     DateAdded,
@@ -238,6 +238,17 @@ impl Client {
         .build(self.user_query());
         q.push(("imageTypes", "Backdrop".into()));
         Ok(self.get::<ItemList>("/Items", &q).await?.items)
+    }
+
+    /// Movies picked by the server because of what was watched and liked.
+    pub async fn recommendations(&self) -> Result<Vec<Recommendation>> {
+        let mut q = self.user_query();
+        q.extend([
+            ("categoryLimit", "4".into()),
+            ("itemLimit", "16".into()),
+            ("fields", LIST_FIELDS.into()),
+        ]);
+        self.get("/Movies/Recommendations", &q).await
     }
 
     pub async fn seasons(&self, series: &str) -> Result<Vec<Item>> {

@@ -23,6 +23,7 @@ pub enum Route {
     Studio(String, String),
     Search,
     Favorites,
+    History,
     LiveTv,
     Settings,
     NowPlaying,
@@ -68,6 +69,8 @@ pub enum Action {
     SwitchAccount(usize),
     AddAccount,
     SignOut,
+    /// Save the user's preferences on the server.
+    Configure(serde_json::Map<String, serde_json::Value>),
     CheckUpdates,
     ToggleFullscreen,
     ToggleStats,

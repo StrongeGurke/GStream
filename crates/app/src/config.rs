@@ -1,8 +1,9 @@
 //! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gstream_api::DeviceInfo;
+use gstream_api::{DeviceInfo, SortBy};
 use gstream_player::{PlayerOptions, Quality};
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +47,8 @@ pub struct Config {
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
     pub check_updates: bool,
+    /// Chosen order per library and tab.
+    pub sorting: BTreeMap<String, (SortBy, bool)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +78,7 @@ impl Default for Config {
             reduce_motion: false,
             start_fullscreen: false,
             check_updates: true,
+            sorting: BTreeMap::new(),
         }
     }
 }

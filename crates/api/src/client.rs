@@ -185,6 +185,18 @@ impl Client {
         self.get("/Users/Me", &[]).await
     }
 
+    /// Saves language and subtitle preferences, which apply to all of the user's clients.
+    pub async fn set_configuration(&self, c: &serde_json::Map<String, Value>) -> Result<()> {
+        let body = Value::Object(c.clone());
+        self.send(
+            Method::POST,
+            "/Users/Configuration",
+            &self.user_query(),
+            Some(body),
+        )
+        .await
+    }
+
     pub async fn logout(&self) -> Result<()> {
         self.send(Method::POST, "/Sessions/Logout", &[], None).await
     }

@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UP = "https://demo.jellyfin.org/stable"
 T = 10_000_000
+PREFS = {}
 SRT = "".join(f"{i+1}\n00:{i*4//60:02}:{i*4%60:02},000 --> 00:{(i*4+3)//60:02}:{(i*4+3)%60:02},500\nSubtitle line {i+1}\n\n" for i in range(200))
 
 
@@ -39,11 +40,16 @@ def extra(path, body):
         return {"Items": p, "TotalRecordCount": len(p), "StartIndex": 0}
     if path.startswith("/LiveTv/"):
         return {"Items": [], "TotalRecordCount": 0, "StartIndex": 0}
+    if path.startswith("/Users/Configuration"):  # never touch the shared demo account
+        PREFS.update(json.loads(body))
+        return b""
     if path.startswith("/mock.srt"):
         return SRT.encode()
 
 
 def patch(path, v):
+    if path.startswith("/Users/Me"):
+        v["Configuration"].update(PREFS)
     if path.startswith("/UserViews"):
         v["Items"].append({"Id": "livetv", "Name": "Live TV", "Type": "UserView", "CollectionType": "livetv", "UserData": {}})
     if re.match(r"/Items/\w+/PlaybackInfo", path):
