@@ -131,7 +131,7 @@ impl Default for PlayerOptions {
             sub_background: false,
             sub_font: String::new(),
             sub_bold: false,
-            sub_outline: 1.65,
+            sub_outline: 1.75,
             sub_override: false,
         }
     }

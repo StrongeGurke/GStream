@@ -849,6 +849,8 @@ impl App {
             };
             let mut cx = session.cx(&mut env, None);
             if !v.show(ui, &mut cx) {
+                // "Continue reading" and progress bars follow.
+                cx.act(Action::Changed(None));
                 self.viewer = None;
                 if is_fullscreen(&ctx) {
                     self.set_fullscreen(&ctx, false);

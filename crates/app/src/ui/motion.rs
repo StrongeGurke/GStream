@@ -46,6 +46,8 @@ pub struct Growth {
     /// Follows the content's size, so late content doesn't make the panel jump.
     size: Vec2,
     seen: f64,
+    /// Number of the last frame that showed it. Time says nothing, as an idle app draws nothing.
+    frame: u64,
 }
 
 impl Growth {
@@ -56,6 +58,7 @@ impl Growth {
             full: None,
             size: Vec2::ZERO,
             seen: 0.0,
+            frame: 0,
         }
     }
 
@@ -65,6 +68,7 @@ impl Growth {
         // Several passes of the same frame count once.
         let dt = if now == self.seen { 0.0 } else { dt };
         self.seen = now;
+        self.frame = ctx.cumulative_frame_nr();
         let goal = if open { FULL } else { 0.0 };
         if still() {
             self.k = Spring::at(goal);
@@ -207,11 +211,11 @@ impl<'a> Menu<'a> {
         };
         let (ctx, id) = (self.ctx, self.id);
         let key = id.with("growth");
-        let now = ctx.input(|i| i.time);
+        let frame = ctx.cumulative_frame_nr();
         let mut grow = ctx
             .data(|d| d.get_temp::<Growth>(key))
             // Its button was out of sight in between.
-            .filter(|g| now - g.seen < 0.3);
+            .filter(|g| frame <= g.frame + 1);
         let mut add = Some(add);
         let shown = self.popup.frame(Frame::NONE).width(self.width).show(|ui| {
             let g = grow.get_or_insert_with(|| Growth::new(self.button));

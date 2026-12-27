@@ -1364,7 +1364,10 @@ fn edit_row<R>(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let handle = movable.then(|| {
-                let (r, handle) = ui.allocate_exact_size(vec2(26.0, 58.0), Sense::click_and_drag());
+                let (r, _) = ui.allocate_exact_size(vec2(26.0, 58.0), Sense::hover());
+                // Automatic ids contain the position, which changes while dragging.
+                let own = egui::Id::unique(("edit-handle", id));
+                let handle = ui.interact(r, own, Sense::click_and_drag());
                 let color = if handle.hovered() || handle.dragged() {
                     TEXT
                 } else {

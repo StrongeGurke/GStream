@@ -58,7 +58,7 @@ async fn collect(c: Client) -> Result<Numbers, Error> {
 /// Hours of everything that was played, counting repeats.
 fn hours(items: &[Item]) -> f64 {
     let times = |i: &Item| f64::from(i.user_data.play_count.max(1));
-    items.iter().map(|i| i.runtime() * times(i)).sum::<f64>() / 3600.0
+    items.iter().map(|i| i.runtime() * times(i)).sum::<f64>().max(0.0) / 3600.0
 }
 
 fn genres(items: &[&[Item]]) -> Vec<(String, usize)> {

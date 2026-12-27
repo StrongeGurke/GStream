@@ -966,7 +966,8 @@ impl Reading {
         } else if r {
             turn = Some(self.at + 1);
         }
-        let done = self.ticks().0 / 100_000;
+        let read = self.at as f32 + self.inside;
+        let done = (read / (last + 1) as f32 * 100.0) as u32;
         let sub = format!("{}  ·  {done}%", chapter.title);
         let title = self.item.name.clone();
         let close = top_bar(ui, rect, bars, &title, &sub, |ui| {

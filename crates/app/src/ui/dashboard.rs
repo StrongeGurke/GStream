@@ -229,7 +229,7 @@ impl Island {
                 if tile(ui, half, icon::CHART_BAR, "Statistics", hours, false) {
                     cx.go(Route::Stats);
                 }
-                let status = "Playback and permissions";
+                let status = "Find playback issues";
                 if tile(ui, half, icon::STETHOSCOPE, "Check server", status, false) {
                     cx.go(Route::Analyzer);
                 }

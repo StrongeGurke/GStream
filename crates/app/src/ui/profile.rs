@@ -21,11 +21,11 @@ pub struct Profile {
 }
 
 /// Name in the profile, title and explanation.
-const SWITCHES: [(&str, &str, &str); 4] = [
+const SWITCHES: [(&str, &str, &str); 3] = [
     (
         "HidePlayedInLatest",
         "Hide watched titles in “Latest”",
-        "Saved in your Jellyfin profile, like the next three.",
+        "Saved in your Jellyfin profile, like the next two.",
     ),
     (
         "RememberAudioSelections",
@@ -36,11 +36,6 @@ const SWITCHES: [(&str, &str, &str); 4] = [
         "RememberSubtitleSelections",
         "Remember the subtitles of a series",
         "",
-    ),
-    (
-        "DisplayMissingEpisodes",
-        "Show missing episodes",
-        "Episodes that exist but aren't on the server.",
     ),
 ];
 
