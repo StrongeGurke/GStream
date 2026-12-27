@@ -22,7 +22,7 @@ the screen. True black for OLED displays, with a navigation island that grows, s
 ## Install
 
 1. Download `GStream-…-setup-x64.exe` from the [latest release](https://github.com/StrongeGurke/GStream/releases/latest) and run it. No administrator rights needed.
-2. Enter the address of your Jellyfin server and sign in with your password or Quick Connect.
+2. The setup inside the app connects to your Jellyfin server, checks your graphics card and suggests settings. You can skip it.
 
 There is also a portable zip: unpack it and start `GStream.exe`.
 
@@ -36,6 +36,7 @@ download with `SHA256SUMS.txt` in the release.
 **Video**
 - Direct play first: your server only transcodes when you limit the quality or a file needs it
 - GPU decoding through D3D11VA, NVDEC or Vulkan, with software decoding as fallback
+- **Detect & Optimize** asks the graphics driver what it can decode and picks a profile: Power Efficient, Balanced or Quality
 - HDR output, high-quality scaling, optional NVIDIA and Intel driver upscaling
 - Audio and subtitle tracks, subtitle style and delay, playback speed, chapters, versions
 - Timeline previews, skip intro and credits, next episode
@@ -43,6 +44,7 @@ download with `SHA256SUMS.txt` in the release.
 
 **Library**
 - Movies, shows, music, collections, playlists, people, genres, favorites
+- Recommendations, watch history
 - Search, sorting and filters, resume, watched state, playlist editing
 - Music queue with shuffle, repeat and lyrics
 - Live TV with guide and recordings
@@ -53,6 +55,11 @@ download with `SHA256SUMS.txt` in the release.
 - Windows media keys and media overlay
 - Several servers and accounts
 
+**Light on your PC**
+- No drawing while nothing moves, no background service
+- Artwork leaves memory when the window is hidden, the player when nothing plays
+- Respects reduced motion and text size from Windows
+
 The defaults are meant to be right: GStream picks the decoder and the rendering quality for your graphics
 card. Everything can be changed under **Settings → Video & GPU**.
 
@@ -62,7 +69,7 @@ card. Everything can be changed under **Settings → Video & GPU**.
 - No offline downloads and no server administration.
 - GStream decodes video. If a stream has to be converted, your Jellyfin server does that.
 
-This is a first release. It was developed on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
+The full list is in [docs/FEATURES.md](docs/FEATURES.md). GStream is developed by StrongeGurke. It was built on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
 not been tested yet, and neither have HDR displays or Live TV with a real tuner. Reports are welcome.
 
 ## Shortcuts
@@ -84,7 +91,11 @@ GStream talks to your Jellyfin server and, if update checks are on, to the GitHu
 telemetry. Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
 are not stored.
 
-Settings are in `%APPDATA%\GStream`, image cache and log in `%LOCALAPPDATA%\GStream`. The uninstaller can remove them.
+Settings are in `%APPDATA%\GStream`, image cache and log in `%LOCALAPPDATA%\GStream`.
+
+**Settings → Data** shows what is stored and clears it. From there you can also remove only the app, or the app
+with everything it has stored. The diagnostic report for bug reports leaves out names, addresses and ids, and you
+see it before you share it.
 
 ## Build
 

@@ -900,6 +900,7 @@ impl App {
             let since = self.hidden_since.get_or_insert_with(Instant::now).elapsed();
             if !self.asleep && since >= SLEEP_AFTER {
                 self.asleep = true;
+                log::debug!("hidden, releasing textures");
                 self.images.release();
                 // Textures are freed by painting, so paint one last, empty frame.
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
