@@ -446,7 +446,7 @@ pub fn input(
         .frame(egui::Frame::NONE)
         .font(regular(15.0))
         .align(eframe::egui::Align2::LEFT_CENTER);
-    let r = ui.put(rect.shrink2(vec2(16.0, 6.0)), edit);
+    let r = ui.place(rect.shrink2(vec2(16.0, 6.0)), edit);
     r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, hint));
     r
 }
@@ -1232,6 +1232,19 @@ pub fn page_title(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(display(34.0)));
 }
 
+/// Space the mini player takes at the bottom of the window.
+pub fn set_covered(ctx: &egui::Context, height: f32) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("covered-bottom"), height));
+}
+
+/// Closes a scrolling page so that its last row can be moved clear of the mini player.
+pub fn page_end(ui: &mut Ui) {
+    let covered = ui
+        .data(|d| d.get_temp(Id::unique("covered-bottom")))
+        .unwrap_or(0.0_f32);
+    ui.add_space(54.0 + covered);
+}
+
 /// Scrollable page body with margins. All simple pages use this.
 pub fn page(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui)) {
     ScrollArea::vertical()
@@ -1242,9 +1255,10 @@ pub fn page(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl F
                 left: theme::MARGIN as i8,
                 right: theme::MARGIN as i8,
                 top: theme::TOP as i8,
-                bottom: 60,
+                bottom: 0,
             };
             egui::Frame::NONE.inner_margin(margin).show(ui, add);
+            page_end(ui);
         });
 }
 

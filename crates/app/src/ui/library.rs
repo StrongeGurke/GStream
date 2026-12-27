@@ -309,7 +309,7 @@ impl Library {
                     left: theme::MARGIN as i8,
                     right: theme::MARGIN as i8,
                     top: theme::TOP as i8,
-                    bottom: 60,
+                    bottom: 0,
                 };
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     self.header(ui, cx, paged);
@@ -337,6 +337,7 @@ impl Library {
                         spinner(ui);
                     }
                 });
+                super::widgets::page_end(ui);
             });
         let by_name = self.query.sort == SortBy::Name && !self.query.descending;
         if paged

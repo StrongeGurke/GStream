@@ -75,7 +75,8 @@ impl Login {
                         Color32::WHITE,
                     );
                     ui.add_space(10.0);
-                    ui.allocate_ui(vec2(width, 0.0), |ui| {
+                    let left = egui::Layout::top_down(egui::Align::Min);
+                    ui.allocate_ui_with_layout(vec2(width, 0.0), left, |ui| {
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing.y = 10.0;
                         done = self.form(ui, rt, cfg, width);

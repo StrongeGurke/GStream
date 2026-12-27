@@ -40,7 +40,9 @@ impl Home {
         self.spotlight = cx.rt.load(async move { c.spotlight().await });
         if cx.views.iter().any(|v| v.collection_type == "movies") {
             let c = cx.client.clone();
-            self.recommended = cx.rt.load(async move { c.recommendations().await });
+            self.recommended = cx
+                .rt
+                .load(async move { c.recommendations().await.map(worthwhile) });
         }
         self.latest = cx
             .views
@@ -127,7 +129,7 @@ impl Home {
                         carousel(ui, cx, &title, &r.items, Art::Poster);
                     }
                 }
-                ui.add_space(50.0);
+                super::widgets::page_end(ui);
             });
     }
 
@@ -230,7 +232,7 @@ impl Home {
         // Page dots.
         if items.len() > 1 {
             let mut x = rect.right() - MARGIN - items.len() as f32 * 18.0;
-            for i in 0..items.len() {
+            for (i, item) in items.iter().enumerate() {
                 let on = ui
                     .ctx()
                     .animate_bool(ui.scope_id().with(("dot", i)), i == self.hero);
@@ -246,6 +248,11 @@ impl Home {
                         Sense::click(),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand);
+                super::widgets::focus_ring(&p, &r, dot, 4.0);
+                let label = format!("Show {}", item.name);
+                r.widget_info(|| {
+                    eframe::egui::WidgetInfo::labeled(eframe::egui::Role::Button, true, &label)
+                });
                 if r.clicked() {
                     (self.previous, self.hero, self.hero_since) = (self.hero, i, now);
                 }
@@ -337,4 +344,49 @@ fn reason(r: &Recommendation) -> Option<String> {
         "HasActorFromRecentlyPlayed" | "HasLikedActor" => format!("With {base}"),
         _ => return None,
     })
+}
+
+/// Every title once, and only rows with enough to choose from.
+fn worthwhile(mut rows: Vec<Recommendation>) -> Vec<Recommendation> {
+    let mut seen = std::collections::HashSet::new();
+    rows.retain_mut(|r| {
+        r.items.retain(|i| !seen.contains(&i.id));
+        let keep = r.items.len() >= 3 && reason(r).is_some();
+        if keep {
+            seen.extend(r.items.iter().map(|i| i.id.clone()));
+        }
+        keep
+    });
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recommendations_do_not_repeat() {
+        let row = |ids: &[&str]| Recommendation {
+            items: ids
+                .iter()
+                .map(|id| Item {
+                    id: (*id).into(),
+                    ..Item::default()
+                })
+                .collect(),
+            recommendation_type: "SimilarToRecentlyPlayed".into(),
+            baseline_item_name: "X".into(),
+        };
+        let rows = worthwhile(vec![
+            row(&["a"]),
+            row(&["a", "b", "c"]),
+            row(&["a", "b", "d"]),
+            row(&["c", "d", "e", "f"]),
+        ]);
+        let ids: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|r| r.items.iter().map(|i| i.id.as_str()).collect())
+            .collect();
+        assert_eq!(ids, [vec!["a", "b", "c"], vec!["d", "e", "f"]]);
+    }
 }

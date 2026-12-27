@@ -8,7 +8,8 @@ win() { powershell -NoProfile -c "Add-Type -Name U -Namespace N -MemberDefinitio
 echo "== ${1:-perf} $(git rev-parse --short HEAD)"
 $D stop; $D start; win 9; sleep 3
 m "home idle"
-win 6; sleep 1; m "home minimized" 6; win 9
+# Resources are released 8 seconds after the window was hidden.
+win 6; sleep 10; m "home minimized" 6; win 9
 $D do "click 480 41" "sleep 3"; m "library idle" 6
 ( for i in 1 2 3 4 5; do echo "click 400 41" >> target/mock/input; sleep 1; echo "click 515 41" >> target/mock/input; sleep 1; done ) & m "navigation" 9; wait
 $D do "click 340 330" "sleep 2" "click 350 604" "sleep 7" "move 700 400"; m "video, controls" 6

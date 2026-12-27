@@ -217,3 +217,26 @@ pub fn hide_window(hwnd: *mut c_void) {
     // SAFETY: our own window, called on its thread.
     unsafe { ShowWindow(hwnd, SW_HIDE) };
 }
+
+/// Text size from the accessibility settings of Windows, 1 to 2.25.
+pub fn text_scale() -> f32 {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let (key, name) = (
+        wide(r"Software\Microsoft\Accessibility"),
+        wide("TextScaleFactor"),
+    );
+    let (mut percent, mut size) = (100u32, 4u32);
+    // SAFETY: NUL-terminated names and a buffer of the size of a DWORD.
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut percent).cast(),
+            &raw mut size,
+        )
+    };
+    percent.clamp(100, 225) as f32 / 100.0
+}

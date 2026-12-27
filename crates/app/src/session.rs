@@ -27,7 +27,7 @@ enum View {
     Detail(Box<Detail>),
     Search(Box<Search>),
     Live(Box<Live>),
-    Settings(Settings),
+    Settings(Box<Settings>),
     NowPlaying(NowPlaying),
 }
 
@@ -194,7 +194,7 @@ impl Session {
                 false,
             ),
             Route::Settings => (
-                View::Settings(Settings::default()),
+                View::Settings(Box::default()),
                 "Settings".into(),
                 String::new(),
                 false,

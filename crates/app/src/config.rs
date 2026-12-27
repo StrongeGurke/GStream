@@ -128,6 +128,12 @@ impl Config {
         if first_run {
             cfg.setup = Some(0);
             cfg.reduce_motion = !crate::system::animations();
+            // The closest size on offer that is large enough.
+            let text = crate::system::text_scale();
+            cfg.ui_scale = [1.0, 1.1, 1.25, 1.5]
+                .into_iter()
+                .find(|s| *s >= text)
+                .unwrap_or(1.75);
         }
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
         cfg.volume = cfg.volume.clamp(0.0, 150.0);

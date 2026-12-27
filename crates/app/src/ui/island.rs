@@ -246,6 +246,8 @@ impl Island {
         let screen = ctx.content_rect();
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
         let still = cx.cfg.reduce_motion;
+        // Whoever navigates by keyboard needs to see where the focus goes.
+        self.compact &= !ctx.input(|i| i.key_pressed(egui::Key::Tab));
         let toast = self.toast_showing(now);
         let mode = self.pick_mode(toast, place, pb.is_audio());
         if mode != self.mode {

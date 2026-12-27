@@ -109,7 +109,7 @@ impl Search {
                         .collect();
                     carousel(ui, cx, title, &items, art);
                 }
-                ui.add_space(40.0);
+                super::widgets::page_end(ui);
             });
     }
 

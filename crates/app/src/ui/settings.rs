@@ -44,7 +44,7 @@ impl Settings {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         let before = cx.cfg.clone();
         w::page(ui, "settings", |ui| {
-            ui.set_max_width(860.0);
+            ui.set_max_width(ui.available_width().min(860.0));
             page_title(ui, "Settings");
             ui.horizontal_wrapped(|ui| {
                 for (s, name) in [
@@ -90,27 +90,34 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
     egui::Frame::NONE
         .fill(theme::SURFACE)
         .corner_radius(18.0)
-        .inner_margin(egui::Margin::symmetric(20, 13))
+        .inner_margin(egui::Margin::symmetric(20, 10))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.set_min_height(34.0);
-                let text_width = ui.available_width() * 0.62;
-                ui.allocate_ui(egui::vec2(text_width, 34.0), |ui| {
-                    ui.set_width(text_width);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 3.0;
-                        if hint.is_empty() {
-                            ui.add_space(8.0);
-                        }
-                        w::wrapped(ui, title, semibold(14.5), TEXT);
-                        if !hint.is_empty() {
-                            w::wrapped(ui, hint, regular(12.5), MUTED);
-                        }
-                    });
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
-            });
+            // Measured first, so that text of any length is centered next to its control.
+            let width = ui.available_width();
+            let text_width = width * 0.62;
+            let measure = |text: &str, font| {
+                w::layout(ui.painter(), text, font, TEXT, text_width, usize::MAX)
+                    .size()
+                    .y
+            };
+            let gap = 3.0;
+            let mut text = measure(title, semibold(14.5));
+            if !hint.is_empty() {
+                text += gap + measure(hint, regular(12.5));
+            }
+            let size = egui::vec2(width, text.max(42.0));
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let at = egui::pos2(rect.left(), rect.center().y - text / 2.0);
+            let left = egui::Rect::from_min_size(at, egui::vec2(text_width, text));
+            let mut labels = ui.new_child(egui::UiBuilder::new().max_rect(left));
+            labels.spacing_mut().item_spacing.y = gap;
+            w::wrapped(&mut labels, title, semibold(14.5), TEXT);
+            if !hint.is_empty() {
+                w::wrapped(&mut labels, hint, regular(12.5), MUTED);
+            }
+            let right = rect.with_min_x(left.right());
+            let center = egui::Layout::right_to_left(egui::Align::Center);
+            control(&mut ui.new_child(egui::UiBuilder::new().max_rect(right).layout(center)));
         });
 }
 

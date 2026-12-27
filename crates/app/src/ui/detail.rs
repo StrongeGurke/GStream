@@ -208,7 +208,7 @@ impl Detail {
                     Kind::Photo => photo(ui, cx, &item),
                     _ => self.title_page(ui, cx, &item),
                 }
-                ui.add_space(50.0);
+                super::widgets::page_end(ui);
             });
     }
 

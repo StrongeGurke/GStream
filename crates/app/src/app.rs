@@ -85,6 +85,11 @@ pub struct App {
     driver: crate::drive::Driver,
 }
 
+fn mini_size(window: Rect) -> egui::Vec2 {
+    let width = (window.width() * 0.3).clamp(280.0, 420.0);
+    vec2(width, width * 9.0 / 16.0)
+}
+
 impl App {
     pub fn new(
         cc: &eframe::CreationContext,
@@ -403,8 +408,7 @@ impl App {
             return self.video_in(ui, session);
         }
         let screen = ui.max_rect();
-        let width = (screen.width() * 0.3).clamp(280.0, 420.0);
-        let size = vec2(width, width * 9.0 / 16.0);
+        let size = mini_size(screen);
         let rect = Rect::from_min_size(screen.max - size - vec2(24.0, 24.0), size);
         Area::new(Id::unique("mini"))
             .order(Order::Middle)
@@ -500,7 +504,10 @@ impl App {
                     self.island.on_scroll(f32::MAX);
                     session.go(r);
                 }
-                Action::Back => session.back(),
+                Action::Back => {
+                    self.island.on_scroll(f32::MAX);
+                    session.back();
+                }
                 Action::Play {
                     item,
                     from_start,
@@ -814,6 +821,12 @@ impl App {
 
         let video = self.pb.is_video();
         let covered = video && self.place != Place::Mini;
+        let mini = if video && !covered {
+            mini_size(ui.max_rect()).y
+        } else {
+            0.0
+        };
+        w::set_covered(&ctx, mini);
         if !covered {
             ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
             let mut env = Env {
