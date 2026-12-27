@@ -1,5 +1,7 @@
+pub mod dashboard;
 pub mod detail;
 pub mod dialogs;
+pub mod hardware;
 pub mod home;
 pub mod island;
 pub mod library;

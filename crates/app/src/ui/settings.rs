@@ -2,6 +2,7 @@ use eframe::egui::{self, RichText, Slider, Ui};
 use egui_phosphor::regular as icon;
 use gstream_player::{HwDecoder, Quality, Upscaler};
 
+use super::hardware::Optimizer;
 use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
 use crate::config::{Config, SkipMode};
@@ -23,19 +24,20 @@ enum Section {
 #[derive(Default)]
 pub struct Settings {
     section: Section,
+    optimizer: Optimizer,
 }
 
 /// What `Quality: Automatic` means on this machine.
 pub fn auto_quality(cx_gpus: &[crate::cx::Gpu]) -> Quality {
     match cx_gpus.iter().find(|g| g.active).or(cx_gpus.first()) {
-        Some(g) if g.discrete => Quality::High,
         Some(_) => Quality::Balanced,
         None => Quality::Fast,
     }
 }
 
 impl Settings {
-    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
+    /// `decoder` describes what the last video used.
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         let before = cx.cfg.clone();
         w::page(ui, "settings", |ui| {
             ui.set_max_width(860.0);
@@ -58,7 +60,10 @@ impl Settings {
             ui.add_space(14.0);
             match self.section {
                 Section::Playback => playback(ui, cx.cfg),
-                Section::Video => video(ui, cx),
+                Section::Video => {
+                    self.optimizer.show(ui, cx.rt, cx.cfg);
+                    video(ui, cx, decoder);
+                }
                 Section::Audio => audio(ui, cx.cfg),
                 Section::Subtitles => subtitles(ui, cx.cfg),
                 Section::Interface => interface(ui, cx),
@@ -195,7 +200,7 @@ fn playback(ui: &mut Ui, cfg: &mut Config) {
     );
 }
 
-fn video(ui: &mut Ui, cx: &mut Cx) {
+fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
     let auto = auto_quality(cx.gpus);
     let gpus = cx.gpus;
     let cfg = &mut *cx.cfg;
@@ -212,6 +217,8 @@ fn video(ui: &mut Ui, cx: &mut Cx) {
             ("Software (CPU)", HwDecoder::Software),
         ],
     );
+    let used = decoder.unwrap_or("Play a video to see which decoder it really uses.");
+    row(ui, "Last used decoder", used, |_| {});
     let auto_name = match auto {
         Quality::High => "Automatic (High)",
         Quality::Balanced => "Automatic (Balanced)",
@@ -249,7 +256,7 @@ fn video(ui: &mut Ui, cx: &mut Cx) {
         row(
             ui,
             "Graphics card",
-            "Decodes and renders video. Applies after a restart.",
+            "Decodes and renders video. Applies to the next video.",
             |ui| {
                 let current = if cfg.player.adapter.is_empty() {
                     "System default"

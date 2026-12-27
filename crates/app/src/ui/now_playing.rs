@@ -314,7 +314,7 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
     }
 }
 
-fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
+pub fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
     let (mut jump, mut remove) = (None, None);
     ScrollArea::vertical()
         .id_salt("queue")

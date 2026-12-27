@@ -305,7 +305,7 @@ impl Session {
             View::Detail(v) => v.show(&mut body, cx),
             View::Search(v) => v.show(&mut body, cx, search),
             View::Live(v) => v.show(&mut body, cx),
-            View::Settings(v) => v.show(&mut body, cx),
+            View::Settings(v) => v.show(&mut body, cx, pb.decoder.as_deref()),
             View::NowPlaying(v) => v.show(&mut body, cx, pb),
         }
         self.pages.push(page);

@@ -2,7 +2,7 @@
 //!
 //! Commands are lines appended to the file named by `GSTREAM_DRIVE`:
 //! `click X Y`, `move X Y`, `down X Y`, `up X Y`, `right X Y`, `wheel DY`, `type TEXT`,
-//! `key [ctrl+|alt+|shift+]NAME`. Coordinates are UI points.
+//! `key [ctrl+|alt+|shift+]NAME`, `slow N` for N times slower animations. Coordinates are UI points.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -15,12 +15,21 @@ use eframe::egui::{
 /// Drawn frames, written to the file `frames` for `scripts/perf.ps1`.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 
-pub struct Driver(Option<Receiver<Vec<Event>>>);
+static SLOW: AtomicU64 = AtomicU64::new(1);
+
+pub struct Driver {
+    events: Option<Receiver<Vec<Event>>>,
+    /// Real time and slowed down time of the last frame.
+    clock: (f64, f64),
+}
 
 impl Driver {
     pub fn new(ctx: &Context) -> Self {
         let Some(path) = std::env::var_os("GSTREAM_DRIVE") else {
-            return Self(None);
+            return Self {
+                events: None,
+                clock: (0.0, 0.0),
+            };
         };
         // Lets the script find the right window.
         let _ = std::fs::write(
@@ -48,15 +57,26 @@ impl Driver {
                 std::thread::sleep(Duration::from_millis(60));
             }
         });
-        Self(Some(rx))
+        Self {
+            events: Some(rx),
+            clock: (0.0, 0.0),
+        }
     }
 
     /// One step per frame, like real input.
-    pub fn feed(&self, input: &mut RawInput) {
+    pub fn feed(&mut self, input: &mut RawInput) {
         FRAMES.fetch_add(1, Ordering::Relaxed);
-        if let Some(events) = self.0.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some(events) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
             input.focused = true;
             input.events.extend(events);
+        }
+        if self.events.is_some()
+            && let Some(t) = input.time
+        {
+            let passed = (t - self.clock.0) / SLOW.load(Ordering::Relaxed) as f64;
+            self.clock = (t, self.clock.1 + passed);
+            input.time = Some(self.clock.1);
+            input.predicted_dt /= SLOW.load(Ordering::Relaxed) as f32;
         }
     }
 }
@@ -96,6 +116,10 @@ fn parse(line: &str) -> Vec<Vec<Event>> {
             phase: TouchPhase::Move,
             modifiers: Modifiers::NONE,
         }]],
+        "slow" => {
+            SLOW.store(at.x.max(1.0) as u64, Ordering::Relaxed);
+            Vec::new()
+        }
         "type" => vec![vec![Event::Text(rest.to_owned())]],
         "key" => {
             let (mods, name) = rest.rsplit_once('+').unwrap_or(("", rest));

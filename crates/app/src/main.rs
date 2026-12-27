@@ -6,6 +6,7 @@ mod config;
 mod cx;
 #[cfg(debug_assertions)]
 mod drive;
+mod hardware;
 mod images;
 mod playback;
 mod resolve;

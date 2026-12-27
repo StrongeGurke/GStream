@@ -80,11 +80,20 @@ impl DialogState {
                     });
                 });
                 ui.add_space(6.0);
-                self.body(ui, cx, pb, sync);
-                if let Some(e) = &self.error {
-                    w::wrapped(ui, e, regular(13.0), RED);
-                }
+                self.content(ui, cx, pb, sync)
             });
+        if matches!(modal.inner, Step::Open) && (close || modal.should_close()) {
+            return Step::Close;
+        }
+        modal.inner
+    }
+
+    /// Everything below the title.
+    pub fn content(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, sync: &Sync) -> Step {
+        self.body(ui, cx, pb, sync);
+        if let Some(e) = &self.error {
+            w::wrapped(ui, e, regular(13.0), RED);
+        }
         self.fresh = false;
         match self.action.take() {
             Some(Ok(message)) => {
@@ -96,14 +105,10 @@ impl DialogState {
             Some(Err(e)) => self.error = Some(e.to_string()),
             None => {}
         }
-        if close || modal.should_close() {
-            Step::Close
-        } else {
-            Step::Open
-        }
+        Step::Open
     }
 
-    fn title(&self) -> &str {
+    pub fn title(&self) -> &str {
         match &self.kind {
             Dialog::AddToPlaylist(_) => "Add to playlist",
             Dialog::AddToCollection(_) => "Add to collection",
@@ -270,44 +275,57 @@ impl DialogState {
                 again = pill(ui, icon::ARROW_CLOCKWISE, "Look again", false).clicked();
             }
             Load::Ready(list) => {
-                for s in list {
-                    ui.push_id(&s.id, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(icon::MONITOR).size(24.0).color(MUTED));
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.label(RichText::new(&s.device_name).font(semibold(14.5)));
-                                let now = s
-                                    .now_playing_item
-                                    .as_ref()
-                                    .map(|i| labels(i).0)
-                                    .unwrap_or_else(|| s.client.clone());
-                                ui.label(RichText::new(now).size(12.5).color(MUTED));
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if let Some(i) = item {
-                                        if pill(ui, icon::PLAY, "Play", true).clicked() {
-                                            command = Some((s.id.clone(), "", Some(i.clone())));
-                                        }
-                                    } else if s.now_playing_item.is_some() {
-                                        for (g, tip, cmd) in [
-                                            (icon::STOP, "Stop", "Stop"),
-                                            (icon::SKIP_FORWARD, "Next", "NextTrack"),
-                                            (icon::PLAY_PAUSE, "Play or pause", "PlayPause"),
-                                            (icon::SKIP_BACK, "Previous", "PreviousTrack"),
-                                        ] {
-                                            if round(ui, g, tip, 36.0, true).clicked() {
-                                                command = Some((s.id.clone(), cmd, None));
+                let height = (ui.ctx().content_rect().height() - 260.0).clamp(120.0, 420.0);
+                ScrollArea::vertical()
+                    .max_height(height)
+                    .min_scrolled_height(height)
+                    .show(ui, |ui| {
+                        for s in list {
+                            ui.push_id(&s.id, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(icon::MONITOR).size(24.0).color(MUTED));
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.label(
+                                            RichText::new(&s.device_name).font(semibold(14.5)),
+                                        );
+                                        let now = s
+                                            .now_playing_item
+                                            .as_ref()
+                                            .map(|i| labels(i).0)
+                                            .unwrap_or_else(|| s.client.clone());
+                                        ui.label(RichText::new(now).size(12.5).color(MUTED));
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if let Some(i) = item {
+                                                if pill(ui, icon::PLAY, "Play", true).clicked() {
+                                                    command =
+                                                        Some((s.id.clone(), "", Some(i.clone())));
+                                                }
+                                            } else if s.now_playing_item.is_some() {
+                                                for (g, tip, cmd) in [
+                                                    (icon::STOP, "Stop", "Stop"),
+                                                    (icon::SKIP_FORWARD, "Next", "NextTrack"),
+                                                    (
+                                                        icon::PLAY_PAUSE,
+                                                        "Play or pause",
+                                                        "PlayPause",
+                                                    ),
+                                                    (icon::SKIP_BACK, "Previous", "PreviousTrack"),
+                                                ] {
+                                                    if round(ui, g, tip, 36.0, true).clicked() {
+                                                        command = Some((s.id.clone(), cmd, None));
+                                                    }
+                                                }
                                             }
-                                        }
-                                    }
-                                },
-                            );
-                        });
+                                        },
+                                    );
+                                });
+                            });
+                        }
                     });
-                }
                 again = pill(ui, icon::ARROW_CLOCKWISE, "Refresh", false).clicked();
             }
             Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),

@@ -1,19 +1,21 @@
-//! The Dynamic Island: navigation, search, messages and music controls in one morphing pill.
+//! The Dynamic Island: one pill that morphs between navigation, search, messages and panels.
 
 use std::collections::VecDeque;
 
 use eframe::egui::{
-    self, Area, Color32, Id, Key, Order, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    Vec2, pos2, vec2,
+    self, Area, Color32, Id, Order, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use gstream_api::models::Item;
 
-use super::now_playing::{seek_bar, transport};
+use super::dashboard::{PAD, face};
+use super::dialogs::DialogState;
 use super::widgets::{self as w, layout, line, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::playback::Playback;
-use crate::theme::{self, MUTED, Spring, TEXT, alpha, regular, semibold};
+use crate::sync::Sync;
+use crate::theme::{self, MUTED, Spring, TEXT, regular, semibold};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
@@ -21,8 +23,76 @@ enum Mode {
     Nav,
     Compact,
     Toast,
-    Music,
     Search,
+    Panel(Panel),
+}
+
+/// Contents of the expanded island.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Panel {
+    Profile,
+    Libraries,
+    Music,
+    Hosted,
+}
+
+impl Panel {
+    fn width(self) -> f32 {
+        match self {
+            Self::Libraries => 340.0,
+            _ => 440.0,
+        }
+    }
+}
+
+/// How long the old content takes to disappear while the shape is already changing.
+const LEAVE: f64 = 0.07;
+
+/// A picture that is part of several modes and travels between its places.
+#[derive(Default)]
+pub(super) struct Flyer {
+    /// Where the visible content wants it, set anew every frame.
+    pub slot: Option<Rect>,
+    now: Option<[Spring; 3]>,
+}
+
+impl Flyer {
+    /// Returns where to paint it and whether it just appeared.
+    /// It stays inside `bounds`, whose shape may change faster than the picture travels.
+    fn step(&mut self, dt: f32, still: bool, bounds: Rect) -> Option<(Rect, bool)> {
+        let Some(to) = self.slot.take() else {
+            self.now = None;
+            return None;
+        };
+        let goal = [to.center().x, to.center().y, to.width()];
+        let moving = match &mut self.now {
+            Some(s) if !still => {
+                let mut moving = false;
+                for (s, goal) in s.iter_mut().zip(goal) {
+                    moving |= s.step(goal, dt);
+                }
+                moving
+            }
+            _ => {
+                self.now = Some(goal.map(Spring::at));
+                false
+            }
+        };
+        let [x, y, size] = self.now?.map(|s| s.pos);
+        let room = bounds.shrink(size / 2.0 + 4.0);
+        let (x, y) = if moving && room.is_positive() {
+            (
+                x.clamp(room.left(), room.right()),
+                y.clamp(room.top(), room.bottom()),
+            )
+        } else {
+            (x, y)
+        };
+        Some((
+            Rect::from_center_size(pos2(x, y), Vec2::splat(size)),
+            moving,
+        ))
+    }
 }
 
 pub struct Island {
@@ -30,10 +100,24 @@ pub struct Island {
     height: Spring,
     mode: Mode,
     since: f64,
-    toasts: VecDeque<(String, &'static str)>,
+    /// Still visible while it fades out.
+    leaving: Option<Mode>,
+    pub(super) panel: Option<Panel>,
+    pub(super) hosted: Option<DialogState>,
+    /// The panel was opened from the dashboard, which is where "back" leads.
+    pub(super) from_profile: bool,
+    /// The panel was opened with the keyboard and wants the focus.
+    pub(super) by_key: bool,
+    pub(super) queue: bool,
+    pub(super) quick: bool,
+    pub(super) avatar: Flyer,
+    pub(super) art: Flyer,
+    /// Height of the current panel, known after its first frame.
+    panel_height: f32,
+    pub(super) toasts: VecDeque<(String, &'static str)>,
     toast_since: f64,
+    toast_live: bool,
     compact: bool,
-    music_open: bool,
     pub search: String,
     focus_search: bool,
     nav_width: f32,
@@ -61,10 +145,20 @@ impl Default for Island {
             height: Spring::at(36.0),
             mode: Mode::Compact,
             since: 0.0,
+            leaving: None,
+            panel: None,
+            hosted: None,
+            from_profile: false,
+            by_key: false,
+            queue: false,
+            quick: false,
+            avatar: Flyer::default(),
+            art: Flyer::default(),
+            panel_height: 200.0,
             toasts: VecDeque::new(),
             toast_since: 0.0,
+            toast_live: false,
             compact: false,
-            music_open: false,
             search: String::new(),
             focus_search: false,
             nav_width: 600.0,
@@ -87,9 +181,7 @@ impl Island {
 
     /// Replaces a message of the same kind right away, e.g. while turning the volume.
     pub fn flash(&mut self, text: String, glyph: &'static str, now: f64) {
-        if self.toasts.is_empty() {
-            self.toast_since = now;
-        }
+        self.toast_live = true;
         self.toasts.clear();
         self.toasts.push_back((text, glyph));
         self.toast_since = now - toast_seconds(&self.toasts[0].0) + 1.1;
@@ -108,79 +200,91 @@ impl Island {
         self.focus_search = true;
     }
 
-    fn pick_mode(&mut self, now: f64, place: &Place, audio: bool) -> Mode {
-        if let Some((text, _)) = self.toasts.front() {
+    fn toast_showing(&mut self, now: f64) -> bool {
+        while let Some((text, _)) = self.toasts.front() {
             let seconds = toast_seconds(text);
-            if self.mode != Mode::Toast && self.toast_since + seconds < now {
+            if !self.toast_live {
+                self.toast_live = true;
                 self.toast_since = now;
             }
             if now - self.toast_since < seconds {
-                return Mode::Toast;
+                return true;
             }
             self.toasts.pop_front();
-            if !self.toasts.is_empty() {
-                self.toast_since = now;
-                return Mode::Toast;
-            }
+            self.toast_live = false;
         }
-        self.music_open &= audio;
-        match () {
-            () if place.video => Mode::Hidden,
-            () if self.music_open => Mode::Music,
-            () if place.searching => Mode::Search,
-            () if self.compact => Mode::Compact,
-            () => Mode::Nav,
+        self.toast_live = false;
+        false
+    }
+
+    fn pick_mode(&mut self, toast: bool, place: &Place, audio: bool) -> Mode {
+        if place.video || (self.panel == Some(Panel::Music) && !audio) {
+            self.close();
+        }
+        match self.panel {
+            // Messages must not take away what somebody is working with.
+            Some(p) => {
+                self.compact = false;
+                Mode::Panel(p)
+            }
+            None if toast => Mode::Toast,
+            None if place.video => Mode::Hidden,
+            None if place.searching => Mode::Search,
+            None if self.compact => Mode::Compact,
+            None => Mode::Nav,
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, cx: &mut Cx, pb: &mut Playback, place: &Place) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        cx: &mut Cx,
+        pb: &mut Playback,
+        sync: &Sync,
+        place: &Place,
+    ) {
         let screen = ctx.content_rect();
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
-        let mode = self.pick_mode(now, place, pb.is_audio());
+        let still = cx.cfg.reduce_motion;
+        let toast = self.toast_showing(now);
+        let mode = self.pick_mode(toast, place, pb.is_audio());
         if mode != self.mode {
+            self.leaving = (!still).then_some(self.mode);
             self.mode = mode;
             self.since = now;
         }
-        if mode == Mode::Toast {
+        if toast {
             let end = self.toast_since + self.toasts.front().map_or(0.0, |t| toast_seconds(&t.0));
             ctx.request_repaint_after(std::time::Duration::from_secs_f64((end - now).max(0.02)));
         }
-
-        let max = screen.width() - 32.0;
-        let target = match mode {
-            Mode::Hidden => vec2(90.0, 0.0),
-            Mode::Nav => vec2(self.nav_width, 54.0),
-            Mode::Compact => {
-                let g = layout(
-                    &ctx.layer_painter(egui::LayerId::background()),
-                    place.title,
-                    semibold(13.5),
-                    TEXT,
-                    260.0,
-                    1,
-                );
-                vec2(
-                    g.size().x + 64.0 + if pb.is_audio() { 34.0 } else { 0.0 },
-                    38.0,
-                )
-            }
-            Mode::Toast => {
-                let text = self.toasts.front().map_or("", |t| t.0.as_str());
-                let g = layout(
-                    &ctx.layer_painter(egui::LayerId::background()),
-                    text,
-                    semibold(14.0),
-                    TEXT,
-                    560.0,
-                    2,
-                );
-                vec2(g.size().x + 74.0, g.size().y + 28.0)
-            }
-            Mode::Music => vec2(430.0, 198.0),
-            Mode::Search => vec2(560.0, 58.0),
+        let age = now - self.since;
+        if age >= LEAVE {
+            self.leaving = None;
+        }
+        let shown = self.leaving.unwrap_or(mode);
+        let audio = pb.is_audio();
+        let max = vec2(screen.width() - 32.0, screen.height() - 28.0);
+        let size_of = |mode: Mode| {
+            let measure = ctx.layer_painter(egui::LayerId::background());
+            let size = match mode {
+                Mode::Hidden => vec2(90.0, 0.0),
+                Mode::Nav => vec2(self.nav_width, 54.0),
+                Mode::Compact => {
+                    let g = layout(&measure, place.title, semibold(13.5), TEXT, 260.0, 1);
+                    vec2(g.size().x + 64.0 + if audio { 34.0 } else { 0.0 }, 38.0)
+                }
+                Mode::Toast => {
+                    let text = self.toasts.front().map_or("", |t| t.0.as_str());
+                    let g = layout(&measure, text, semibold(14.0), TEXT, 560.0, 2);
+                    vec2(g.size().x + 74.0, g.size().y + 28.0)
+                }
+                Mode::Search => vec2(560.0, 58.0),
+                Mode::Panel(p) => vec2(p.width(), self.panel_height),
+            };
+            size.min(max)
         };
-        let target = vec2(target.x.min(max), target.y);
-        let moving = if cx.cfg.reduce_motion {
+        let target = size_of(mode);
+        let moving = if still {
             (self.width, self.height) = (Spring::at(target.x), Spring::at(target.y));
             false
         } else {
@@ -188,7 +292,7 @@ impl Island {
             let b = self.height.step(target.y, dt);
             a || b
         };
-        if moving {
+        if moving || self.leaving.is_some() {
             ctx.request_repaint();
         }
         let size = vec2(self.width.pos.max(0.0), self.height.pos.max(0.0));
@@ -199,13 +303,33 @@ impl Island {
             pos2(screen.center().x - size.x / 2.0, screen.top() + 14.0),
             size,
         );
+        // Content belongs to the final size and hangs from the top edge, so it never jumps.
+        let content_size = size_of(shown);
+        let inner = Rect::from_min_size(
+            pos2(rect.center().x - content_size.x / 2.0, rect.top()),
+            content_size,
+        );
+        let opacity = match self.leaving {
+            _ if still => 1.0,
+            Some(_) => 1.0 - (age / LEAVE) as f32,
+            None => theme::ease_out((age - LEAVE) as f32 / 0.2),
+        };
+        if opacity < 1.0 {
+            ctx.request_repaint();
+        }
+        // Panels animate their elements on their own.
+        let t = if still {
+            f32::MAX
+        } else {
+            (age - LEAVE) as f32
+        };
         let layer = Area::new(Id::unique("island"))
             .order(Order::Foreground)
             .fixed_pos(rect.min)
             .constrain(false);
         let area = layer.show(ctx, |ui| {
             let (rect, body) = ui.allocate_exact_size(size, Sense::click());
-            let radius = (size.y / 2.0).min(30.0);
+            let radius = (size.y / 2.0).min(28.0);
             let p = ui.painter();
             let shadow = egui::Shadow {
                 offset: [0, 6],
@@ -217,7 +341,7 @@ impl Island {
             p.rect_filled(
                 rect,
                 radius,
-                Color32::from_rgba_unmultiplied(10, 10, 12, 246),
+                Color32::from_rgba_unmultiplied(10, 10, 12, 250),
             );
             p.rect_stroke(
                 rect,
@@ -225,34 +349,77 @@ impl Island {
                 Stroke::new(1.0, Color32::from_white_alpha(30)),
                 StrokeKind::Inside,
             );
-
-            // Content belongs to the target size and fades in once the shape is mostly there.
-            let inner = Rect::from_center_size(rect.center(), target);
+            let clip = rect.intersect(ui.clip_rect());
+            let top = ui.painter().with_clip_rect(clip);
+            let max_rect = match shown {
+                Mode::Panel(_) => inner.shrink(PAD).with_max_y(screen.bottom()),
+                _ => inner,
+            };
             let mut content = ui.new_child(
                 UiBuilder::new()
-                    .id_salt(("island", mode as u8))
-                    .max_rect(inner),
+                    .id_salt(("island", format!("{shown:?}")))
+                    .max_rect(max_rect),
             );
-            content.set_clip_rect(rect.intersect(ui.clip_rect()));
-            let t = if cx.cfg.reduce_motion {
-                1.0
-            } else {
-                theme::ease_out(((now - self.since) as f32 - 0.05) / 0.2)
-            };
-            content.set_opacity(t);
-            if t < 1.0 {
-                ctx.request_repaint();
+            content.set_clip_rect(clip);
+            if self.leaving.is_some() || !matches!(shown, Mode::Panel(_)) {
+                content.set_opacity(opacity);
             }
-            match mode {
+            let ui = &mut content;
+            match shown {
                 Mode::Hidden => {}
-                Mode::Nav => self.nav(&mut content, cx, pb, place),
-                Mode::Compact => self.small(&mut content, cx, pb, place),
-                Mode::Toast => self.message(&content),
-                Mode::Music => self.music(&mut content, cx, pb),
-                Mode::Search => self.search_field(&mut content, cx),
+                Mode::Nav => self.nav(ui, cx, pb, sync, place),
+                Mode::Compact => self.small(ui, pb, place),
+                Mode::Toast => self.message(ui),
+                Mode::Search => self.search_field(ui, cx),
+                Mode::Panel(p) => {
+                    match p {
+                        Panel::Profile => self.profile(ui, cx, sync, t),
+                        Panel::Libraries => self.libraries(ui, cx, t),
+                        Panel::Music => self.music(ui, cx, pb, t),
+                        Panel::Hosted => self.hosted(ui, cx, pb, sync, t),
+                    }
+                    let height = ui.min_rect().height() + 2.0 * PAD;
+                    if self.leaving.is_none() && (height - self.panel_height).abs() > 0.5 {
+                        self.panel_height = height;
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+            let fresh = |flyer: &Flyer| if flyer.now.is_none() { opacity } else { 1.0 };
+            let (a, b) = (fresh(&self.avatar), fresh(&self.art));
+            if let Some((rect, moving)) = self.avatar.step(dt, still, rect) {
+                let mut p = top.clone();
+                p.multiply_opacity(a);
+                face(&p, cx, rect);
+                if moving {
+                    ctx.request_repaint();
+                }
+            }
+            if let Some((rect, moving)) = self.art.step(dt, still, rect)
+                && let Some(c) = &pb.current
+            {
+                let mut p = top.clone();
+                p.multiply_opacity(b);
+                let radius = rect.width() * 0.22;
+                cx.images
+                    .paint(&p, cx.client, rect, c.item.poster().as_ref(), radius);
+                if moving {
+                    ctx.request_repaint();
+                }
             }
             body
         });
+        if toast && matches!(mode, Mode::Panel(_)) {
+            self.bubble(
+                ctx,
+                rect,
+                if still {
+                    1.0
+                } else {
+                    (now - self.toast_since) as f32
+                },
+            );
+        }
         match mode {
             Mode::Compact if area.response.contains_pointer() || area.inner.clicked() => {
                 self.compact = false
@@ -260,21 +427,20 @@ impl Island {
             Mode::Toast if area.inner.clicked() => {
                 self.toasts.clear();
             }
-            Mode::Music => {
+            Mode::Panel(_) => {
                 let outside = ctx.input(|i| {
                     i.pointer.any_pressed()
                         && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p))
                 });
-                if (outside && now - self.since > 0.2) || ctx.input(|i| i.key_pressed(Key::Escape))
-                {
-                    self.music_open = false;
+                if outside && age > 0.2 && !egui::Popup::is_any_open(ctx) {
+                    self.close();
                 }
             }
             _ => {}
         }
     }
 
-    fn nav(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, place: &Place) {
+    fn nav(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, sync: &Sync, place: &Place) {
         let full = ui.max_rect();
         let screen = ui.ctx().content_rect().width() - 32.0;
         let views: Vec<Item> = cx.views.to_vec();
@@ -291,6 +457,7 @@ impl Island {
                     // Everything besides tabs takes about 250 points.
                     let fixed = 262.0
                         + if pb.is_audio() { 48.0 } else { 0.0 }
+                        + if sync.active() { 40.0 } else { 0.0 }
                         + if place.can_go_back { 40.0 } else { 0.0 };
                     let mut room = screen - fixed;
                     if self.tab(ui, "home", "Home", place, &mut room) {
@@ -306,22 +473,10 @@ impl Island {
                             rest.push(v);
                         }
                     }
-                    if !rest.is_empty() {
-                        crate::ui::widgets::menu(&round(
-                            ui,
-                            icon::CARET_DOWN,
-                            "More libraries",
-                            34.0,
-                            false,
-                        ))
-                        .show(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            for v in rest {
-                                if w::entry(ui, w::glyph_of(v.kind), &v.name) {
-                                    w::activate(cx, v);
-                                }
-                            }
-                        });
+                    if !rest.is_empty()
+                        && round(ui, icon::CARET_DOWN, "All libraries", 34.0, false).clicked()
+                    {
+                        self.open(ui.ctx(), Panel::Libraries);
                     }
                     ui.add_space(6.0);
                     if round(
@@ -339,10 +494,18 @@ impl Island {
                     {
                         cx.go(Route::Favorites);
                     }
-                    if pb.is_audio() {
-                        self.music_dot(ui, cx, pb);
+                    if let Some(g) = &sync.group {
+                        let r = round(ui, icon::USERS_THREE, &g.group_name, 38.0, true);
+                        let dot = r.rect.center() + vec2(11.0, -10.0);
+                        ui.painter().circle_filled(dot, 3.5, theme::GREEN);
+                        if r.clicked() {
+                            self.host(Dialog::SyncPlay, false);
+                        }
                     }
-                    self.avatar(ui, cx);
+                    if pb.is_audio() {
+                        self.music_dot(ui, pb);
+                    }
+                    self.avatar(ui);
                 })
             },
         );
@@ -396,16 +559,12 @@ impl Island {
         r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
-    fn music_dot(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &Playback) {
+    fn music_dot(&mut self, ui: &mut Ui, pb: &Playback) {
         let Some(c) = &pb.current else { return };
         let (rect, r) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
-        let p = ui.painter().clone();
         let art = Rect::from_center_size(rect.center(), Vec2::splat(32.0));
-        cx.images
-            .paint(&p, cx.client, art, c.item.poster().as_ref(), 9.0);
-        p.rect_filled(art, 9.0, Color32::from_black_alpha(110));
-        w::equalizer(&p, art.center(), Color32::WHITE, !pb.state.paused);
-        w::focus_ring(&p, &r, art, 9.0);
+        self.art.slot = Some(art);
+        w::focus_ring(ui.painter(), &r, art, 9.0);
         r.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::Role::Button,
@@ -417,97 +576,38 @@ impl Island {
             .on_hover_text(&c.item.name)
             .clicked()
         {
-            self.music_open = true;
+            self.open(ui.ctx(), Panel::Music);
         }
     }
 
-    fn avatar(&self, ui: &mut Ui, cx: &mut Cx) {
+    fn avatar(&mut self, ui: &mut Ui) {
         let (rect, r) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
-        let c = rect.center();
-        let p = ui.painter().clone();
-        let circle = Rect::from_center_size(c, Vec2::splat(32.0));
-        let picture = cx.me.primary_image_tag.clone().and_then(|tag| {
-            cx.images.get(
-                cx.client,
-                format!("/UserImage?userId={}&tag={tag}", cx.me.id),
-            )
-        });
-        if let Some((tex, _)) = picture {
-            let uv = crate::images::cover(tex.resolution(), circle);
-            p.add(crate::images::textured(
-                circle,
-                egui::CornerRadius::same(16),
-                &tex,
-                uv,
-                p.opacity(),
-            ));
-        } else {
-            p.circle_filled(c, 16.0, theme::HOVER);
-            let initial = cx
-                .me
-                .name
-                .chars()
-                .next()
-                .unwrap_or('?')
-                .to_uppercase()
-                .to_string();
-            p.text(
-                c,
-                egui::Align2::CENTER_CENTER,
-                initial,
-                semibold(14.0),
-                TEXT,
-            );
-        }
-        if r.hovered() {
-            p.circle_stroke(c, 16.5, Stroke::new(1.5, Color32::from_white_alpha(160)));
-        }
-        w::focus_ring(&p, &r, circle, 16.0);
+        let circle = Rect::from_center_size(rect.center(), Vec2::splat(32.0));
+        self.avatar.slot = Some(circle);
+        let p = ui.painter();
+        let t = ui.ctx().animate_bool(r.id, r.hovered());
+        p.circle_stroke(
+            circle.center(),
+            18.5,
+            Stroke::new(1.5, Color32::from_white_alpha((t * 160.0) as u8)),
+        );
+        w::focus_ring(p, &r, circle, 16.0);
         r.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, true, "Account and settings")
         });
-        crate::ui::widgets::menu(&r.on_hover_cursor(egui::CursorIcon::PointingHand)).show(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(RichText::new(format!("  {}", cx.me.name)).font(semibold(14.0)));
-            if w::entry(ui, icon::USERS_THREE, "Watch together…") {
-                cx.act(Action::Dialog(Dialog::SyncPlay));
-            }
-            if w::entry(ui, icon::SCREENCAST, "Devices & remote…") {
-                cx.act(Action::Dialog(Dialog::Devices(None)));
-            }
-            if w::entry(ui, icon::LIGHTNING, "Quick Connect…") {
-                cx.act(Action::Dialog(Dialog::QuickConnect));
-            }
-            ui.separator();
-            for (i, a) in cx.cfg.accounts.clone().iter().enumerate() {
-                if Some(i) != cx.cfg.active
-                    && w::entry(
-                        ui,
-                        icon::USER_SWITCH,
-                        &format!("{} · {}", a.user_name, a.server_name),
-                    )
-                {
-                    cx.act(Action::SwitchAccount(i));
-                }
-            }
-            if w::entry(ui, icon::GEAR, "Settings (Ctrl+,)") {
-                cx.go(Route::Settings);
-            }
-            if w::entry(ui, icon::SIGN_OUT, "Sign out") {
-                cx.act(Action::SignOut);
-            }
-        });
+        if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            self.open(ui.ctx(), Panel::Profile);
+        }
     }
 
-    fn small(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &Playback, place: &Place) {
+    fn small(&mut self, ui: &mut Ui, pb: &Playback, place: &Place) {
         let r = ui.max_rect();
         let p = ui.painter().clone();
         let mut x = r.left() + 32.0;
-        if let Some(c) = pb.current.as_ref().filter(|c| c.is_audio()) {
+        if pb.is_audio() {
             let art =
                 Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(24.0));
-            cx.images
-                .paint(&p, cx.client, art, c.item.poster().as_ref(), 7.0);
+            self.art.slot = Some(art);
             w::equalizer(
                 &p,
                 pos2(r.right() - 22.0, r.center().y),
@@ -552,65 +652,6 @@ impl Island {
             g,
             TEXT,
         );
-    }
-
-    fn music(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
-        let Some(item) = pb.current.as_ref().map(|c| c.item.clone()) else {
-            return;
-        };
-        let r = ui.max_rect().shrink(18.0);
-        let p = ui.painter().clone();
-        let art = Rect::from_min_size(r.min, Vec2::splat(64.0));
-        cx.images
-            .paint(&p, cx.client, art, item.poster().as_ref(), 13.0);
-        line(
-            &p,
-            pos2(art.right() + 14.0, r.top() + 11.0),
-            &item.name,
-            semibold(15.5),
-            TEXT,
-            r.width() - 150.0,
-        );
-        line(
-            &p,
-            pos2(art.right() + 14.0, r.top() + 33.0),
-            &item.artist_line(),
-            regular(13.0),
-            MUTED,
-            r.width() - 150.0,
-        );
-        w::equalizer(
-            &p,
-            pos2(r.right() - 54.0, r.top() + 22.0),
-            alpha(TEXT, 0.9),
-            !pb.state.paused,
-        );
-        let corner = Rect::from_min_size(pos2(r.right() - 36.0, r.top() + 4.0), Vec2::splat(36.0));
-        let mut corner = ui.new_child(UiBuilder::new().id_salt("expand").max_rect(corner));
-        if round(
-            &mut corner,
-            icon::ARROWS_OUT_SIMPLE,
-            "Open player",
-            36.0,
-            false,
-        )
-        .clicked()
-        {
-            self.music_open = false;
-            cx.go(Route::NowPlaying);
-        }
-        let below = Rect::from_min_max(pos2(r.left(), art.bottom() + 6.0), r.max);
-        let mut below = ui.new_child(UiBuilder::new().id_salt("seek").max_rect(below));
-        below.spacing_mut().item_spacing.y = 0.0;
-        seek_bar(&mut below, pb, r.width());
-        let mut controls =
-            below.new_child(UiBuilder::new().id_salt("tp").max_rect(Rect::from_min_size(
-                pos2(r.center().x - 137.0, r.bottom() - 50.0),
-                vec2(274.0, 52.0),
-            )));
-        transport(&mut controls, cx, pb, &item);
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(500));
     }
 
     fn search_field(&mut self, ui: &mut Ui, cx: &mut Cx) {

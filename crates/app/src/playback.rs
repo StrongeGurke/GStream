@@ -88,6 +88,10 @@ pub struct Playback {
     /// Set while in a SyncPlay group: user commands then go to the group, which answers with a
     /// schedule for everybody, us included.
     pub group: Option<Client>,
+    /// Codec and decoder of the last video, for the settings.
+    pub decoder: Option<String>,
+    /// What the engine was started with.
+    adapter: String,
     last_report: Instant,
     /// The engine is kept for a moment, then its memory is worth more.
     idle_since: Option<Instant>,
@@ -114,6 +118,8 @@ impl Playback {
             hold: false,
             playlist_item: None,
             group: None,
+            decoder: None,
+            adapter: String::new(),
             last_report: Instant::now(),
             idle_since: None,
             last_paused: false,
@@ -263,6 +269,7 @@ impl Playback {
                 move || ctx.request_repaint(),
             ) {
                 Ok(p) => {
+                    self.adapter.clone_from(&cfg.player.adapter);
                     p.set_volume(cfg.volume);
                     self.player = Some(p);
                 }
@@ -340,6 +347,13 @@ impl Playback {
             }
             if self.opening.is_idle() && self.current.is_some() {
                 self.state = p.state();
+                if !self.state.decoder.is_empty() && !self.state.codec.is_empty() {
+                    let how = match self.state.decoder.as_str() {
+                        "no" => "decoded by the CPU".to_owned(),
+                        api => format!("decoded by the GPU through {api}"),
+                    };
+                    self.decoder = Some(format!("{}, {how}", self.state.codec.to_uppercase()));
+                }
             }
         }
         for e in events {
@@ -589,6 +603,11 @@ impl Playback {
     }
 
     pub fn apply_options(&mut self, cfg: &Config) {
+        // The graphics card is fixed when the engine starts.
+        if self.current.is_none() && self.adapter != cfg.player.adapter {
+            self.player = None;
+            self.host = None;
+        }
         if let Some(p) = &mut self.player {
             p.apply(&cfg.player);
         }

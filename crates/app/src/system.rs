@@ -75,3 +75,69 @@ pub fn efficiency(on: bool) {
         )
     };
 }
+
+/// Processor name, logical processors, memory in GB and whether it runs on battery.
+pub fn machine() -> (String, usize, f32, bool) {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut memory = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let mut power = SYSTEM_POWER_STATUS::default();
+    // SAFETY: both structs are valid for writes and the length field is set.
+    unsafe {
+        GlobalMemoryStatusEx(&raw mut memory);
+        GetSystemPowerStatus(&raw mut power);
+    }
+    (
+        registry_string(
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "ProcessorNameString",
+        )
+        .unwrap_or_else(|| "Unknown processor".into()),
+        std::thread::available_parallelism().map_or(1, usize::from),
+        memory.ullTotalPhys as f32 / (1u64 << 30) as f32,
+        power.ACLineStatus == 0,
+    )
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// Reads a text value below HKEY_LOCAL_MACHINE.
+fn registry_string(key: &str, name: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    let (key, name) = (wide(key), wide(name));
+    let mut buffer = [0u16; 256];
+    let mut size = size_of_val(&buffer) as u32;
+    // SAFETY: NUL-terminated names, `size` is the buffer's size in bytes.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &raw mut size,
+        )
+    };
+    let end = buffer.iter().position(|c| *c == 0).unwrap_or(0);
+    (rc == 0).then(|| String::from_utf16_lossy(&buffer[..end]).trim().to_owned())
+}
+
+/// Width, height and refresh rate of a screen like `\\.\DISPLAY1`.
+pub fn screen_mode(device: &[u16; 32]) -> (u32, u32, u32) {
+    use windows_sys::Win32::Graphics::Gdi::{
+        DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+    };
+    let mut mode = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    // SAFETY: the name comes NUL-terminated from DXGI and `dmSize` is set.
+    unsafe { EnumDisplaySettingsW(device.as_ptr(), ENUM_CURRENT_SETTINGS, &raw mut mode) };
+    (mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency)
+}

@@ -1,0 +1,418 @@
+//! Finds out what this PC can really do and derives matching settings. Only runs on request.
+
+use gstream_player::{HwDecoder, Quality, Upscaler};
+use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_P010,
+};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1, IDXGIDevice,
+    IDXGIFactory1, IDXGIOutput6,
+};
+use windows::core::{GUID, Interface};
+
+use crate::config::Config;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hardware {
+    pub cpu: String,
+    pub threads: usize,
+    pub memory_gb: f32,
+    pub on_battery: bool,
+    pub gpus: Vec<Adapter>,
+    pub screens: Vec<Screen>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Adapter {
+    pub name: String,
+    pub vendor: u32,
+    pub driver: String,
+    pub video_memory_gb: f32,
+    /// At least one screen is connected to it.
+    pub has_screen: bool,
+    /// Formats for which the driver really created a decoder.
+    pub codecs: Vec<Codec>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Codec {
+    pub name: &'static str,
+    pub uhd: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Screen {
+    pub width: u32,
+    pub height: u32,
+    pub hz: u32,
+    pub hdr: bool,
+    pub bits: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    Efficient,
+    Balanced,
+    Quality,
+}
+
+impl Profile {
+    pub const ALL: [Self; 3] = [Self::Efficient, Self::Balanced, Self::Quality];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Efficient => "Power Efficient",
+            Self::Balanced => "Balanced",
+            Self::Quality => "Quality",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Efficient => "Least power and memory. For laptops and older PCs.",
+            Self::Balanced => "Sharp scaling and correct HDR at little cost.",
+            Self::Quality => "Best scaling, debanding and HDR analysis. For strong GPUs.",
+        }
+    }
+
+    fn values(self) -> (Quality, u32) {
+        match self {
+            Self::Efficient => (Quality::Fast, 128),
+            Self::Balanced => (Quality::Balanced, 256),
+            Self::Quality => (Quality::High, 512),
+        }
+    }
+
+    pub fn apply(self, cfg: &mut Config) {
+        let (quality, cache) = self.values();
+        cfg.quality = Some(quality);
+        cfg.player.quality = quality;
+        cfg.player.cache_mb = cache;
+        // Worth their cost only for people who chose them on purpose.
+        cfg.player.upscaler = Upscaler::Off;
+        cfg.player.smooth_motion = false;
+    }
+
+    /// The profile the settings match, if nobody changed single values.
+    pub fn current(cfg: &Config) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| {
+            let (quality, cache) = p.values();
+            cfg.quality == Some(quality)
+                && cfg.player.cache_mb == cache
+                && cfg.player.upscaler == Upscaler::Off
+                && !cfg.player.smooth_motion
+        })
+    }
+}
+
+/// What detection suggests for this PC.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub profile: Profile,
+    pub decoder: HwDecoder,
+    /// Adapter for playback, empty for the system default.
+    pub adapter: String,
+    /// Why, in words for the user.
+    pub reasons: Vec<String>,
+}
+
+impl Hardware {
+    pub fn plan(&self) -> Plan {
+        let mut reasons = Vec::new();
+        // The GPU driving the screen shows frames without copying them between cards. Another
+        // one is only worth that when it decodes more formats.
+        let useful = |a: &Adapter| a.codecs.len();
+        let shown = self
+            .gpus
+            .iter()
+            .find(|a| a.has_screen)
+            .or(self.gpus.first());
+        let best = self.gpus.iter().max_by_key(|a| useful(a));
+        let gpu = match (shown, best) {
+            (Some(s), Some(b)) if useful(b) > useful(s) + 1 => {
+                reasons.push(format!("{} decodes more formats than {}.", b.name, s.name));
+                Some(b)
+            }
+            (s, _) => s,
+        };
+        let decoder = match gpu {
+            Some(g) if !g.codecs.is_empty() => {
+                reasons.push(format!(
+                    "Hardware decoding through D3D11VA for {}.",
+                    list(&g.codecs)
+                ));
+                HwDecoder::Auto
+            }
+            _ => {
+                reasons.push("No usable video decoder found, the CPU does the work.".into());
+                HwDecoder::Software
+            }
+        };
+        let memory = gpu.map_or(0.0, |g| g.video_memory_gb);
+        let weak = self.threads <= 4 || self.memory_gb < 7.0 || gpu.is_none();
+        let profile = if self.on_battery || weak {
+            reasons.push(if self.on_battery {
+                "Running on battery, so saving power comes first.".into()
+            } else {
+                "Limited resources, so effects that cost performance stay off.".into()
+            });
+            Profile::Efficient
+        } else if memory >= 5.5 && self.threads >= 8 {
+            reasons.push("The graphics card has plenty of headroom for the best scaling.".into());
+            Profile::Quality
+        } else {
+            reasons.push("Good quality without working the graphics card hard.".into());
+            Profile::Balanced
+        };
+        let adapter = match (gpu, shown) {
+            (Some(g), Some(s)) if g != s => g.name.clone(),
+            _ => String::new(),
+        };
+        Plan {
+            profile,
+            decoder,
+            adapter,
+            reasons,
+        }
+    }
+}
+
+impl Plan {
+    pub fn apply(&self, cfg: &mut Config) {
+        self.profile.apply(cfg);
+        cfg.player.decoder = self.decoder;
+        cfg.player.adapter.clone_from(&self.adapter);
+    }
+}
+
+/// `H.264, HEVC and AV1`
+pub fn list(codecs: &[Codec]) -> String {
+    let names: Vec<&str> = codecs.iter().map(|c| c.name).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        Some((last, _)) => (*last).to_owned(),
+        None => "nothing".into(),
+    }
+}
+
+/// Takes a few hundred milliseconds, never call it on the UI thread.
+pub fn detect() -> Hardware {
+    let (cpu, threads, memory_gb, on_battery) = crate::system::machine();
+    let mut hw = Hardware {
+        cpu,
+        threads,
+        memory_gb,
+        on_battery,
+        ..Default::default()
+    };
+    // SAFETY: plain DXGI enumeration; all interfaces are reference counted by the crate.
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+        return hw;
+    };
+    // SAFETY: as above, enumeration ends with an error.
+    for adapter in (0..).map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok()) {
+        if let Some((gpu, screens)) = inspect(&adapter) {
+            // The same card can be listed twice, e.g. through a remote session.
+            if !hw.gpus.iter().any(|g| g.name == gpu.name) {
+                hw.gpus.push(gpu);
+            }
+            hw.screens.extend(screens);
+        }
+    }
+    hw
+}
+
+fn inspect(adapter: &IDXGIAdapter1) -> Option<(Adapter, Vec<Screen>)> {
+    // SAFETY: valid interface, the description is returned by value.
+    let desc = unsafe { adapter.GetDesc1() }.ok()?;
+    if DXGI_ADAPTER_FLAG(desc.Flags as i32).0 & DXGI_ADAPTER_FLAG_SOFTWARE.0 != 0 {
+        return None;
+    }
+    // SAFETY: valid interface; this is the documented way to get the driver version.
+    let driver = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }.map_or_else(
+        |_| String::new(),
+        |v| {
+            let part = |shift: u32| (v >> shift) & 0xFFFF;
+            format!("{}.{}.{}.{}", part(48), part(32), part(16), part(0))
+        },
+    );
+    let mut screens = Vec::new();
+    // SAFETY: enumeration ends with an error.
+    for output in (0..).map_while(|i| unsafe { adapter.EnumOutputs(i) }.ok()) {
+        // SAFETY: valid interface.
+        if let Some(d) = output
+            .cast::<IDXGIOutput6>()
+            .ok()
+            .and_then(|o| unsafe { o.GetDesc1() }.ok())
+        {
+            let mode = crate::system::screen_mode(&d.DeviceName);
+            screens.push(Screen {
+                width: mode.0,
+                height: mode.1,
+                hz: mode.2,
+                hdr: d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020,
+                bits: d.BitsPerColor,
+            });
+        }
+    }
+    let end = desc.Description.iter().position(|c| *c == 0);
+    Some((
+        Adapter {
+            name: String::from_utf16_lossy(&desc.Description[..end.unwrap_or(128)]),
+            vendor: desc.VendorId,
+            driver,
+            video_memory_gb: desc.DedicatedVideoMemory as f32 / (1u64 << 30) as f32,
+            has_screen: !screens.is_empty(),
+            codecs: codecs(adapter).unwrap_or_default(),
+        },
+        screens,
+    ))
+}
+
+/// Asks the driver for a decoder per format instead of trusting model names.
+fn codecs(adapter: &IDXGIAdapter1) -> windows::core::Result<Vec<Codec>> {
+    let mut device: Option<ID3D11Device> = None;
+    // SAFETY: the out pointer lives through the call; an explicit adapter needs driver type
+    // UNKNOWN and no module.
+    unsafe {
+        D3D11CreateDevice(
+            adapter,
+            D3D_DRIVER_TYPE_UNKNOWN,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&raw mut device),
+            None,
+            None,
+        )?;
+    }
+    let Some(device) = device else {
+        return Ok(Vec::new());
+    };
+    let video: ID3D11VideoDevice = device.cast()?;
+    let works = |profile: &GUID, format: DXGI_FORMAT, (w, h): (u32, u32)| {
+        let desc = D3D11_VIDEO_DECODER_DESC {
+            Guid: *profile,
+            SampleWidth: w,
+            SampleHeight: h,
+            OutputFormat: format,
+        };
+        // SAFETY: valid interface and descriptions, the results are owned by the crate's types.
+        unsafe {
+            if !video
+                .CheckVideoDecoderFormat(profile, format)
+                .is_ok_and(|b| b.as_bool())
+                || video.GetVideoDecoderConfigCount(&desc).unwrap_or(0) == 0
+            {
+                return false;
+            }
+            let mut config = D3D11_VIDEO_DECODER_CONFIG::default();
+            video.GetVideoDecoderConfig(&desc, 0, &mut config).is_ok()
+                && video.CreateVideoDecoder(&desc, &config).is_ok()
+        }
+    };
+    let (n, p) = (DXGI_FORMAT_NV12, DXGI_FORMAT_P010);
+    Ok([
+        ("H.264", D3D11_DECODER_PROFILE_H264_VLD_NOFGT, n),
+        ("HEVC", D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, n),
+        ("HEVC 10-bit", D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10, p),
+        ("VP9", D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0, n),
+        (
+            "VP9 10-bit",
+            D3D11_DECODER_PROFILE_VP9_VLD_10BIT_PROFILE2,
+            p,
+        ),
+        ("AV1", D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0, n),
+        ("AV1 10-bit", D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0, p),
+        ("MPEG-2", D3D11_DECODER_PROFILE_MPEG2_VLD, n),
+    ]
+    .iter()
+    .filter(|(_, profile, format)| works(profile, *format, (1920, 1088)))
+    .map(|(name, profile, format)| Codec {
+        name,
+        uhd: works(profile, *format, (3840, 2160)),
+    })
+    .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gpu(name: &str, memory: f32, codecs: usize, has_screen: bool) -> Adapter {
+        let all = ["H.264", "HEVC", "HEVC 10-bit", "VP9", "AV1"];
+        Adapter {
+            name: name.into(),
+            video_memory_gb: memory,
+            has_screen,
+            codecs: all[..codecs]
+                .iter()
+                .map(|name| Codec { name, uhd: true })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn pc(gpus: Vec<Adapter>) -> Hardware {
+        Hardware {
+            threads: 16,
+            memory_gb: 32.0,
+            gpus,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn strong_and_weak_machines_get_different_profiles() {
+        let mut hw = pc(vec![gpu("Big", 12.0, 5, true)]);
+        assert_eq!(hw.plan().profile, Profile::Quality);
+        hw.on_battery = true;
+        assert_eq!(hw.plan().profile, Profile::Efficient);
+        assert_eq!(
+            pc(vec![gpu("Integrated", 0.1, 5, true)]).plan().profile,
+            Profile::Balanced
+        );
+    }
+
+    #[test]
+    fn adapter_follows_the_screen_unless_another_decodes_more() {
+        let same = pc(vec![gpu("A", 8.0, 5, true), gpu("B", 0.5, 4, false)]).plan();
+        assert_eq!(same.adapter, "");
+        let better = pc(vec![gpu("Old", 1.0, 1, true), gpu("New", 8.0, 5, false)]).plan();
+        assert_eq!(better.adapter, "New");
+    }
+
+    #[test]
+    fn without_decoder_the_cpu_takes_over() {
+        assert_eq!(pc(vec![]).plan().decoder, HwDecoder::Software);
+        assert_eq!(
+            pc(vec![gpu("Basic", 1.0, 0, true)]).plan().decoder,
+            HwDecoder::Software
+        );
+    }
+
+    #[test]
+    fn applied_profiles_are_recognized() {
+        let mut cfg = Config::default();
+        assert_eq!(Profile::current(&cfg), None);
+        for p in Profile::ALL {
+            p.apply(&mut cfg);
+            assert_eq!(Profile::current(&cfg), Some(p));
+        }
+        cfg.player.smooth_motion = true;
+        assert_eq!(Profile::current(&cfg), None);
+    }
+
+    #[test]
+    fn detection_never_fails() {
+        // Build machines may have no GPU at all.
+        let hw = detect();
+        assert!(hw.threads > 0 && hw.memory_gb > 0.0);
+        println!("{hw:#?}");
+        hw.plan();
+    }
+}

@@ -17,7 +17,7 @@ use souvlaki::{
 };
 
 use crate::config::{Account, Config};
-use crate::cx::{Action, Gpu, Route};
+use crate::cx::{Action, Dialog, Gpu, Route};
 use crate::images::Images;
 use crate::playback::{Notice, Playback};
 use crate::resolve::Queue;
@@ -427,6 +427,16 @@ impl App {
             if matches!(a, Action::Go(_)) && self.pb.is_video() && self.place == Place::Full {
                 self.place = Place::Mini;
             }
+            if matches!(
+                a,
+                Action::Go(_)
+                    | Action::SwitchAccount(_)
+                    | Action::AddAccount
+                    | Action::SignOut
+                    | Action::Dialog(_)
+            ) {
+                self.island.close();
+            }
             match a {
                 Action::Go(r) => {
                     if matches!(r, Route::Search) {
@@ -459,7 +469,18 @@ impl App {
                 Action::Favorite(item, on) => session.mark(&self.rt, &item, Some(on), None),
                 Action::Played(item, on) => session.mark(&self.rt, &item, None, Some(on)),
                 Action::Toast(t) => self.island.toast(t, icon::CHECK_CIRCLE),
-                Action::Dialog(d) => self.dialog = Some(DialogState::new(d)),
+                Action::Dialog(d) => {
+                    let covered = self.pb.is_video() && self.place != Place::Mini;
+                    let long = matches!(
+                        d,
+                        Dialog::Overview(..) | Dialog::Shortcuts | Dialog::Subtitles(_)
+                    );
+                    if covered || long {
+                        self.dialog = Some(DialogState::new(d));
+                    } else {
+                        self.island.host(d, false);
+                    }
+                }
                 Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
                 Action::ApplyPlayer => {
                     self.cfg.player.quality =
@@ -515,7 +536,9 @@ impl App {
         }
         let mouse_back = ctx.input(|i| i.pointer.button_pressed(PointerButton::Extra1));
         let escape = !popup && ctx.input(|i| i.key_pressed(Key::Escape));
-        if escape && is_fullscreen(ctx) {
+        if escape && self.island.back() {
+            // It only closed what was open.
+        } else if escape && is_fullscreen(ctx) {
             self.set_fullscreen(ctx, false);
         } else if mouse_back
             || pressed(Modifiers::ALT, Key::ArrowLeft)
@@ -709,7 +732,8 @@ impl App {
                 video: covered,
                 can_go_back: session.can_go_back(),
             };
-            self.island.show(&ctx, &mut cx, &mut self.pb, &place);
+            self.island
+                .show(&ctx, &mut cx, &mut self.pb, &session.sync, &place);
         }
         if let Some(d) = &mut self.dialog {
             match d.show(&ctx, &mut cx, &mut self.pb, &session.sync) {

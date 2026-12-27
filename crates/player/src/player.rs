@@ -49,6 +49,9 @@ pub struct State {
     pub muted: bool,
     pub speed: f64,
     pub tracks: Vec<Track>,
+    /// Codec of the video and what decodes it: an API like `d3d11va`, or `no` for the CPU.
+    pub codec: String,
+    pub decoder: String,
     /// Technical details, refreshed once per second while requested.
     pub stats: Vec<(&'static str, String)>,
 }
@@ -242,6 +245,8 @@ impl Player {
                 ("volume", ffi::FORMAT_DOUBLE),
                 ("speed", ffi::FORMAT_DOUBLE),
                 ("track-list", ffi::FORMAT_NONE),
+                ("video-format", ffi::FORMAT_STRING),
+                ("hwdec-current", ffi::FORMAT_STRING),
             ] {
                 (shared.api.mpv_observe_property)(ctx, 0, cstr(name).as_ptr(), format);
             }
@@ -555,6 +560,16 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
             _ => return false,
         }
         return true;
+    }
+    if p.format == ffi::FORMAT_STRING {
+        // SAFETY: STRING data points to a valid string pointer.
+        let v = unsafe { text(*(p.data as *const *const c_char)) };
+        match name {
+            "video-format" => s.codec = v,
+            "hwdec-current" => s.decoder = v,
+            _ => {}
+        }
+        return false;
     }
     // SAFETY: everything else is observed as DOUBLE.
     let v = unsafe { *(p.data as *const c_double) };
