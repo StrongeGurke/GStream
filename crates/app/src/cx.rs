@@ -57,6 +57,8 @@ pub enum Dialog {
     Equalizer,
     QuickConnect,
     Subtitles(Item),
+    /// Rate on trakt.tv, through the plugin of the server.
+    TraktRating(Item),
     Overview(String, String),
     /// Asks before deleting local data or the app.
     Erase(Erase),
@@ -70,6 +72,8 @@ pub enum Dialog {
 #[derive(Clone, Debug)]
 pub enum Action {
     Go(Route),
+    /// Open the search with this text.
+    Search(String),
     Back,
     Play {
         item: Item,

@@ -228,7 +228,14 @@ pub fn danger(ui: &mut Ui, glyph: &str, text: &str) -> Response {
     capsule(ui, glyph, text, true, fills)
 }
 
-fn capsule(ui: &mut Ui, glyph: &str, text: &str, primary: bool, fills: [Color32; 2]) -> Response {
+/// Dark text if `primary`, light text otherwise.
+pub fn capsule(
+    ui: &mut Ui,
+    glyph: &str,
+    text: &str,
+    primary: bool,
+    fills: [Color32; 2],
+) -> Response {
     let color = if primary { Color32::BLACK } else { TEXT };
     let font = semibold(14.5);
     let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
@@ -343,6 +350,11 @@ pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -
 }
 
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    toggle_in(ui, on, label, Color32::WHITE)
+}
+
+/// With another color than white while it is on.
+pub fn toggle_in(ui: &mut Ui, on: &mut bool, label: &str, color: Color32) -> Response {
     let (rect, mut r) = ui.allocate_exact_size(vec2(46.0, 27.0), Sense::click());
     if r.clicked() {
         *on = !*on;
@@ -350,7 +362,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     }
     let t = theme::ease_out(ui.ctx().animate_bool(r.id, *on));
     let p = ui.painter();
-    p.rect_filled(rect, 14.0, HOVER.lerp_to_gamma(Color32::WHITE, t));
+    p.rect_filled(rect, 14.0, HOVER.lerp_to_gamma(color, t));
     let x = egui::lerp(rect.left() + 13.5..=rect.right() - 13.5, t);
     p.circle_filled(
         pos2(x, rect.center().y),
@@ -859,6 +871,12 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         && entry(ui, icon::STACK_PLUS, tr("Add to collection…"))
     {
         cx.act(Action::Dialog(Dialog::AddToCollection(item.clone())));
+    }
+    if matches!(item.kind, Kind::Movie | Kind::Series | Kind::Episode)
+        && cx.cfg.account().is_some_and(|a| a.trakt)
+        && entry(ui, icon::STAR, tr("Rate on Trakt…"))
+    {
+        cx.act(Action::Dialog(Dialog::TraktRating(item.clone())));
     }
     if item.kind == Kind::BoxSet {
         let policy = &cx.me.policy;

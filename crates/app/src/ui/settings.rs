@@ -28,6 +28,7 @@ enum Section {
     Privacy,
     Tor,
     Discord,
+    Trakt,
     Data,
     Updates,
     About,
@@ -42,6 +43,7 @@ pub struct Settings {
     /// Name and description of the sound outputs.
     outputs: Load<Vec<(String, String)>>,
     profile: super::profile::Profile,
+    trakt: super::trakt::Trakt,
 }
 
 /// What `Quality: Automatic` means on this machine.
@@ -100,6 +102,7 @@ impl Settings {
                 (Section::Privacy, tr("Privacy")),
                 (Section::Tor, "Tor"),
                 (Section::Discord, "Discord"),
+                (Section::Trakt, "Trakt"),
                 (Section::Data, tr("Data")),
                 (Section::Updates, tr("Updates")),
                 (Section::About, tr("About")),
@@ -142,6 +145,7 @@ impl Settings {
                     Section::Privacy => privacy::privacy(ui, cx),
                     Section::Tor => super::tor::settings(ui, cx),
                     Section::Discord => super::discord::settings(ui, cx),
+                    Section::Trakt => self.trakt.show(ui, cx),
                     Section::Data => self.data.show(ui, cx, decoder),
                     Section::Updates => super::update::settings(ui, cx),
                     Section::About => about(ui, cx),

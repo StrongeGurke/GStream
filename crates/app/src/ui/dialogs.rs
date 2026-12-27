@@ -164,6 +164,7 @@ impl DialogState {
             Dialog::Equalizer => tr("Equalizer"),
             Dialog::QuickConnect => tr("Quick Connect"),
             Dialog::Subtitles(_) => tr("Find subtitles"),
+            Dialog::TraktRating(_) => tr("Rate on Trakt"),
             Dialog::Overview(title, _) => title,
             Dialog::Shortcuts => tr("Keyboard shortcuts"),
             Dialog::Tor => tr("Tor mode"),
@@ -182,6 +183,12 @@ impl DialogState {
             Dialog::AddToCollection(item) => self.add_to(ui, cx, "BoxSet", vec![item.id]),
             Dialog::Password => self.password(ui, cx),
             Dialog::Tor => super::tor::panel(ui, cx),
+            Dialog::TraktRating(item) => {
+                if let Some(job) = super::trakt::rating(ui, cx, &item, self.action.is_pending()) {
+                    self.error = None;
+                    self.action = job;
+                }
+            }
             Dialog::Discord => super::discord::panel(ui, cx),
             Dialog::EditPlaylist(item) => self.edit_playlist(ui, cx, &item),
             Dialog::EditCollection(item) => {

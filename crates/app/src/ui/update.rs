@@ -11,12 +11,12 @@ use gstream_api::Release;
 use gstream_api::update::is_newer;
 
 use super::settings::switch;
-use super::status::{Sign, ring};
+use super::status::{Sign, headline};
 use super::widgets::{self as w, pill};
 use super::{motion, symbol};
 use crate::cx::{Action, Cx};
 use crate::i18n::{tr, tr_with};
-use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, TEXT, display, regular, semibold};
+use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, TEXT, regular, semibold};
 use crate::update::{Obstacle, Problem, Step, VERSION};
 
 /// The versions up to this one, so that there is something to read without asking anybody.
@@ -164,75 +164,53 @@ fn card(ui: &mut Ui, cx: &mut Cx) {
             (format!("GStream {VERSION}"), detail.to_owned())
         }
     };
-    egui::Frame::NONE
-        .fill(theme::SURFACE)
-        .corner_radius(22.0)
-        .inner_margin(egui::Margin::same(20))
-        .show(ui, |ui| {
-            let width = ui.available_width();
-            let room = width - 74.0;
-            let p = ui.painter().clone();
-            let head = w::layout(&p, &title, display(18.0), TEXT, room, 2);
-            let text = w::layout(&p, &detail, regular(13.0), MUTED, room, 6);
-            let block = head.size().y + 4.0 + text.size().y;
-            let (rect, r) = ui.allocate_exact_size(vec2(width, block.max(58.0)), Sense::hover());
-            r.widget_info(|| {
-                WidgetInfo::labeled(Role::Label, true, format!("{title}. {detail}"))
-            });
-            let at = pos2(rect.left() + 28.0, rect.center().y);
-            ring(&p, Id::unique("update-ring"), at, 26.0, &sign);
-            let at = pos2(rect.left() + 74.0, rect.center().y - block / 2.0);
-            let below = at + vec2(0.0, head.size().y + 4.0);
-            p.galley(at, head, TEXT);
-            p.galley(below, text, MUTED);
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.add_space(74.0);
-                match (new.is_some(), step) {
-                    (true, Step::Loading(..)) => {
-                        if pill(ui, icon::X, tr("Cancel"), false).clicked() {
-                            cx.updates.cancel();
-                        }
-                    }
-                    (true, Step::Checking) => {
-                        ui.add_space(1.0);
-                    }
-                    (true, Step::Ready) => {
-                        if pill(ui, icon::ARROW_CLOCKWISE, tr("Restart now"), true).clicked() {
-                            cx.act(Action::Restart);
-                        }
-                    }
-                    (true, _) if blocked.is_none() => {
-                        let text = if step == Step::Idle {
-                            tr("Update now")
-                        } else {
-                            tr("Try again")
-                        };
-                        let hint = tr("Loads, checks and installs the new version, then restarts GStream. While something plays, it waits for you.");
-                        if pill(ui, icon::ARROW_CIRCLE_UP, text, true)
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            cx.updates.restart = true;
-                            cx.updates.prepare(cx.rt);
-                        }
-                    }
-                    (true, _) if blocked == Some(Obstacle::ReadOnly) => {
-                        if pill(ui, icon::GITHUB_LOGO, "GitHub", true).clicked() {
-                            let url = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
-                            cx.act(Action::OpenUrl(url.into()));
-                        }
-                    }
-                    _ => {}
+    headline(ui, "update", &sign, &title, &detail, |ui| {
+        match (new.is_some(), step) {
+            (true, Step::Loading(..)) => {
+                if pill(ui, icon::X, tr("Cancel"), false).clicked() {
+                    cx.updates.cancel();
                 }
-                if !matches!(step, Step::Loading(..) | Step::Checking | Step::Ready)
-                    && !checking
-                    && pill(ui, icon::MAGNIFYING_GLASS, tr("Check for updates"), false).clicked()
+            }
+            (true, Step::Checking) => {
+                ui.add_space(1.0);
+            }
+            (true, Step::Ready) => {
+                if pill(ui, icon::ARROW_CLOCKWISE, tr("Restart now"), true).clicked() {
+                    cx.act(Action::Restart);
+                }
+            }
+            (true, _) if blocked.is_none() => {
+                let text = if step == Step::Idle {
+                    tr("Update now")
+                } else {
+                    tr("Try again")
+                };
+                let hint = tr(
+                    "Loads, checks and installs the new version, then restarts GStream. While something plays, it waits for you.",
+                );
+                if pill(ui, icon::ARROW_CIRCLE_UP, text, true)
+                    .on_hover_text(hint)
+                    .clicked()
                 {
-                    cx.act(Action::CheckUpdates);
+                    cx.updates.restart = true;
+                    cx.updates.prepare(cx.rt);
                 }
-            });
-        });
+            }
+            (true, _) if blocked == Some(Obstacle::ReadOnly) => {
+                if pill(ui, icon::GITHUB_LOGO, "GitHub", true).clicked() {
+                    let url = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
+                    cx.act(Action::OpenUrl(url.into()));
+                }
+            }
+            _ => {}
+        }
+        if !matches!(step, Step::Loading(..) | Step::Checking | Step::Ready)
+            && !checking
+            && pill(ui, icon::MAGNIFYING_GLASS, tr("Check for updates"), false).clicked()
+        {
+            cx.act(Action::CheckUpdates);
+        }
+    });
 }
 
 pub fn settings(ui: &mut Ui, cx: &mut Cx) {

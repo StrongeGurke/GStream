@@ -542,6 +542,12 @@ impl App {
                     self.island.on_scroll(f32::MAX);
                     session.go(r);
                 }
+                Action::Search(text) => {
+                    self.island.search = text;
+                    self.island.open_search();
+                    self.island.on_scroll(f32::MAX);
+                    session.go(Route::Search);
+                }
                 Action::Back => {
                     self.island.on_scroll(f32::MAX);
                     session.back();

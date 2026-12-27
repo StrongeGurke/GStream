@@ -6,13 +6,13 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use gstream_api::net;
 
-use super::settings::{row, switch};
-use super::status::{self, Sign, ring};
+use super::onion::{self, DEEP, DUSK, LILAC, onion};
+use super::settings::row;
 use super::symbol;
-use super::widgets::{self as w, pill};
+use super::widgets::{self as w, toggle_in};
 use crate::cx::{Action, Cx};
 use crate::i18n::{tr, tr_with};
-use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, TEXT, regular, semibold};
+use crate::theme::{self, AMBER, MUTED, TEXT, display, regular, semibold};
 use crate::tor::{self, Status, TorMode, Trouble};
 
 pub fn title(s: Status) -> String {
@@ -67,50 +67,95 @@ fn detail(s: Status) -> String {
     }
 }
 
-fn color(s: Status) -> Color32 {
-    match s {
-        Status::Off => FAINT,
-        Status::Connecting(_) | Status::Checking => TEXT,
-        Status::Connected(_) => GREEN,
-        Status::Blocked(_) | Status::GaveUp(_) => AMBER,
+/// A button in the colors of Tor.
+fn button(ui: &mut Ui, glyph: &str, text: &str, strong: bool) -> egui::Response {
+    let fills = if strong {
+        [LILAC, LILAC.lerp_to_gamma(Color32::WHITE, 0.35)]
+    } else {
+        [DUSK, DUSK.lerp_to_gamma(LILAC, 0.25)]
+    };
+    w::capsule(ui, glyph, text, strong, fills)
+}
+
+fn switch(ui: &mut Ui, title: &str, hint: &str, value: &mut bool) {
+    row(ui, title, hint, |ui| {
+        toggle_in(ui, value, title, LILAC);
+    });
+}
+
+/// What the kill switch does right now.
+fn guard(s: Status, mode: &TorMode) -> (&'static str, Color32, &'static str) {
+    let quiet = theme::alpha(LILAC, 0.8);
+    match (s, mode.kill_switch) {
+        (_, false) => (
+            icon::SHIELD_SLASH,
+            MUTED,
+            tr("Kill switch off: without Tor, GStream goes on directly after a while"),
+        ),
+        (Status::Off, true) => (
+            icon::SHIELD,
+            quiet,
+            tr("Kill switch ready for the next time"),
+        ),
+        (Status::Connected(_), true) => (
+            icon::SHIELD_CHECK,
+            LILAC,
+            tr("Kill switch armed: if Tor fails, everything stops"),
+        ),
+        (Status::Connecting(_) | Status::Checking, true) => (
+            icon::LOCK,
+            LILAC,
+            tr("Kill switch active: nothing leaves GStream yet"),
+        ),
+        (Status::Blocked(_) | Status::GaveUp(_), true) => (
+            icon::LOCK,
+            AMBER,
+            tr("Kill switch active: nothing leaves GStream"),
+        ),
     }
 }
 
-fn glyph(s: Status) -> &'static str {
-    match s {
-        Status::Connected(_) => icon::SHIELD_CHECK,
-        Status::Blocked(_) | Status::GaveUp(_) => icon::SHIELD_WARNING,
-        Status::Off => icon::SHIELD_SLASH,
-        _ => icon::SHIELD,
-    }
-}
-
-fn sign(s: Status) -> Sign {
-    Sign {
-        color: color(s),
-        glyph: glyph(s),
-        progress: match s {
-            Status::Connecting(k) => k,
-            Status::Connected(_) => 1.0,
-            _ => 0.0,
-        },
-        busy: matches!(s, Status::Checking),
-    }
-}
-
-/// State, explanation and the switch.
+/// State, explanation, the switch, the way through Tor and the kill switch.
 pub fn card(ui: &mut Ui, mode: &mut TorMode) {
     let s = tor::status();
-    let on = &mut mode.enabled;
-    status::card(
-        ui,
-        "tor",
-        &sign(s),
-        &title(s),
-        &detail(s),
-        on,
-        tr("Tor mode"),
-    );
+    let (title, detail) = (title(s), detail(s));
+    egui::Frame::NONE
+        .fill(DEEP)
+        .stroke(egui::Stroke::new(1.0, theme::alpha(LILAC, 0.16)))
+        .corner_radius(22.0)
+        .inner_margin(egui::Margin::same(20))
+        .show(ui, |ui| {
+            // The panel and the settings can be there at the same time.
+            let id = ui.scope_id().with("tor");
+            let width = ui.available_width();
+            let room = width - 92.0 - 66.0;
+            let p = ui.painter().clone();
+            let head = w::layout(&p, &title, display(18.0), TEXT, room, 2);
+            let text = w::layout(&p, &detail, regular(13.0), MUTED, room, 6);
+            let block = head.size().y + 4.0 + text.size().y;
+            let (rect, _) = ui.allocate_exact_size(vec2(width, block.max(76.0)), Sense::hover());
+            onion(&p, id, pos2(rect.left() + 38.0, rect.center().y), 34.0, s);
+            let at = pos2(rect.left() + 92.0, rect.center().y - block / 2.0);
+            let below = at + vec2(0.0, head.size().y + 4.0);
+            p.galley(at, head, TEXT);
+            p.galley(below, text, MUTED);
+            let spoken = format!("{title}. {detail}");
+            ui.interact(rect.with_max_x(rect.right() - 60.0), id, Sense::hover())
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
+            let right = rect.with_min_x(rect.right() - 60.0);
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right).layout(layout));
+            toggle_in(&mut side, &mut mode.enabled, tr("Tor mode"), LILAC);
+
+            ui.add_space(14.0);
+            onion::way(ui, id.with("way"), s);
+            ui.add_space(12.0);
+            let (glyph, color, text) = guard(s, mode);
+            ui.horizontal(|ui| {
+                symbol::alone(ui, glyph, regular(17.0), color);
+                w::wrapped(ui, text, semibold(12.5), color);
+            });
+        });
 }
 
 /// What to do about the state, if anything.
@@ -118,14 +163,16 @@ pub fn actions(ui: &mut Ui) {
     match tor::status() {
         Status::Connected(_) => {
             let hint = tr("Other relays and another address, if a server refuses this one.");
-            if pill(ui, icon::SHUFFLE, tr("New route"), false)
+            if button(ui, icon::SHUFFLE, tr("New route"), true)
                 .on_hover_text(hint)
                 .clicked()
             {
                 tor::renew();
             }
         }
-        Status::Blocked(_) if pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked() => {
+        Status::Blocked(_)
+            if button(ui, icon::ARROW_CLOCKWISE, tr("Try again"), true).clicked() =>
+        {
             tor::retry();
         }
         _ => {}
@@ -150,6 +197,7 @@ fn obstacle(ui: &mut Ui, base: &str, mode: &TorMode) {
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(20, 14))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 symbol::alone(ui, icon::WARNING, regular(22.0), AMBER);
                 ui.add_space(6.0);
@@ -234,12 +282,12 @@ pub fn settings(ui: &mut Ui, cx: &mut Cx) {
 
 fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)));
+    ui.label(RichText::new(text).font(semibold(16.0)).color(onion::PALE));
 }
 
 fn note(ui: &mut Ui, glyph: &str, title: &str, text: &str) {
     row(ui, title, text, |ui| {
-        symbol::alone(ui, glyph, regular(24.0), MUTED);
+        symbol::alone(ui, glyph, regular(24.0), theme::alpha(LILAC, 0.75));
     });
 }
 
@@ -253,7 +301,7 @@ pub fn panel(ui: &mut Ui, cx: &mut Cx) {
     }
     ui.horizontal(|ui| {
         actions(ui);
-        if pill(ui, icon::GEAR, tr("More about Tor mode"), false).clicked() {
+        if button(ui, icon::GEAR, tr("More about Tor mode"), false).clicked() {
             cx.act(Action::Go(crate::cx::Route::Tor));
         }
     });
@@ -273,15 +321,11 @@ pub fn corner(ctx: &egui::Context, mode: &mut TorMode) {
             let size = vec2(g.size().x + 60.0, 38.0);
             let (rect, r) = ui.allocate_exact_size(size, Sense::click());
             let t = ui.ctx().animate_bool(r.id, r.hovered());
-            p.rect_filled(rect, 19.0, theme::RAISED.lerp_to_gamma(theme::HOVER, t));
-            let id = Id::unique("tor-corner-ring");
-            ring(
-                &p,
-                id,
-                pos2(rect.left() + 20.0, rect.center().y),
-                11.0,
-                &sign(s),
-            );
+            p.rect_filled(rect, 19.0, DEEP.lerp_to_gamma(DUSK, t));
+            let edge = egui::Stroke::new(1.0, theme::alpha(LILAC, 0.2));
+            p.rect_stroke(rect, 19.0, edge, egui::StrokeKind::Inside);
+            let id = Id::unique("tor-corner-onion");
+            onion(&p, id, pos2(rect.left() + 21.0, rect.center().y), 11.0, s);
             p.galley(
                 pos2(rect.left() + 40.0, rect.center().y - g.size().y / 2.0),
                 g,
@@ -311,7 +355,7 @@ pub fn badge(ui: &mut Ui) -> egui::Response {
         19.0,
         theme::alpha(Color32::from_white_alpha(28), t),
     );
-    ring(p, Id::unique("tor-badge"), rect.center(), 12.5, &sign(s));
+    onion(p, Id::unique("tor-badge"), rect.center(), 12.0, s);
     w::focus_ring(p, &r, rect, 19.0);
     let text = title(s);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
@@ -324,17 +368,16 @@ pub fn waiting(ui: &mut Ui) {
     let s = tor::status();
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(84.0), Sense::hover());
-        ring(
-            ui.painter(),
-            Id::unique("tor-waiting"),
-            r.center(),
-            34.0,
-            &sign(s),
-        );
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(120.0), Sense::hover());
+        onion(ui.painter(), Id::unique("tor-waiting"), r.center(), 50.0, s);
         ui.add_space(8.0);
         ui.label(RichText::new(title(s)).font(semibold(19.0)));
         ui.label(RichText::new(detail(s)).color(MUTED));
+        ui.add_space(18.0);
+        ui.scope(|ui| {
+            ui.set_width(ui.available_width().min(460.0));
+            onion::way(ui, Id::unique("tor-waiting-way"), s);
+        });
     });
 }
 
@@ -342,7 +385,7 @@ pub fn waiting(ui: &mut Ui) {
 pub fn floating(ui: &mut Ui, center: Pos2) {
     let s = tor::status();
     let p = ui.painter();
-    ring(p, Id::unique("tor-floating"), center, 34.0, &sign(s));
+    onion(p, Id::unique("tor-floating"), center, 36.0, s);
     let g = w::layout(p, &title(s), semibold(16.0), TEXT, 420.0, 2);
     let at = center + vec2(-g.size().x / 2.0, 52.0);
     w::shadowed(p, at, g, TEXT);

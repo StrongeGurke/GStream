@@ -14,6 +14,7 @@ mod playback;
 mod relay;
 mod session;
 mod socket;
+pub mod trakt;
 pub mod update;
 
 pub use check::ServerSettings;

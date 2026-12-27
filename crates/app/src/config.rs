@@ -23,6 +23,8 @@ pub struct Account {
     pub conversion: Conversion,
     /// Result of the last server check.
     pub checked: Option<String>,
+    /// Connected to trakt.tv when GStream last looked, for the entry in menus.
+    pub trakt: bool,
 }
 
 impl Account {
