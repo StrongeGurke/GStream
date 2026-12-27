@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Key, RichText, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
-use gstream_api::models::{Item, RemoteSubtitle, Session, SyncGroup};
+use gstream_api::models::{Item, Kind, RemoteSubtitle, Session};
 use gstream_api::{Error, ItemQuery};
 
 use super::collection;
@@ -14,9 +14,9 @@ use super::widgets::{self as w, chip, entry, input, labels, pill, round};
 use crate::cx::{Action, Cx, Dialog};
 use crate::i18n::{tr, tr_with};
 use crate::playback::Playback;
-use crate::sync::Sync;
+use crate::sync::{self, GroupCard, Sync};
 use crate::task::Load;
-use crate::theme::{MUTED, RED, TEXT, display, regular, semibold};
+use crate::theme::{MUTED, RAISED, RED, TEXT, display, regular, semibold};
 
 pub struct DialogState {
     kind: Dialog,
@@ -24,7 +24,12 @@ pub struct DialogState {
     text: String,
     lists: Load<Vec<Item>>,
     sessions: Load<Vec<Session>>,
-    groups: Load<Vec<SyncGroup>>,
+    groups: Load<Vec<GroupCard>>,
+    /// The next look at the list, while the old one stays on screen.
+    groups_next: Load<Vec<GroupCard>>,
+    groups_at: Option<Instant>,
+    /// Close once what the group plays opens.
+    joining: bool,
     subtitles: Load<Vec<RemoteSubtitle>>,
     /// Runs the chosen action; its message becomes a toast.
     action: Load<String>,
@@ -64,6 +69,9 @@ impl DialogState {
             lists: Load::Idle,
             sessions: Load::Idle,
             groups: Load::Idle,
+            groups_next: Load::Idle,
+            groups_at: None,
+            joining: false,
             subtitles: Load::Idle,
             action: Load::Idle,
             close_when_done: true,
@@ -136,6 +144,13 @@ impl DialogState {
             w::wrapped(ui, e, regular(13.0), RED);
         }
         self.fresh = false;
+        if self.joining && pb.playlist_item.is_some() {
+            self.joining = false;
+            return Step::Done {
+                message: String::new(),
+                close: true,
+            };
+        }
         match self.action.take() {
             Some(Ok(message)) => {
                 cx.act(Action::Changed(self.left.take()));
@@ -619,13 +634,7 @@ impl DialogState {
             } else {
                 &sync.state
             };
-            let state = match state.as_str() {
-                "Idle" => tr("Nothing playing"),
-                "Waiting" => tr("Waiting for everyone"),
-                "Paused" => tr("Paused"),
-                "Playing" => tr("Playing"),
-                other => other,
-            };
+            let state = group_state(state);
             ui.label(
                 RichText::new(format!("{state}  ·  {}", g.participants.join(", "))).color(MUTED),
             );
@@ -635,7 +644,27 @@ impl DialogState {
                 regular(13.5),
                 MUTED,
             );
+            if let Some(why) = &sync.problem {
+                w::wrapped(ui, why, regular(13.5), RED);
+            } else if state == tr("Nothing playing") && pb.playlist_item.is_none() {
+                let text = tr("Waiting for someone to start something. It opens here by itself.");
+                w::wrapped(ui, text, semibold(14.0), TEXT);
+            }
             ui.horizontal_wrapped(|ui| {
+                if sync.can_catch_up() {
+                    let text = if sync.problem.is_some() {
+                        tr("Try again")
+                    } else {
+                        tr("Watch along")
+                    };
+                    if pill(ui, icon::PLAY, text, true).clicked() {
+                        let (c, id) = (c.clone(), g.group_id.clone());
+                        self.joining = true;
+                        self.action = cx
+                            .rt
+                            .load(async move { c.sync_join(&id).await.map(|()| String::new()) });
+                    }
+                }
                 if pb.is_video()
                     && pb.playlist_item.is_none()
                     && pill(ui, icon::PLAY, tr("Share what I'm watching"), true).clicked()
@@ -664,37 +693,10 @@ impl DialogState {
             );
             return;
         }
-        if self.groups.is_idle() {
-            let c = c.clone();
-            self.groups = cx.rt.load(async move { c.sync_groups().await });
-        }
-        self.groups.poll();
-        let mut join = None;
-        match &self.groups {
-            Load::Ready(g) if g.is_empty() => w::wrapped(
-                ui,
-                tr("No groups yet. Create one and invite your friends."),
-                regular(14.0),
-                MUTED,
-            ),
-            Load::Ready(list) => {
-                for g in list {
-                    if entry(
-                        ui,
-                        icon::USERS_THREE,
-                        &format!("{}  ·  {}", g.group_name, g.participants.join(", ")),
-                    ) {
-                        join = Some(g.group_id.clone());
-                    }
-                }
-            }
-            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
-            _ => {
-                ui.spinner();
-            }
-        }
+        let join = self.group_list(ui, cx);
         if let Some(id) = join {
             self.error = None;
+            self.joining = true;
             let c = c.clone();
             self.action = cx
                 .rt
@@ -728,11 +730,55 @@ impl DialogState {
                         .rt
                         .load(async move { c.sync_create(&name).await.map(|()| String::new()) });
                 }
-                if pill(ui, icon::ARROW_CLOCKWISE, tr("Refresh"), false).clicked() {
-                    self.groups = Load::Idle;
-                }
             });
         }
+    }
+
+    /// The groups that can be joined, looked up again every few seconds while they are shown.
+    fn group_list(&mut self, ui: &mut Ui, cx: &mut Cx) -> Option<String> {
+        const LOOK: Duration = Duration::from_secs(5);
+        let c = cx.client.clone();
+        if self.groups.is_idle() {
+            self.groups = cx.rt.load(sync::groups(c));
+            self.groups_at = Some(Instant::now());
+        } else if self.groups_next.is_idle() && self.groups_at.is_some_and(|t| t.elapsed() >= LOOK) {
+            self.groups_next = cx.rt.load(sync::groups(c));
+            self.groups_at = Some(Instant::now());
+        }
+        self.groups.poll();
+        self.groups_next.poll();
+        if self.groups_next.ready().is_some() {
+            self.groups = std::mem::replace(&mut self.groups_next, Load::Idle);
+        } else if matches!(self.groups_next, Load::Failed(_)) {
+            self.groups_next = Load::Idle;
+        }
+        ui.ctx().request_repaint_after(LOOK);
+        let mut join = None;
+        match &self.groups {
+            Load::Ready(g) if g.is_empty() => w::wrapped(
+                ui,
+                tr("No groups yet. Create one and invite your friends."),
+                regular(14.0),
+                MUTED,
+            ),
+            Load::Ready(list) => {
+                ScrollArea::vertical()
+                    .max_height(360.0)
+                    .min_scrolled_height(360.0)
+                    .show(ui, |ui| {
+                        for g in list {
+                            if group_card(ui, cx, g) {
+                                join = Some(g.group.group_id.clone());
+                            }
+                        }
+                    });
+            }
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
+            _ => {
+                ui.spinner();
+            }
+        }
+        join
     }
 
     /// Name of the group, or the field to change it. Returns whether the rest should be shown.
@@ -934,4 +980,79 @@ fn shorten(name: &mut String) {
     if name.chars().count() > MOST {
         *name = name.chars().take(MOST).collect();
     }
+}
+
+/// One group with what it watches. Returns whether to join it.
+fn group_card(ui: &mut Ui, cx: &mut Cx, card: &GroupCard) -> bool {
+    let mut join = false;
+    egui::Frame::NONE
+        .fill(RAISED)
+        .corner_radius(16.0)
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                let size = egui::vec2(58.0, 87.0);
+                let art = card.watching.as_ref().and_then(|w| w.item.poster());
+                let art = art.and_then(|a| cx.images.get(cx.client, a.path(160)));
+                if let Some((tex, _)) = art {
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    let uv = crate::images::cover(tex.resolution(), rect);
+                    let radius = egui::CornerRadius::same(8);
+                    let opacity = ui.opacity();
+                    ui.painter()
+                        .add(crate::images::textured(rect, radius, &tex, uv, opacity));
+                }
+                ui.vertical(|ui| {
+                    w::wrapped(ui, &card.group.group_name, semibold(16.0), TEXT);
+                    let state = group_state(&card.group.state);
+                    let who = card.group.participants.join(", ");
+                    w::wrapped(ui, &format!("{state}  ·  {who}"), regular(13.0), MUTED);
+                    if let Some(watching) = &card.watching {
+                        w::wrapped(ui, &full_title(&watching.item), regular(14.0), TEXT);
+                        let total = gstream_api::from_ticks(watching.item.run_time_ticks);
+                        let mut at = w::clock(watching.position);
+                        if total > 0.0 {
+                            at = format!("{at} / {}", w::clock(total));
+                        }
+                        if watching.paused {
+                            at = format!("{at}  ·  {}", tr("Paused"));
+                        }
+                        w::wrapped(ui, &at, regular(12.5), MUTED);
+                    } else if card.group.state == "Idle" {
+                        let text = tr("Join now, it starts by itself once somebody plays something.");
+                        w::wrapped(ui, text, regular(12.5), MUTED);
+                    } else {
+                        let text = tr("Your account only learns what is playing after joining.");
+                        w::wrapped(ui, text, regular(12.5), MUTED);
+                    }
+                    ui.add_space(4.0);
+                    join = pill(ui, icon::PLAY, tr("Join and synchronize"), true).clicked();
+                });
+            });
+        });
+    ui.add_space(8.0);
+    join
+}
+
+fn group_state(state: &str) -> &str {
+    match state {
+        "Idle" => tr("Nothing playing"),
+        "Waiting" => tr("Waiting for everyone"),
+        "Paused" => tr("Paused"),
+        "Playing" => tr("Playing"),
+        other => other,
+    }
+}
+
+/// With series, season and episode, as far as there are any.
+fn full_title(item: &Item) -> String {
+    if item.kind != Kind::Episode || item.series_name.is_empty() {
+        return item.name.clone();
+    }
+    let number = match (item.parent_index_number, item.index_number) {
+        (Some(s), Some(e)) => format!("S{s} E{e} · "),
+        _ => String::new(),
+    };
+    format!("{} · {number}{}", item.series_name, item.name)
 }

@@ -555,7 +555,9 @@ impl Session {
         while let Ok(e) = self.events.try_recv() {
             self.on_event(e, now, rt, cfg, pb, island, actions);
         }
-        self.sync.tick(rt, &self.client, cfg, pb);
+        if let Some(text) = self.sync.tick(rt, &self.client, cfg, pb) {
+            island.toast(text, icon::WARNING_CIRCLE);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -574,10 +576,11 @@ impl Session {
                 // The server forgets capabilities together with the session.
                 let c = self.client.clone();
                 rt.spawn(async move { drop(c.announce().await) });
+                self.sync.reconnected(rt, &self.client);
             }
             ServerEvent::Disconnected => {
                 if self.sync.active() {
-                    self.sync = Sync::default();
+                    self.sync.lost();
                     (pb.group, pb.playlist_item, pb.hold) = (None, None, false);
                     island.toast(tr("Lost connection to the group"), icon::WARNING_CIRCLE);
                 }

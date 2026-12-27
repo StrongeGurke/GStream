@@ -95,6 +95,23 @@ impl Client {
             .await
     }
 
+    /// Lets the group go on without us, or makes it wait for us again.
+    pub async fn sync_ignore_wait(&self, ignore: bool) -> Result<()> {
+        self.post("/SyncPlay/SetIgnoreWait", json!({ "IgnoreWait": ignore }))
+            .await
+    }
+
+    /// Sessions that play something right now. The server only shows those of other users to
+    /// administrators and to accounts that may control them.
+    pub async fn playing_sessions(&self) -> Result<Vec<Session>> {
+        let q = [("activeWithinSeconds", "600".to_owned())];
+        let all: Vec<Session> = self.get("/Sessions", &q).await?;
+        Ok(all
+            .into_iter()
+            .filter(|s| s.now_playing_item.is_some() && s.device_id != self.device_id())
+            .collect())
+    }
+
     pub async fn sync_seek(&self, position: f64) -> Result<()> {
         self.post(
             "/SyncPlay/Seek",
