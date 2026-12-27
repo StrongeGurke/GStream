@@ -169,7 +169,7 @@ impl Assistant {
         let mut out = Vec::new();
         let decodable = s
             .source
-            .streams(tr("Video"))
+            .streams("Video")
             .next()
             .is_none_or(|v| s.capabilities.video(&v.codec));
         let picture = |out: &mut Vec<Step>| {
@@ -245,7 +245,7 @@ impl Assistant {
             .iter()
             .filter(|v| v.id != s.source.id)
             .filter(|v| {
-                v.streams(tr("Video"))
+                v.streams("Video")
                     .next()
                     .is_none_or(|x| s.capabilities.video(&x.codec))
             })
@@ -262,7 +262,7 @@ impl Assistant {
     pub fn failure(&self, cause: &Cause, s: &Situation) -> Failure {
         let codec = s
             .source
-            .streams(tr("Video"))
+            .streams("Video")
             .next()
             .map_or(String::new(), |v| v.codec.to_uppercase());
         let (why, advice): (String, &str) = match cause {

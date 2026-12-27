@@ -235,7 +235,12 @@ mod tests {
                 used(&path, out);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let code = std::fs::read_to_string(&path).unwrap();
-                collect(code.split("#[cfg(test)]").next().unwrap(), out);
+                let code = code.split("#[cfg(test)]").next().unwrap();
+                // What the server expects stays as it is.
+                for call in ["sync_command(", "streams(", "add_to(ui, cx, "] {
+                    assert!(!code.contains(&format!("{call}tr(")), "{call} in {path:?}");
+                }
+                collect(code, out);
             }
         }
     }

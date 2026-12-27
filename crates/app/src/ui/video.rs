@@ -339,7 +339,7 @@ impl VideoUi {
         {
             pb.seek(to);
             self.flash = Some((
-                label.replacen(tr("Skip"), tr("Skipped"), 1),
+                crate::playback::skipped(label).to_owned(),
                 icon::FAST_FORWARD,
             ));
         }

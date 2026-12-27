@@ -1154,7 +1154,7 @@ impl eframe::App for App {
         }
         if let Gate::In(s) = &self.gate {
             if s.sync.active() {
-                let _ = self.rt.finish(s.client.sync_command(tr("Leave")));
+                let _ = self.rt.finish(s.client.sync_command("Leave"));
             }
             self.pb.shutdown(&s.client);
         }

@@ -174,7 +174,7 @@ impl DialogState {
         match self.kind.clone() {
             Dialog::AddToPlaylist(items) => {
                 let ids: Vec<String> = items.into_iter().map(|i| i.id).collect();
-                self.add_to(ui, cx, tr("Playlist"), ids);
+                self.add_to(ui, cx, "Playlist", ids);
             }
             Dialog::AddToCollection(item) => self.add_to(ui, cx, "BoxSet", vec![item.id]),
             Dialog::Password => self.password(ui, cx),
@@ -191,6 +191,10 @@ impl DialogState {
                 if item.can_delete {
                     if admin {
                         ui.separator();
+                    } else {
+                        let text =
+                            tr("Only administrators can change name, description and picture.");
+                        w::wrapped(ui, text, regular(13.0), MUTED);
                     }
                     let text = tr("The movies and shows in it stay in your library.");
                     w::wrapped(ui, text, regular(13.0), MUTED);
@@ -603,6 +607,13 @@ impl DialogState {
             } else {
                 &sync.state
             };
+            let state = match state.as_str() {
+                "Idle" => tr("Nothing playing"),
+                "Waiting" => tr("Waiting for everyone"),
+                "Paused" => tr("Paused"),
+                "Playing" => tr("Playing"),
+                other => other,
+            };
             ui.label(
                 RichText::new(format!("{state}  ·  {}", g.participants.join(", "))).color(MUTED),
             );
@@ -612,7 +623,7 @@ impl DialogState {
                 regular(13.5),
                 MUTED,
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if pb.is_video()
                     && pb.playlist_item.is_none()
                     && pill(ui, icon::PLAY, tr("Share what I'm watching"), true).clicked()
@@ -625,9 +636,9 @@ impl DialogState {
                 }
                 if pill(ui, icon::SIGN_OUT, tr("Leave group"), false).clicked() {
                     self.groups = Load::Idle;
-                    self.action = cx.rt.load(async move {
-                        c.sync_command(tr("Leave")).await.map(|()| String::new())
-                    });
+                    self.action = cx
+                        .rt
+                        .load(async move { c.sync_command("Leave").await.map(|()| String::new()) });
                 }
             });
             return;
@@ -767,7 +778,7 @@ impl DialogState {
                     let (index, at) = (pb.index, pb.state.position);
                     self.error = None;
                     self.action = cx.rt.load(async move {
-                        c.sync_command(tr("Leave")).await?;
+                        c.sync_command("Leave").await?;
                         if let Err(e) = c.sync_create(&wanted).await {
                             // Better the old name than no group.
                             c.sync_create(&old).await?;

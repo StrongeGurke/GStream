@@ -83,7 +83,7 @@ dto! {
         is_default: bool, is_forced: bool, is_external: bool, is_text_subtitle_stream: bool, is_hearing_impaired: bool,
         delivery_method: String, delivery_url: String,
         width: Option<i32>, height: Option<i32>, bit_rate: Option<i64>, bit_depth: Option<i32>, channels: Option<i32>,
-        channel_layout: String, sample_rate: Option<i32>, video_range_type: String, real_frame_rate: Option<f32>, profile: String,
+        channel_layout: String, sample_rate: Option<i32>, video_range_type: String, is_interlaced: bool, real_frame_rate: Option<f32>, profile: String,
     }
     PlaybackInfo { media_sources: Vec<MediaSource>, play_session_id: String, error_code: Option<String> }
     SegmentList { items: Vec<Segment> }
@@ -334,6 +334,7 @@ impl MediaStream {
         Some(match () {
             () if w > 3500 || h > 2000 => "4K",
             () if w > 2400 || h > 1300 => "1440p",
+            () if (w > 1800 || h > 1000) && self.is_interlaced => "1080i",
             () if w > 1800 || h > 1000 => "1080p",
             () if w > 1200 || h > 700 => "720p",
             () => "SD",
@@ -417,6 +418,11 @@ mod tests {
         assert_eq!(s(3840, 1600, "DOVIWithHDR10").resolution(), Some("4K"));
         assert_eq!(s(3840, 1600, "DOVIWithHDR10").range(), Some("Dolby Vision"));
         assert_eq!(s(1920, 800, "SDR").resolution(), Some("1080p"));
+        let tv = MediaStream {
+            is_interlaced: true,
+            ..s(1920, 1080, "SDR")
+        };
+        assert_eq!(tv.resolution(), Some("1080i"));
         assert_eq!(s(1920, 800, "SDR").range(), None);
     }
 }

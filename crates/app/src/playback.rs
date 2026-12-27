@@ -1190,8 +1190,7 @@ impl Playback {
         if !c.skipped.contains(&start) {
             c.skipped.push(start);
             self.seek(end);
-            self.notices
-                .push(Notice::Info(label.replacen(tr("Skip"), tr("Skipped"), 1)));
+            self.notices.push(Notice::Info(skipped(label).into()));
         }
     }
 
@@ -1257,6 +1256,19 @@ impl Playback {
         }
         self.player = None;
     }
+}
+
+/// What was skipped, for the label of the button that did it.
+pub fn skipped(label: &str) -> &'static str {
+    [
+        (tr("Skip intro"), tr("Skipped the intro")),
+        (tr("Skip recap"), tr("Skipped the recap")),
+        (tr("Skip ads"), tr("Skipped the ads")),
+        (tr("Skip preview"), tr("Skipped the preview")),
+    ]
+    .into_iter()
+    .find(|(skip, _)| *skip == label)
+    .map_or(tr("Skipped the credits"), |(_, done)| done)
 }
 
 fn segment_label(kind: &str, cfg: &Config) -> Option<(&'static str, SkipMode)> {
