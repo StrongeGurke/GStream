@@ -96,7 +96,7 @@ impl Analyzer {
                     tr("Reading permissions, looking at your library and trying a few files…").into()
                 }
                 (Some(e), ..) => e.clone(),
-                (None, Some(day), _) => tr_with("Last checked on {day}.", &[("day", &day)]),
+                (None, Some(day), _) => tr_with("Last checked on {day}.", &[("day", &day_text(&day))]),
                 (None, None, _) => tr("Finds out what this server lets you do and tunes GStream for it. Works with every account.").into(),
             };
             ui.horizontal(|ui| {
@@ -247,4 +247,13 @@ fn kind_name(kind: &str) -> &'static str {
         "trailers" => tr("Trailers"),
         _ => tr("Mixed"),
     }
+}
+
+/// The stored day in the way of the chosen language.
+fn day_text(day: &str) -> String {
+    let parsed = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok();
+    let noon = parsed.and_then(|d| d.and_hms_opt(12, 0, 0));
+    noon.map_or(day.to_owned(), |t| {
+        crate::i18n::date(&t.and_utc(), crate::i18n::Date::Day)
+    })
 }

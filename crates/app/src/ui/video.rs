@@ -1219,7 +1219,7 @@ fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
     ));
     let r = Rect::from_min_size(
         rect.min + vec2(MARGIN, 90.0),
-        vec2(330.0, rows.len() as f32 * 21.0 + 24.0),
+        vec2(390.0, rows.len() as f32 * 21.0 + 24.0),
     );
     let p = ui.painter();
     p.rect_filled(r, 18.0, Color32::from_black_alpha(205));
@@ -1239,7 +1239,7 @@ fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
             value,
             semibold(12.5),
             alpha(TEXT, 0.95),
-            180.0,
+            240.0,
         );
     }
 }

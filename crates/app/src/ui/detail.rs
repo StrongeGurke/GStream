@@ -1360,7 +1360,8 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
         if s.container.eq_ignore_ascii_case("strm") {
             // The size would be that of the link.
             facts = vec![tr("Linked file").into()];
-        } else if let Some(size) = s.size {
+        } else if let Some(size) = s.size.filter(|s| *s > 50_000) {
+            // Smaller is the link of a plugin that knows the container of the film.
             let size = size as f64;
             facts.push(if size < 1e8 {
                 format!("{:.1} MB", size / 1e6)
