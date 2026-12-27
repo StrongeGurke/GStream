@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+**Updates**
+- GStream updates itself: one click loads the new version, checks its signature and checksum, installs it and starts again. If anything goes wrong, the old version comes back. For installed and portable copies, without administrator rights
+- **Settings → Updates** shows every version with its changes. Nothing is loaded without a click, unless you switch on "Get updates ready by themselves"
+- In Tor mode updates go through Tor, and the kill switch applies to them
+
+**Trakt**
+- Settings page for the Trakt plugin of your server: connect and disconnect, what is sent and taken over, libraries, import and export with status and schedule. Changing these needs an administrator, that is a rule of the plugin
+- Rate titles on Trakt and see its recommendations, with any connected account
+
+**Faster**
+- Films start and resume sooner, and jumps on the timeline take about half as long, with and without Tor mode
+
+**Changed**
+- Tor mode has a look of its own: an onion that fills layer by layer while connecting, the way to your server and the state of the kill switch
+
 ## 0.4.0
 
 **Playback**

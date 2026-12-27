@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use eframe::egui_wgpu::RenderState;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 use crate::cx::Gpu;
 
@@ -116,6 +117,7 @@ pub fn machine() -> (String, usize, f32, bool) {
     }
     (
         registry_string(
+            HKEY_LOCAL_MACHINE,
             r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
             "ProcessorNameString",
         )
@@ -131,15 +133,15 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// Reads a text value below HKEY_LOCAL_MACHINE.
-fn registry_string(key: &str, name: &str) -> Option<String> {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+fn registry_string(root: HKEY, key: &str, name: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RRF_RT_REG_SZ, RegGetValueW};
     let (key, name) = (wide(key), wide(name));
-    let mut buffer = [0u16; 256];
+    let mut buffer = [0u16; 1024];
     let mut size = size_of_val(&buffer) as u32;
     // SAFETY: NUL-terminated names, `size` is the buffer's size in bytes.
     let rc = unsafe {
         RegGetValueW(
-            HKEY_LOCAL_MACHINE,
+            root,
             key.as_ptr(),
             name.as_ptr(),
             RRF_RT_REG_SZ,
@@ -168,33 +170,23 @@ pub fn screen_mode(device: &[u16; 32]) -> (u32, u32, u32) {
 
 /// Changes the version in the list of installed programs, if the entry belongs to this folder.
 pub fn set_installed_version(home: &std::path::Path, version: &str) {
-    use windows_sys::Win32::System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
-    };
     // `AppId` of installer/gstream.iss.
-    let key = wide(
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E7C1B-6F0B-4C43-9C41-0B8D3C3D7A52}_is1",
-    );
-    let mut folder = [0u16; 1024];
-    let mut size = size_of_val(&folder) as u32;
-    // SAFETY: NUL-terminated names and a buffer of the given size.
-    let rc = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            wide("InstallLocation").as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            folder.as_mut_ptr().cast(),
-            &raw mut size,
-        )
+    const APP: &str = "{6B0E7C1B-6F0B-4C43-9C41-0B8D3C3D7A52}_is1";
+    let list = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    rename_installed(&format!(r"{list}\{APP}"), home, version);
+}
+
+fn rename_installed(key: &str, home: &std::path::Path, version: &str) {
+    use windows_sys::Win32::System::Registry::{REG_SZ, RegSetKeyValueW};
+    let Some(folder) = registry_string(HKEY_CURRENT_USER, key, "InstallLocation") else {
+        return;
     };
-    let len = folder.iter().position(|c| *c == 0).unwrap_or(0);
-    let folder = String::from_utf16_lossy(&folder[..len]);
     let same = |p: &std::path::Path| std::fs::canonicalize(p).ok();
-    if rc != 0 || same(std::path::Path::new(&folder)) != same(home) {
+    let place = same(std::path::Path::new(&folder));
+    if place.is_none() || place != same(home) {
         return;
     }
+    let key = wide(key);
     for (name, value) in [
         ("DisplayVersion", version.to_owned()),
         ("DisplayName", format!("GStream {version}")),
@@ -217,7 +209,7 @@ pub fn set_installed_version(home: &std::path::Path, version: &str) {
 /// For diagnostics, like `Windows 11 Pro, build 26100`.
 pub fn windows_version() -> String {
     const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
-    let get = |name| registry_string(KEY, name).unwrap_or_default();
+    let get = |name| registry_string(HKEY_LOCAL_MACHINE, KEY, name).unwrap_or_default();
     let build = get("CurrentBuild");
     // Microsoft never updated the product name in the registry.
     let name = if build.parse::<u32>().is_ok_and(|b| b >= 22000) {
@@ -355,4 +347,38 @@ pub fn pick_picture() -> Option<std::path::PathBuf> {
     }
     let len = file.iter().position(|c| *c == 0)?;
     Some(std::ffi::OsString::from_wide(&file[..len]).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_own_entry_gets_the_new_version() {
+        use windows_sys::Win32::System::Registry::{REG_SZ, RegDeleteTreeW, RegSetKeyValueW};
+        let key = format!(r"Software\GStream-test-{}", std::process::id());
+        let home = std::env::temp_dir();
+        // With a backslash at the end, like the installer writes it.
+        let place = wide(&format!("{}\\", home.display()));
+        // SAFETY: NUL-terminated names, and the value is as long as stated.
+        let rc = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                wide(&key).as_ptr(),
+                wide("InstallLocation").as_ptr(),
+                REG_SZ,
+                place.as_ptr().cast(),
+                size_of_val(&place[..]) as u32,
+            )
+        };
+        assert_eq!(rc, 0);
+        let shown = || registry_string(HKEY_CURRENT_USER, &key, "DisplayVersion");
+        rename_installed(&key, std::path::Path::new(r"C:\Windows"), "9.9.9");
+        let other = shown();
+        rename_installed(&key, &home, "9.9.9");
+        let own = shown();
+        // SAFETY: a NUL-terminated name.
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(&key).as_ptr()) };
+        assert_eq!((other, own.as_deref()), (None, Some("9.9.9")));
+    }
 }
