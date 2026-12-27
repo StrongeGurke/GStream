@@ -16,7 +16,7 @@
 - `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
 - Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.
 - Languages: `i18n.rs` with `tr`, `tr_with`, `tr_count` and `mark`, tables in `crates/app/lang/*.json`. The English text is the key. A test fails if a table misses a text, has an unused one or other placeholders.
-- What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Release: needs the signing key once (`scripts/update-key.ps1` creates it, `assets/update.pub` + secret `UPDATE_KEY`), then bump version + `CHANGELOG.md`, push tag `vX.Y.Z` (CI builds installer, zip, checksums).
+- What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Releasing and the signing key: `docs/RELEASING.md`.
 
 ## Commands
 - Local GNU toolchain: `. scripts/env.sh` first (Git Bash), then `cargo clippy --workspace --all-targets`, `cargo test --workspace`, `cargo build`.

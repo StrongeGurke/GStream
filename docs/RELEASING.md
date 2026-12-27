@@ -1,0 +1,47 @@
+# Releasing
+
+Installed versions accept an update only if `SHA256SUMS.txt` is signed with the private half of
+`assets/update.pub`. That key is the trust anchor for every user, so it lives in two places only: your backup
+and the secret `UPDATE_KEY` of the GitHub environment `release`. Why: `decisions/0007-updates.md`.
+
+## One-time setup
+
+Do this in the repository settings on GitHub **before** running the script and before the first tag. A workflow
+that names a missing environment creates it without any protection.
+
+1. **Settings → Environments → New environment**, name `release`.
+2. In it, **Deployment branches and tags → Selected branches and tags → Add deployment branch or tag rule**:
+   ref type **Tag**, pattern `v*`. Keep this the only rule.
+3. In it, enable **Required reviewers** and add yourself. Leave **Prevent self-review** off, or nobody can
+   approve your releases. Disable **Allow administrators to bypass configured protection rules**.
+4. **Settings → Rules → Rulesets → New ruleset → New tag ruleset**: enforcement **Active**, target pattern
+   `v*`, enable **Restrict creations**, **Restrict updates** and **Restrict deletions**, and add only the
+   **Repository admin** role to the bypass list. The workflow file that gets the key is the one in the tagged
+   commit, so only you should be able to create such tags.
+5. **Settings → Secrets and variables → Actions → Repository secrets**: there must be no `UPDATE_KEY`.
+   A repository secret is readable by every workflow of every branch.
+
+Then, on your own PC, with `gh auth login` done and a backup path outside of the repository:
+
+```powershell
+./scripts/update-key.ps1 -Backup D:\safe\gstream-update-key.pem
+```
+
+It checks the deployment rule, creates the key, stores the secret and writes `assets/update.pub`. Commit that
+file. Move the backup into a password manager (as an attachment or a secure note with the whole text) and keep
+a second copy offline. The file is not encrypted.
+
+## Restoring from the backup
+
+If the secret is lost, the environment was deleted or an upload failed: set up the environment as above, put
+the backup into a file again and run the same command with its path. The script uploads that key and refuses
+one that doesn't belong to `assets/update.pub`. It never deletes or overwrites the backup.
+
+If both the secret and the backup are lost, or the key leaked, there is no way to tell installed versions about
+a new one: publish a new key in a new release and ask users to run its installer once.
+
+## A release
+
+Set the version in `Cargo.toml`, add its section to `CHANGELOG.md`, merge into `main`, push the tag
+`vX.Y.Z`. The workflow builds without any secret, then waits for your approval (**Actions → the run → Review
+deployments**) before signing and publishing.

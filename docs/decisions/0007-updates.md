@@ -4,7 +4,8 @@
 portable archive, for installed copies too.
 
 - **Trust:** every release has `SHA256SUMS.txt` and an Ed25519 signature of it. The public key is part of the program
-  (`assets/update.pub`), the private one a repository secret. Checksums alone would come from the same place as the file
+  (`assets/update.pub`), the private one a secret of the environment `release`,
+  limited to tags `v*` (`docs/RELEASING.md`). The job that signs runs nothing of the repository. Checksums alone would come from the same place as the file
   and prove nothing. The signed name contains the version, so an old archive can't pose as a new one. Without a key
   in the build, updates are shown but not installed.
 - **Why the archive and not the installer:** one way for both kinds, nothing to click, no elevation, and every step can be undone.
