@@ -1,0 +1,92 @@
+//! GStream, a native Jellyfin client.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod config;
+mod cx;
+#[cfg(debug_assertions)]
+mod drive;
+mod images;
+mod playback;
+mod resolve;
+mod secrets;
+mod session;
+mod sync;
+mod system;
+mod task;
+mod theme;
+mod ui;
+
+use eframe::egui;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+pub const MIN_SIZE: [f32; 2] = [760.0, 520.0];
+
+fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--reset") {
+        config::Config::reset();
+        return Ok(());
+    }
+    start_log();
+    let cfg = config::Config::load();
+    let icon = image::load_from_memory(include_bytes!("../../../assets/icon-256.png"))
+        .map(|i| i.into_rgba8())
+        .ok();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("GStream")
+        .with_app_id("GStream")
+        .with_inner_size([1360.0, 820.0])
+        .with_min_inner_size(MIN_SIZE);
+    if let Some(i) = icon {
+        viewport = viewport.with_icon(egui::IconData {
+            width: i.width(),
+            height: i.height(),
+            rgba: i.into_raw(),
+        });
+    }
+    let mut options = eframe::NativeOptions {
+        viewport,
+        centered: true,
+        ..Default::default()
+    };
+    // The UI is composited above the native video surface, see docs/decisions/0001-stack.md.
+    options.wgpu_options.present_above_child_windows = true;
+    let result = eframe::run_native(
+        "GStream",
+        options,
+        Box::new(|cc| {
+            let RawWindowHandle::Win32(w) = cc.window_handle()?.as_raw() else {
+                return Err("not a Windows window".into());
+            };
+            let hwnd = w.hwnd.get() as *mut std::ffi::c_void;
+            system::black_frame(hwnd);
+            Ok(Box::new(app::App::new(cc, hwnd, cfg)?))
+        }),
+    );
+    if let Err(e) = &result {
+        log::error!("{e}");
+    }
+    result
+}
+
+/// Release builds have no console, so messages go to a file that is replaced on every start.
+fn start_log() {
+    let mut b = env_logger::Builder::new();
+    b.filter_level(log::LevelFilter::Warn)
+        .filter_module("GStream", log::LevelFilter::Info);
+    b.filter_module("gstream_api", log::LevelFilter::Info)
+        .filter_module("gstream_player", log::LevelFilter::Info);
+    b.parse_default_env();
+    if !cfg!(debug_assertions) {
+        let path = config::log_path();
+        let file = path
+            .parent()
+            .map(std::fs::create_dir_all)
+            .and_then(|_| std::fs::File::create(&path).ok());
+        if let Some(f) = file {
+            b.target(env_logger::Target::Pipe(Box::new(f)));
+        }
+    }
+    b.init();
+    std::panic::set_hook(Box::new(|p| log::error!("{p}")));
+}

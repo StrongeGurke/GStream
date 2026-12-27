@@ -1,0 +1,629 @@
+//! Browsing a library, genre, studio or the favorites with sorting and filters.
+
+use std::collections::HashMap;
+
+use eframe::egui::{
+    self, PopupCloseBehavior, RichText, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use gstream_api::models::{Filters, Item, ItemList, Kind};
+use gstream_api::{ItemQuery, SortBy};
+
+use super::widgets::{self as w, Art, Row, chip, empty, failed, grid, page_title, pill, spinner};
+use crate::cx::{Action, Cx, Route};
+use crate::task::Load;
+use crate::theme::{self, MUTED};
+
+const PAGE: usize = 100;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Source {
+    Items,
+    Artists,
+    Genres,
+    Upcoming,
+}
+
+struct Tab {
+    name: &'static str,
+    source: Source,
+    query: ItemQuery,
+    art: Art,
+    /// Rows instead of cards.
+    list: bool,
+}
+
+pub struct Library {
+    title: String,
+    tabs: Vec<Tab>,
+    tab: usize,
+    query: ItemQuery,
+    pages: HashMap<usize, Load<ItemList>>,
+    total: Option<usize>,
+    filters: Load<Filters>,
+    simple: Load<Vec<Item>>,
+    music: bool,
+    generation: u64,
+}
+
+fn tab(name: &'static str, kinds: &'static str, art: Art, base: &ItemQuery) -> Tab {
+    Tab {
+        name,
+        source: Source::Items,
+        query: ItemQuery {
+            kinds,
+            ..base.clone()
+        },
+        art,
+        list: false,
+    }
+}
+
+impl Library {
+    pub fn new(view: &Item) -> Self {
+        let base = ItemQuery {
+            parent: view.id.clone(),
+            ..Default::default()
+        };
+        let favorite = ItemQuery {
+            favorite: true,
+            ..base.clone()
+        };
+        let special = |name, source, art| Tab {
+            name,
+            source,
+            query: base.clone(),
+            art,
+            list: false,
+        };
+        let tabs = match view.collection_type.as_str() {
+            "movies" => vec![
+                tab("Movies", "Movie", Art::Poster, &base),
+                tab(
+                    "Collections",
+                    "BoxSet",
+                    Art::Poster,
+                    &ItemQuery {
+                        parent: String::new(),
+                        ..base.clone()
+                    },
+                ),
+                tab("Favorites", "Movie", Art::Poster, &favorite),
+                special("Genres", Source::Genres, Art::Wide),
+            ],
+            "tvshows" => vec![
+                tab("Shows", "Series", Art::Poster, &base),
+                special("Upcoming", Source::Upcoming, Art::Wide),
+                tab("Favorites", "Series", Art::Poster, &favorite),
+                special("Genres", Source::Genres, Art::Wide),
+            ],
+            "music" => vec![
+                tab("Albums", "MusicAlbum", Art::Square, &base),
+                special("Artists", Source::Artists, Art::Square),
+                Tab {
+                    list: true,
+                    ..tab("Songs", "Audio", Art::Square, &base)
+                },
+                Tab {
+                    list: true,
+                    ..tab("Favorites", "Audio", Art::Square, &favorite)
+                },
+                special("Genres", Source::Genres, Art::Wide),
+            ],
+            "musicvideos" => vec![tab("Music videos", "MusicVideo", Art::Wide, &base)],
+            "boxsets" => vec![tab("Collections", "BoxSet", Art::Poster, &base)],
+            "playlists" => vec![tab("Playlists", "Playlist", Art::Square, &base)],
+            // Home videos, photos, books and mixed folders are browsed as folders.
+            _ => vec![tab(
+                "All",
+                "",
+                Art::Wide,
+                &ItemQuery {
+                    recursive: false,
+                    ..base.clone()
+                },
+            )],
+        };
+        Self::with_tabs(view.name.clone(), tabs, view.collection_type == "music")
+    }
+
+    pub fn genre(name: &str, parent: &str, music: bool) -> Self {
+        let base = ItemQuery {
+            genre: name.into(),
+            parent: parent.into(),
+            ..Default::default()
+        };
+        let tabs = if music {
+            vec![
+                tab("Albums", "MusicAlbum", Art::Square, &base),
+                Tab {
+                    list: true,
+                    ..tab("Songs", "Audio", Art::Square, &base)
+                },
+            ]
+        } else {
+            vec![
+                tab("Movies", "Movie", Art::Poster, &base),
+                tab("Shows", "Series", Art::Poster, &base),
+            ]
+        };
+        Self::with_tabs(name.into(), tabs, music)
+    }
+
+    pub fn studio(id: &str, name: &str) -> Self {
+        let base = ItemQuery {
+            studio: id.into(),
+            ..Default::default()
+        };
+        Self::with_tabs(
+            name.into(),
+            vec![tab("All", "Movie,Series", Art::Poster, &base)],
+            false,
+        )
+    }
+
+    pub fn favorites() -> Self {
+        let base = ItemQuery {
+            favorite: true,
+            ..Default::default()
+        };
+        let tabs = vec![
+            tab("Movies", "Movie", Art::Poster, &base),
+            tab("Shows", "Series", Art::Poster, &base),
+            tab("Episodes", "Episode", Art::Wide, &base),
+            tab("Albums", "MusicAlbum", Art::Square, &base),
+            Tab {
+                list: true,
+                ..tab("Songs", "Audio", Art::Square, &base)
+            },
+            tab("Artists", "MusicArtist", Art::Square, &base),
+            tab("Collections", "BoxSet", Art::Poster, &base),
+            tab("Playlists", "Playlist", Art::Square, &base),
+        ];
+        Self::with_tabs("Favorites".into(), tabs, false)
+    }
+
+    fn with_tabs(title: String, tabs: Vec<Tab>, music: bool) -> Self {
+        let query = tabs[0].query.clone();
+        Self {
+            title,
+            tabs,
+            tab: 0,
+            query,
+            pages: HashMap::new(),
+            total: None,
+            filters: Load::Idle,
+            simple: Load::Idle,
+            music,
+            generation: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.pages.clear();
+        self.total = None;
+        self.simple = Load::Idle;
+        self.generation += 1;
+    }
+
+    fn load_page(&mut self, cx: &Cx, n: usize) {
+        if self.pages.contains_key(&n) {
+            return;
+        }
+        let q = ItemQuery {
+            start: n * PAGE,
+            limit: PAGE,
+            ..self.query.clone()
+        };
+        let (client, artists) = (
+            cx.client.clone(),
+            self.tabs[self.tab].source == Source::Artists,
+        );
+        let load = cx.rt.load(async move {
+            if artists {
+                client.album_artists(&q).await
+            } else {
+                client.items(&q).await
+            }
+        });
+        self.pages.insert(n, load);
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let source = self.tabs[self.tab].source;
+        let mut error = None;
+        for l in self.pages.values_mut() {
+            l.poll();
+            match l {
+                Load::Ready(l) => self.total = Some(l.total_record_count),
+                Load::Failed(e) => error = Some(e.clone()),
+                _ => {}
+            }
+        }
+        self.simple.poll();
+        if let Load::Failed(e) = &self.simple {
+            error = Some(e.clone());
+        }
+        let paged = matches!(source, Source::Items | Source::Artists);
+        if paged {
+            self.load_page(cx, 0);
+        } else if self.simple.is_idle() {
+            let (client, parent) = (cx.client.clone(), self.query.parent.clone());
+            self.simple = cx.rt.load(async move {
+                if source == Source::Upcoming {
+                    client.upcoming().await
+                } else {
+                    client.genres(&parent).await
+                }
+            });
+        }
+
+        let full = ui.max_rect();
+        let id = ui.scope_id().with(("library", self.tab, self.generation));
+        ScrollArea::vertical()
+            .id_salt(id)
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let margin = egui::Margin {
+                    left: theme::MARGIN as i8,
+                    right: theme::MARGIN as i8,
+                    top: theme::TOP as i8,
+                    bottom: 60,
+                };
+                egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                    self.header(ui, cx, paged);
+                    ui.add_space(12.0);
+                    if let Some(e) = &error {
+                        if failed(ui, e) {
+                            self.reset();
+                        }
+                    } else if paged {
+                        self.paged(ui, cx);
+                    } else if let Some(items) = self.simple.ready() {
+                        if items.is_empty() {
+                            empty(
+                                ui,
+                                icon::TRAY,
+                                "Nothing here yet",
+                                "New content shows up automatically.",
+                            );
+                        } else if source == Source::Genres {
+                            genres(ui, cx, items, &self.query.parent, self.music);
+                        } else {
+                            grid(ui, cx, items.len(), Art::Wide, |i| items.get(i), |_| {});
+                        }
+                    } else {
+                        spinner(ui);
+                    }
+                });
+            });
+        let by_name = self.query.sort == SortBy::Name && !self.query.descending;
+        if paged
+            && by_name
+            && (self.total.is_some_and(|t| t > 60) || self.query.letter.is_some())
+            && full.height() > 520.0
+        {
+            self.alphabet(ui, full);
+        }
+    }
+
+    fn header(&mut self, ui: &mut Ui, cx: &mut Cx, paged: bool) {
+        ui.horizontal(|ui| {
+            page_title(ui, &self.title);
+            if let Some(t) = self.total.filter(|_| paged) {
+                ui.label(RichText::new(t.to_string()).size(15.0).color(MUTED));
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if self.tabs.len() > 1 {
+                for i in 0..self.tabs.len() {
+                    if chip(ui, self.tabs[i].name, i == self.tab).clicked() && i != self.tab {
+                        self.tab = i;
+                        self.query = self.tabs[i].query.clone();
+                        self.filters = Load::Idle;
+                        self.reset();
+                    }
+                }
+                ui.add_space(14.0);
+            }
+            if paged {
+                self.controls(ui, cx);
+            }
+        });
+    }
+
+    fn controls(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let before = self.query.clone();
+        let current = SortBy::MENU
+            .iter()
+            .find(|(s, _)| *s == self.query.sort)
+            .map_or("Name", |(_, n)| n);
+        let arrow = if self.query.descending {
+            icon::SORT_DESCENDING
+        } else {
+            icon::SORT_ASCENDING
+        };
+        crate::ui::widgets::menu(&chip(ui, &format!("{arrow}  {current}"), false)).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            for (sort, name) in SortBy::MENU {
+                if w::choice(ui, "", name, sort == self.query.sort) {
+                    self.query.sort = sort;
+                    self.query.letter = None;
+                    // The useful end first: newest, best, longest.
+                    self.query.descending = !matches!(sort, SortBy::Name | SortBy::Random);
+                }
+            }
+            ui.separator();
+            if w::entry(
+                ui,
+                icon::ARROWS_DOWN_UP,
+                if self.query.descending {
+                    "Ascending"
+                } else {
+                    "Descending"
+                },
+            ) {
+                self.query.descending = !self.query.descending;
+            }
+        });
+
+        let q = &self.query;
+        let base = &self.tabs[self.tab].query;
+        let active = usize::from(q.genre != base.genre)
+            + usize::from(q.year.is_some())
+            + usize::from(!q.rating.is_empty())
+            + usize::from(q.played.is_some())
+            + usize::from(q.favorite != base.favorite);
+        let label = if active > 0 {
+            format!("{}  Filters · {active}", icon::FUNNEL)
+        } else {
+            format!("{}  Filters", icon::FUNNEL)
+        };
+        let button = chip(ui, &label, active > 0);
+        if button.clicked() && self.filters.is_idle() {
+            let (client, parent, kinds) = (
+                cx.client.clone(),
+                self.query.parent.clone(),
+                self.query.kinds,
+            );
+            self.filters = cx
+                .rt
+                .load(async move { client.filters(&parent, kinds).await });
+        }
+        self.filters.poll();
+        crate::ui::widgets::menu(&button)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .width(420.0)
+            .show(|ui| {
+                ui.set_width(420.0);
+                ScrollArea::vertical()
+                    .max_height(440.0)
+                    .min_scrolled_height(440.0)
+                    .show(ui, |ui| {
+                        egui::Frame::new()
+                            .inner_margin(8.0)
+                            .show(ui, |ui| self.filter_menu(ui))
+                    });
+            });
+        if active > 0
+            && chip(ui, icon::X, false)
+                .on_hover_text("Clear filters")
+                .clicked()
+        {
+            let base = self.tabs[self.tab].query.clone();
+            self.query = ItemQuery {
+                sort: self.query.sort,
+                descending: self.query.descending,
+                ..base
+            };
+        }
+        if self.tabs[self.tab].list && pill(ui, icon::SHUFFLE, "Shuffle", false).clicked() {
+            let (client, q) = (
+                cx.client.clone(),
+                ItemQuery {
+                    sort: SortBy::Random,
+                    limit: 300,
+                    ..self.query.clone()
+                },
+            );
+            self.simple = cx.rt.load(async move { Ok(client.items(&q).await?.items) });
+        }
+        if self.tabs[self.tab].list
+            && let Some(Ok(items)) = self.simple.take()
+        {
+            cx.act(Action::PlayQueue { items, index: 0 });
+        }
+        if self.query != before {
+            self.reset();
+        }
+    }
+
+    fn filter_menu(&mut self, ui: &mut Ui) {
+        let q = &mut self.query;
+        let section =
+            |ui: &mut Ui, text: &str| ui.label(RichText::new(text).size(12.0).color(MUTED));
+        section(ui, "Status");
+        ui.horizontal_wrapped(|ui| {
+            for (name, value) in [("Unwatched", Some(false)), ("Watched", Some(true))] {
+                if chip(ui, name, q.played == value).clicked() {
+                    q.played = if q.played == value { None } else { value };
+                }
+            }
+            if chip(ui, "Favorites", q.favorite).clicked() {
+                q.favorite = !q.favorite;
+            }
+        });
+        let Some(f) = self.filters.ready() else {
+            if self.filters.is_pending() {
+                ui.spinner();
+            }
+            return;
+        };
+        let text_filter = |ui: &mut Ui, name: &str, options: &[String], value: &mut String| {
+            if options.is_empty() {
+                return;
+            }
+            section(ui, name);
+            ui.horizontal_wrapped(|ui| {
+                for o in options {
+                    if chip(ui, o, value == o).clicked() {
+                        *value = if value == o { String::new() } else { o.clone() };
+                    }
+                }
+            });
+        };
+        text_filter(ui, "Genres", &f.genres, &mut q.genre);
+        text_filter(ui, "Parental rating", &f.official_ratings, &mut q.rating);
+        if !f.years.is_empty() {
+            section(ui, "Year");
+            ui.horizontal_wrapped(|ui| {
+                for y in f.years.iter().rev() {
+                    if chip(ui, &y.to_string(), q.year == Some(*y)).clicked() {
+                        q.year = if q.year == Some(*y) { None } else { Some(*y) };
+                    }
+                }
+            });
+        }
+    }
+
+    fn paged(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let Some(total) = self.total else {
+            spinner(ui);
+            return;
+        };
+        if total == 0 {
+            empty(
+                ui,
+                icon::TRAY,
+                "Nothing here",
+                "Try other filters, or add media to this library on your server.",
+            );
+            return;
+        }
+        let mut wanted = Vec::new();
+        let t = &self.tabs[self.tab];
+        let pages = &self.pages;
+        let get = |i: usize| {
+            pages
+                .get(&(i / PAGE))
+                .and_then(Load::ready)
+                .and_then(|l| l.items.get(i % PAGE))
+        };
+        if t.list {
+            const ROW: f32 = 60.0;
+            let (rect, _) = ui.allocate_exact_size(
+                vec2(ui.available_width(), total as f32 * ROW),
+                Sense::hover(),
+            );
+            let clip = ui.clip_rect();
+            let first = ((clip.top() - rect.top()) / ROW).max(0.0) as usize;
+            let last = (((clip.bottom() - rect.top()) / ROW).max(0.0) as usize + 1).min(total);
+            for i in first..last {
+                let Some(item) = get(i) else {
+                    wanted.push(i / PAGE);
+                    continue;
+                };
+                let cell = egui::Rect::from_min_size(
+                    pos2(rect.left(), rect.top() + i as f32 * ROW),
+                    vec2(rect.width(), ROW),
+                );
+                let mut child = ui.new_child(UiBuilder::new().id_salt(("row", i)).max_rect(cell));
+                let sub = if item.album.is_empty() {
+                    item.artist_line()
+                } else {
+                    format!("{} · {}", item.artist_line(), item.album)
+                };
+                let active = cx.playing == Some(item.id.as_str());
+                if (Row {
+                    item,
+                    number: (i + 1).to_string(),
+                    sub,
+                    art: true,
+                    active,
+                })
+                .show(&mut child, cx)
+                .clicked()
+                {
+                    // Continue with the songs that follow, as far as they are loaded.
+                    let start = i / PAGE * PAGE;
+                    let items: Vec<Item> = (start..total).map_while(get).cloned().collect();
+                    cx.act(Action::PlayQueue {
+                        index: i - start,
+                        items,
+                    });
+                }
+            }
+        } else {
+            let kinds = get(0).map(|i| i.kind);
+            let art = if t.query.kinds.is_empty() {
+                kinds.map_or(t.art, folder_art)
+            } else {
+                t.art
+            };
+            grid(ui, cx, total, art, get, |i| wanted.push(i / PAGE));
+        }
+        for n in wanted {
+            self.load_page(cx, n);
+        }
+    }
+
+    fn alphabet(&mut self, ui: &Ui, full: egui::Rect) {
+        let letters: Vec<char> = std::iter::once('#').chain('A'..='Z').collect();
+        let step = ((full.height() - 200.0) / letters.len() as f32).min(22.0);
+        let top = full.center().y + 20.0 - step * letters.len() as f32 / 2.0;
+        for (i, l) in letters.into_iter().enumerate() {
+            let c = pos2(full.right() - 22.0, top + i as f32 * step);
+            let r = ui.interact(
+                egui::Rect::from_center_size(c, vec2(26.0, step)),
+                ui.scope_id().with(("letter", l)),
+                Sense::click(),
+            );
+            let on = self.query.letter == Some(l);
+            let color = if on || r.hovered() {
+                theme::TEXT
+            } else {
+                theme::FAINT
+            };
+            let font = if on {
+                theme::semibold(12.5)
+            } else {
+                theme::regular(11.5)
+            };
+            ui.painter()
+                .text(c, egui::Align2::CENTER_CENTER, l, font, color);
+            r.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    format!("Titles starting with {l}"),
+                )
+            });
+            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                self.query.letter = if on { None } else { Some(l) };
+                self.reset();
+            }
+        }
+    }
+}
+
+fn folder_art(kind: Kind) -> Art {
+    match kind {
+        Kind::Movie | Kind::Series | Kind::Book => Art::Poster,
+        k => Art::of(k),
+    }
+}
+
+/// Colorful tiles would clash with the theme, so genres are quiet outlined cards.
+pub fn genres(ui: &mut Ui, cx: &mut Cx, items: &[Item], parent: &str, music: bool) {
+    ui.horizontal_wrapped(|ui| {
+        for g in items {
+            if pill(ui, "", &g.name, false).clicked() {
+                cx.go(Route::Genre {
+                    name: g.name.clone(),
+                    parent: parent.to_owned(),
+                    music,
+                });
+            }
+        }
+    });
+}

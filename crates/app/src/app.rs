@@ -1,0 +1,867 @@
+//! Window, sign-in and wiring between pages, player and system.
+
+use std::ffi::c_void;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{
+    self, Area, Color32, Id, Key, Modifiers, Order, PointerButton, Rect, Shape, Ui,
+    ViewportCommand, WindowLevel, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use gstream_api::models::{Item, User};
+use gstream_api::{Client, Error};
+use souvlaki::{
+    MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
+    SeekDirection,
+};
+
+use crate::config::{Account, Config};
+use crate::cx::{Action, Gpu, Route};
+use crate::images::Images;
+use crate::playback::{Notice, Playback};
+use crate::resolve::Queue;
+use crate::session::{Env, Session};
+use crate::task::{Load, Rt};
+use crate::theme;
+use crate::ui::dialogs::{DialogState, Step};
+use crate::ui::island::{Island, Place as Where};
+use crate::ui::login::{Done, Login};
+use crate::ui::settings::auto_quality;
+use crate::ui::video::{Place, VideoUi};
+use crate::ui::widgets::{self as w, labels};
+use crate::{secrets, system};
+
+const REPO: &str = "StrongeGurke/GStream";
+
+#[allow(clippy::large_enum_variant)] // exists once
+enum Gate {
+    Login(Box<Login>),
+    Connecting {
+        client: Client,
+        account: Account,
+        load: Load<(User, Vec<Item>)>,
+    },
+    In(Box<Session>),
+}
+
+pub struct App {
+    rt: Rt,
+    cfg: Config,
+    saved: Config,
+    saved_at: Instant,
+    images: Images,
+    gpus: Vec<Gpu>,
+    logo: egui::TextureHandle,
+    gate: Gate,
+    pb: Playback,
+    island: Island,
+    video: VideoUi,
+    place: Place,
+    /// Size and position to go back to after picture in picture.
+    before_pip: Option<Rect>,
+    /// The window went full screen for this video and should leave with it.
+    auto_fullscreen: bool,
+    dialog: Option<DialogState>,
+    actions: Vec<Action>,
+    media: Option<MediaControls>,
+    media_events: Receiver<MediaControlEvent>,
+    media_shown: (String, bool, i64),
+    update: Load<Option<(String, String)>>,
+    update_asked: bool,
+    #[cfg(debug_assertions)]
+    driver: crate::drive::Driver,
+}
+
+impl App {
+    pub fn new(
+        cc: &eframe::CreationContext,
+        hwnd: *mut c_void,
+        mut cfg: Config,
+    ) -> std::io::Result<Self> {
+        let ctx = cc.egui_ctx.clone();
+        theme::install(&ctx);
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        ctx.set_zoom_factor(cfg.ui_scale);
+        let rt = Rt::new(ctx.clone())?;
+        let gpus = cc
+            .wgpu_render_state
+            .as_ref()
+            .map(system::gpus)
+            .unwrap_or_default();
+        for g in &gpus {
+            log::info!(
+                "GPU: {} (vendor {:04x}, active {})",
+                g.name,
+                g.vendor,
+                g.active
+            );
+        }
+        cfg.player.quality = cfg.quality.unwrap_or_else(|| auto_quality(&gpus));
+        let logo = crate::images::decode(include_bytes!("../../../assets/logo-full.png"))
+            .unwrap_or_default();
+        let logo = ctx.load_texture("logo", logo, egui::TextureOptions::LINEAR);
+
+        let (tx, media_events) = channel();
+        let media = MediaControls::new(PlatformConfig {
+            display_name: "GStream",
+            dbus_name: "gstream",
+            hwnd: Some(hwnd),
+        })
+        .and_then(|mut m| {
+            let ctx = ctx.clone();
+            m.attach(move |e| {
+                let _ = tx.send(e);
+                ctx.request_repaint();
+            })?;
+            Ok(m)
+        })
+        .map_err(|e| log::warn!("no media keys: {e:?}"))
+        .ok();
+
+        let update = if cfg.check_updates {
+            check_update(&rt)
+        } else {
+            Load::Idle
+        };
+        let mut app = Self {
+            images: Images::new(rt.clone()),
+            pb: Playback::new(rt.clone(), hwnd),
+            rt,
+            saved: cfg.clone(),
+            saved_at: Instant::now(),
+            cfg,
+            gpus,
+            logo,
+            gate: Gate::Login(Box::default()),
+            island: Island::default(),
+            video: VideoUi::default(),
+            place: Place::Full,
+            before_pip: None,
+            auto_fullscreen: false,
+            dialog: None,
+            actions: Vec::new(),
+            media,
+            media_events,
+            media_shown: Default::default(),
+            update,
+            update_asked: false,
+            #[cfg(debug_assertions)]
+            driver: crate::drive::Driver::new(&ctx),
+        };
+        if let Some(i) = app.cfg.active {
+            app.resume(i);
+        }
+        Ok(app)
+    }
+
+    // --- Signing in ---
+
+    fn resume(&mut self, index: usize) {
+        let Some(account) = self.cfg.accounts.get(index).cloned() else {
+            return;
+        };
+        match secrets::load(&account.key()) {
+            Some(token) => self.connect(account, &token),
+            None => self.ask_again(account.server, "Please sign in again."),
+        }
+    }
+
+    fn connect(&mut self, account: Account, token: &str) {
+        match Client::new(&account.server, self.cfg.device()) {
+            Ok(c) => {
+                let client = c.with_session(token, &account.user_id);
+                let load = connect(&self.rt, &client);
+                self.gate = Gate::Connecting {
+                    client,
+                    account,
+                    load,
+                };
+            }
+            Err(e) => self.ask_login(Some(e.to_string())),
+        }
+    }
+
+    fn ask_login(&mut self, error: Option<String>) {
+        if let Gate::In(s) = &self.gate {
+            self.pb.stop(&s.client);
+        }
+        self.dialog = None;
+        let mut login = Login::default();
+        login.error = error;
+        self.gate = Gate::Login(Box::new(login));
+    }
+
+    /// Straight to the sign-in form of a known server.
+    fn ask_again(&mut self, server: String, why: &str) {
+        self.ask_login(Some(why.into()));
+        if let Gate::Login(l) = &mut self.gate {
+            l.server_hint = Some(server);
+        }
+    }
+
+    fn connecting(&mut self, ui: &mut Ui) {
+        let Gate::Connecting {
+            client,
+            account,
+            load,
+        } = &mut self.gate
+        else {
+            return;
+        };
+        load.poll();
+        match load {
+            Load::Ready(_) => {
+                let Load::Ready((me, views)) = std::mem::take(load) else {
+                    return;
+                };
+                let account = Account {
+                    user_name: me.name.clone(),
+                    image_tag: me.primary_image_tag.clone(),
+                    ..account.clone()
+                };
+                self.cfg.remember(account);
+                let s = Session::new(client.clone(), me, views, &self.rt);
+                self.gate = Gate::In(Box::new(s));
+                ui.ctx().request_repaint();
+            }
+            Load::Failed(Error::Unauthorized) => {
+                let server = std::mem::take(&mut account.server);
+                self.ask_again(server, "Your session has ended. Please sign in again.");
+            }
+            Load::Failed(e) => {
+                let mut leave = false;
+                let mut retry = false;
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() * 0.3);
+                    retry = w::failed(ui, e);
+                    ui.add_space(8.0);
+                    leave = w::pill(ui, icon::ARROWS_LEFT_RIGHT, "Choose another server", false)
+                        .clicked();
+                });
+                if retry {
+                    *load = connect(&self.rt, client);
+                }
+                if leave {
+                    self.cfg.active = None;
+                    self.ask_login(None);
+                }
+            }
+            _ => {
+                let c = ui.max_rect().center();
+                let [lw, lh] = self.logo.resolution();
+                let size = vec2(200.0 * lw as f32 / lh as f32, 200.0);
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                ui.painter().image(
+                    self.logo.id(),
+                    Rect::from_center_size(c - vec2(0.0, 40.0), size),
+                    uv,
+                    Color32::WHITE,
+                );
+                w::spin(ui.painter(), c + vec2(0.0, 110.0), 14.0, theme::MUTED);
+            }
+        }
+    }
+
+    // --- Window ---
+
+    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
+        if on && self.place == Place::Pip {
+            self.leave_pip(ctx);
+        }
+        self.auto_fullscreen &= on;
+        ctx.send_viewport_cmd(ViewportCommand::Fullscreen(on));
+    }
+
+    fn enter_pip(&mut self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+        self.auto_fullscreen = false;
+        let (outer, inner, monitor) = ctx.input(|i| {
+            (
+                i.viewport().outer_rect,
+                i.viewport().inner_rect,
+                i.viewport().monitor_size,
+            )
+        });
+        self.before_pip = outer
+            .zip(inner)
+            .map(|(o, i)| Rect::from_min_size(o.min, i.size()));
+        self.place = Place::Pip;
+        let size = vec2(480.0, 270.0);
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(240.0, 135.0)));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
+        if let Some(m) = monitor {
+            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(
+                m.x - size.x - 24.0,
+                m.y - size.y - 72.0,
+            )));
+        }
+    }
+
+    fn leave_pip(&mut self, ctx: &egui::Context) {
+        self.place = Place::Full;
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(crate::MIN_SIZE.into()));
+        if let Some(r) = self.before_pip.take() {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(r.size()));
+            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(r.min));
+        }
+    }
+
+    // --- Player surface ---
+
+    /// Puts the native video surface below `rect` and leaves a hole for it.
+    fn place_video(&mut self, ui: &Ui, rect: Rect) {
+        let visible = self
+            .pb
+            .current
+            .as_ref()
+            .is_some_and(|c| c.loaded && !c.is_audio());
+        let scale = ui.ctx().pixels_per_point();
+        let Some(h) = &mut self.pb.host else { return };
+        if visible {
+            let r = rect * scale;
+            h.place(
+                r.left().round() as i32,
+                r.top().round() as i32,
+                r.width().round() as i32,
+                r.height().round() as i32,
+            );
+        }
+        h.set_visible(visible);
+        if visible {
+            ui.painter().add(Shape::Clear(rect));
+        }
+    }
+
+    fn video(&mut self, ui: &mut Ui, session: &Session) {
+        let ctx = ui.ctx().clone();
+        if self.place != Place::Mini {
+            return self.video_in(ui, session);
+        }
+        let screen = ui.max_rect();
+        let width = (screen.width() * 0.3).clamp(280.0, 420.0);
+        let size = vec2(width, width * 9.0 / 16.0);
+        let rect = Rect::from_min_size(screen.max - size - vec2(24.0, 24.0), size);
+        Area::new(Id::unique("mini"))
+            .order(Order::Middle)
+            .fixed_pos(rect.min)
+            .constrain(false)
+            .show(&ctx, |ui| {
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let mut ui =
+                    ui.new_child(egui::UiBuilder::new().id_salt("mini-video").max_rect(rect));
+                self.video_in(&mut ui, session);
+            });
+    }
+
+    fn video_in(&mut self, ui: &mut Ui, session: &Session) {
+        let ctx = ui.ctx().clone();
+        let fullscreen = is_fullscreen(&ctx);
+        let rect = ui.max_rect();
+        self.place_video(ui, rect);
+        let playing = self.pb.current.as_ref().map(|c| c.item.id.clone());
+        let mut env = Env {
+            rt: &self.rt,
+            images: &mut self.images,
+            cfg: &mut self.cfg,
+            gpus: &self.gpus,
+            actions: &mut self.actions,
+        };
+        let mut cx = session.cx(&mut env, playing.as_deref());
+        let out = self
+            .video
+            .show(ui, &mut cx, &mut self.pb, fullscreen, self.place);
+        if let Some((text, glyph)) = self.video.flash.take() {
+            self.island.flash(text, glyph, ctx.input(|i| i.time));
+        }
+        if let Some(on) = out.fullscreen {
+            self.set_fullscreen(&ctx, on);
+        }
+        if out.pip {
+            match self.place {
+                Place::Full => self.enter_pip(&ctx),
+                Place::Mini => self.place = Place::Full,
+                Place::Pip => self.leave_pip(&ctx),
+            }
+        }
+        if out.leave {
+            if self.place == Place::Pip {
+                self.leave_pip(&ctx);
+            }
+            if std::mem::take(&mut self.auto_fullscreen) {
+                self.set_fullscreen(&ctx, false);
+            }
+            self.place = Place::Mini;
+        }
+        if out.close {
+            self.pb.stop(&session.client);
+        }
+    }
+
+    /// Called whenever playback ended for good.
+    fn player_closed(&mut self, ctx: &egui::Context) {
+        if self.place == Place::Pip {
+            self.leave_pip(ctx);
+        }
+        self.place = Place::Full;
+        if std::mem::take(&mut self.auto_fullscreen) {
+            self.set_fullscreen(ctx, false);
+        }
+    }
+
+    // --- Requests from pages ---
+
+    fn run(&mut self, ctx: &egui::Context, session: &mut Session) {
+        for a in std::mem::take(&mut self.actions) {
+            // Following a link while a video fills the window shrinks the video.
+            if matches!(a, Action::Go(_)) && self.pb.is_video() && self.place == Place::Full {
+                self.place = Place::Mini;
+            }
+            match a {
+                Action::Go(r) => {
+                    if matches!(r, Route::Search) {
+                        self.island.open_search();
+                    }
+                    self.island.on_scroll(f32::MAX);
+                    session.go(r);
+                }
+                Action::Back => session.back(),
+                Action::Play {
+                    item,
+                    from_start,
+                    shuffle,
+                } => session.play(&self.rt, item, from_start, shuffle),
+                Action::PlayQueue { items, index } => {
+                    session.play_queue(
+                        &self.cfg,
+                        &self.rt,
+                        &mut self.pb,
+                        Queue {
+                            items,
+                            index,
+                            start: 0.0,
+                        },
+                        false,
+                    );
+                }
+                Action::Enqueue { item, next } => session.enqueue(&self.rt, item, next),
+                Action::Mix(item) => session.mix(&self.rt, &item),
+                Action::Favorite(item, on) => session.mark(&self.rt, &item, Some(on), None),
+                Action::Played(item, on) => session.mark(&self.rt, &item, None, Some(on)),
+                Action::Toast(t) => self.island.toast(t, icon::CHECK_CIRCLE),
+                Action::Dialog(d) => self.dialog = Some(DialogState::new(d)),
+                Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+                Action::ApplyPlayer => {
+                    self.cfg.player.quality =
+                        self.cfg.quality.unwrap_or_else(|| auto_quality(&self.gpus));
+                    self.pb.apply_options(&self.cfg);
+                }
+                Action::SwitchAccount(i) => {
+                    self.pb.stop(&session.client);
+                    self.cfg.active = Some(i);
+                    self.resume(i);
+                }
+                Action::AddAccount => {
+                    self.cfg.active = None;
+                    self.pb.stop(&session.client);
+                    self.ask_login(None);
+                }
+                Action::SignOut => {
+                    self.pb.stop(&session.client);
+                    if let Some(key) = self
+                        .cfg
+                        .active
+                        .and_then(|i| self.cfg.accounts.get(i))
+                        .map(Account::key)
+                    {
+                        secrets::delete(&key);
+                        self.cfg.forget(&key);
+                    }
+                    let c = session.client.clone();
+                    self.rt.spawn(async move { drop(c.logout().await) });
+                    self.ask_login(None);
+                }
+                Action::CheckUpdates => {
+                    self.update_asked = true;
+                    self.update = check_update(&self.rt);
+                }
+                Action::ToggleFullscreen => self.set_fullscreen(ctx, !is_fullscreen(ctx)),
+                Action::ToggleStats => self.video.stats = !self.video.stats,
+            }
+        }
+    }
+
+    fn keys(&mut self, ctx: &egui::Context, session: &Session) {
+        if self.dialog.is_some() || (self.pb.is_video() && self.place != Place::Mini) {
+            return;
+        }
+        let typing = ctx.egui_wants_keyboard_input();
+        let focused = ctx.memory(|m| m.focused().is_some());
+        let popup = egui::Popup::is_any_open(ctx);
+        let pressed = |m: Modifiers, k| ctx.input_mut(|i| i.consume_key(m, k));
+        if pressed(Modifiers::COMMAND, Key::F) || (!typing && pressed(Modifiers::NONE, Key::Slash))
+        {
+            self.actions.push(Action::Go(Route::Search));
+        }
+        let mouse_back = ctx.input(|i| i.pointer.button_pressed(PointerButton::Extra1));
+        let escape = !popup && ctx.input(|i| i.key_pressed(Key::Escape));
+        if escape && is_fullscreen(ctx) {
+            self.set_fullscreen(ctx, false);
+        } else if mouse_back
+            || pressed(Modifiers::ALT, Key::ArrowLeft)
+            || (!typing && pressed(Modifiers::NONE, Key::Backspace))
+            || (escape && session.can_go_back())
+        {
+            self.actions.push(Action::Back);
+        }
+        if pressed(Modifiers::COMMAND, Key::H) {
+            self.actions.push(Action::Go(Route::Home));
+        }
+        if pressed(Modifiers::COMMAND, Key::Comma) {
+            self.actions.push(Action::Go(Route::Settings));
+        }
+        if pressed(Modifiers::NONE, Key::F11) {
+            self.set_fullscreen(ctx, !is_fullscreen(ctx));
+        }
+        if self.pb.current.is_some() && !typing && !focused && pressed(Modifiers::NONE, Key::Space)
+        {
+            self.pb.set_paused(!self.pb.state.paused);
+        }
+    }
+
+    // --- System media controls ---
+
+    fn media(&mut self, client: &Client) {
+        while let Ok(e) = self.media_events.try_recv() {
+            let position = self.pb.state.position;
+            let sign = |d| {
+                if d == SeekDirection::Forward {
+                    1.0
+                } else {
+                    -1.0
+                }
+            };
+            match e {
+                MediaControlEvent::Play => self.pb.set_paused(false),
+                MediaControlEvent::Pause => self.pb.set_paused(true),
+                MediaControlEvent::Toggle => self.pb.set_paused(!self.pb.state.paused),
+                MediaControlEvent::Next => self.pb.next(client, &self.cfg),
+                MediaControlEvent::Previous => self.pb.previous(client, &self.cfg),
+                MediaControlEvent::Stop => self.pb.stop(client),
+                MediaControlEvent::Seek(d) => self.pb.seek(position + 10.0 * sign(d)),
+                MediaControlEvent::SeekBy(d, by) => {
+                    self.pb.seek(position + by.as_secs_f64() * sign(d))
+                }
+                MediaControlEvent::SetPosition(p) => self.pb.seek(p.0.as_secs_f64()),
+                _ => {}
+            }
+        }
+        let Some(m) = &mut self.media else { return };
+        let Some(c) = self.pb.current.as_ref().filter(|c| c.loaded) else {
+            if !self.media_shown.0.is_empty() && self.pb.current.is_none() {
+                self.media_shown = Default::default();
+                let _ = m.set_playback(MediaPlayback::Stopped);
+            }
+            return;
+        };
+        let state = &self.pb.state;
+        if self.media_shown.0 != c.item.id {
+            let (title, sub) = labels(&c.item);
+            let cover = c
+                .item
+                .poster()
+                .map(|i| format!("{}{}", client.base(), i.path(400)));
+            let duration = self.pb.duration();
+            let _ = m.set_metadata(MediaMetadata {
+                title: Some(&title),
+                artist: Some(&sub),
+                album: Some(&c.item.album),
+                cover_url: cover.as_deref(),
+                duration: (duration > 0.0).then(|| Duration::from_secs_f64(duration)),
+            });
+        }
+        // Windows interpolates, so an update every few seconds is plenty.
+        let shown = (
+            c.item.id.clone(),
+            state.paused,
+            (state.position / 5.0) as i64,
+        );
+        if self.media_shown != shown {
+            let progress = Some(MediaPosition(Duration::from_secs_f64(
+                state.position.max(0.0),
+            )));
+            let _ = m.set_playback(if state.paused {
+                MediaPlayback::Paused { progress }
+            } else {
+                MediaPlayback::Playing { progress }
+            });
+            self.media_shown = shown;
+        }
+    }
+
+    // --- One frame while signed in ---
+
+    /// Everything that must go on while the window is minimized or covered.
+    fn tick(&mut self, ctx: &egui::Context, session: &mut Session) {
+        let now = ctx.input(|i| i.time);
+        let was_playing = self.pb.current.is_some();
+        for n in self.pb.tick(&session.client, &mut self.cfg) {
+            match n {
+                Notice::Error(e) => self.island.toast(e, icon::WARNING_CIRCLE),
+                Notice::Info(t) => self.island.toast(t, icon::INFO),
+                Notice::Closed => self.player_closed(ctx),
+                // The report needs a moment to arrive before pages reload.
+                Notice::Progressed => session.refresh_soon(now, 1.0),
+                Notice::Ended => {
+                    let (c, entry) = (session.client.clone(), session.sync.entry());
+                    self.rt
+                        .spawn(async move { drop(c.sync_skip(true, &entry).await) });
+                }
+                Notice::Loaded => {
+                    session.sync.on_loaded(&self.rt, &session.client, &self.pb);
+                    self.video.reset();
+                    self.video.wake(now);
+                }
+            }
+        }
+        session.tick(
+            now,
+            &self.rt,
+            &mut self.cfg,
+            &mut self.pb,
+            &mut self.island,
+            &mut self.actions,
+        );
+        self.media(&session.client);
+        if !was_playing && self.pb.is_video() {
+            self.place = Place::Full;
+            self.video.wake(now);
+            if self.cfg.start_fullscreen && !is_fullscreen(ctx) {
+                self.set_fullscreen(ctx, true);
+                self.auto_fullscreen = true;
+            }
+        }
+        if self.pb.current.is_some() {
+            // Keeps progress reports and segment skipping going.
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+    }
+
+    fn signed_in(&mut self, ui: &mut Ui, session: &mut Session) {
+        let ctx = ui.ctx().clone();
+        self.keys(&ctx, session);
+        self.island
+            .on_scroll(ctx.input(|i| i.smooth_scroll_delta().y));
+
+        let video = self.pb.is_video();
+        let covered = video && self.place != Place::Mini;
+        if !covered {
+            ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+            let mut env = Env {
+                rt: &self.rt,
+                images: &mut self.images,
+                cfg: &mut self.cfg,
+                gpus: &self.gpus,
+                actions: &mut self.actions,
+            };
+            session.show(ui, &mut env, &mut self.pb, &self.island.search);
+            // Content fades out below the island.
+            let top = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), 84.0));
+            ui.painter().add(Shape::gradient_rect(
+                top,
+                egui::Direction::TopDown,
+                [Color32::from_black_alpha(190), Color32::TRANSPARENT],
+            ));
+        }
+        if video {
+            self.video(ui, session);
+        } else if let Some(h) = &mut self.pb.host {
+            h.set_visible(false);
+        }
+        if session.is_resolving() && !video {
+            w::spin(ui.painter(), ui.max_rect().center(), 20.0, theme::TEXT);
+        }
+
+        let playing = self.pb.current.as_ref().map(|c| c.item.id.clone());
+        let mut env = Env {
+            rt: &self.rt,
+            images: &mut self.images,
+            cfg: &mut self.cfg,
+            gpus: &self.gpus,
+            actions: &mut self.actions,
+        };
+        let mut cx = session.cx(&mut env, playing.as_deref());
+        if self.place != Place::Pip {
+            let place = Where {
+                title: session.title(),
+                tab: session.tab(),
+                searching: session.is_search(),
+                video: covered,
+                can_go_back: session.can_go_back(),
+            };
+            self.island.show(&ctx, &mut cx, &mut self.pb, &place);
+        }
+        if let Some(d) = &mut self.dialog {
+            match d.show(&ctx, &mut cx, &mut self.pb, &session.sync) {
+                Step::Open => {}
+                Step::Close => self.dialog = None,
+                Step::Done { message, close } => {
+                    if !message.is_empty() {
+                        self.island.toast(message, icon::CHECK_CIRCLE);
+                    }
+                    if close {
+                        self.dialog = None;
+                    }
+                }
+            }
+        }
+        self.run(&ctx, session);
+    }
+
+    fn housekeeping(&mut self, ctx: &egui::Context) {
+        if let Some(r) = self.update.take() {
+            let asked = std::mem::take(&mut self.update_asked);
+            match r {
+                Ok(Some((version, url))) if asked => {
+                    self.island.toast(
+                        format!("GStream {version} is available"),
+                        icon::DOWNLOAD_SIMPLE,
+                    );
+                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                }
+                Ok(Some((version, _))) => {
+                    self.island.toast(
+                        format!("GStream {version} is available. Get it in Settings › About."),
+                        icon::DOWNLOAD_SIMPLE,
+                    );
+                }
+                Ok(None) if asked => self
+                    .island
+                    .toast("You have the latest version", icon::CHECK_CIRCLE),
+                Err(_) if asked => self
+                    .island
+                    .toast("Couldn't reach GitHub", icon::WARNING_CIRCLE),
+                _ => {}
+            }
+        }
+        if (ctx.zoom_factor() - self.cfg.ui_scale).abs() > 0.001 {
+            ctx.set_zoom_factor(self.cfg.ui_scale);
+        }
+        if self.cfg != self.saved {
+            if self.saved_at.elapsed() > Duration::from_secs(1) {
+                self.save();
+            } else {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        }
+    }
+
+    fn save(&mut self) {
+        if self.cfg != self.saved {
+            self.cfg.save();
+            self.saved = self.cfg.clone();
+        }
+        self.saved_at = Instant::now();
+    }
+}
+
+fn is_fullscreen(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
+}
+
+fn connect(rt: &Rt, client: &Client) -> Load<(User, Vec<Item>)> {
+    let c = client.clone();
+    rt.load(async move { tokio::try_join!(c.me(), c.views()) })
+}
+
+fn check_update(rt: &Rt) -> Load<Option<(String, String)>> {
+    rt.load(gstream_api::newer_release(REPO, env!("CARGO_PKG_VERSION")))
+}
+
+impl eframe::App for App {
+    /// Transparent: wherever nothing is painted, the video surface below shows.
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+
+    #[cfg(debug_assertions)]
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        self.driver.feed(input);
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if let Gate::In(_) = &self.gate {
+            let gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));
+            let Gate::In(mut session) = gate else { return };
+            self.tick(ctx, &mut session);
+            self.gate = Gate::In(session);
+        }
+        self.housekeeping(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.images.begin_frame(ctx.input(|i| i.time));
+        // Taken out so that the session and the rest of the app can be borrowed side by side.
+        let mut gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));
+        match &mut gate {
+            Gate::In(session) => {
+                let user = session.client.clone();
+                self.gate = Gate::Connecting {
+                    client: user,
+                    account: Account::default(),
+                    load: Load::Idle,
+                };
+                self.signed_in(ui, session);
+                // `run` may have moved on to another account or the sign-in page.
+                if matches!(
+                    self.gate,
+                    Gate::Connecting {
+                        load: Load::Idle,
+                        ..
+                    }
+                ) {
+                    self.gate = gate;
+                }
+            }
+            Gate::Login(login) => {
+                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+                match login.show(ui, &self.rt, &self.cfg, &self.logo) {
+                    Some(Done::SignedIn { account, token }) => {
+                        if !secrets::store(&account.key(), &token) {
+                            log::warn!(
+                                "the credential store refused the token; sign-in lasts until the app closes"
+                            );
+                        }
+                        self.connect(account, &token);
+                    }
+                    Some(Done::Resume(i)) => {
+                        self.cfg.active = Some(i);
+                        self.resume(i);
+                    }
+                    None => self.gate = gate,
+                }
+            }
+            Gate::Connecting { .. } => {
+                self.gate = gate;
+                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+                self.connecting(ui);
+            }
+        }
+    }
+
+    fn on_exit(&mut self) {
+        self.save();
+        if let Gate::In(s) = &self.gate {
+            if s.sync.active() {
+                let _ = self.rt.finish(s.client.sync_command("Leave"));
+            }
+            self.pb.shutdown(&s.client);
+        }
+        self.media = None;
+    }
+}

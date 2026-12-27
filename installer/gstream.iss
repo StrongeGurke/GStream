@@ -1,0 +1,56 @@
+; Built by scripts/package.ps1. Installs for the current user, so no administrator rights are needed.
+#ifndef Version
+  #define Version "0.0.0"
+#endif
+
+[Setup]
+AppId={{6B0E7C1B-6F0B-4C43-9C41-0B8D3C3D7A52}
+AppName=GStream
+AppVersion={#Version}
+AppVerName=GStream {#Version}
+AppPublisher=StrongeGurke
+AppPublisherURL=https://github.com/StrongeGurke/GStream
+AppSupportURL=https://github.com/StrongeGurke/GStream/issues
+AppUpdatesURL=https://github.com/StrongeGurke/GStream/releases
+VersionInfoVersion={#Version}
+DefaultDirName={autopf}\GStream
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+DisableReadyPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=commandline
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+SourceDir=..
+OutputDir=dist
+OutputBaseFilename=GStream-{#Version}-setup-x64
+SetupIconFile=assets\icon.ico
+UninstallDisplayIcon={app}\GStream.exe
+WizardStyle=modern dark
+Compression=lzma2/max
+SolidCompression=yes
+CloseApplications=yes
+
+[Tasks]
+Name: desktopicon; Description: "{cm:CreateDesktopIcon}"
+
+[Files]
+Source: "target\package\GStream\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+
+[Icons]
+Name: "{autoprograms}\GStream"; Filename: "{app}\GStream.exe"
+Name: "{autodesktop}\GStream"; Filename: "{app}\GStream.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\GStream.exe"; Description: "{cm:LaunchProgram,GStream}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if (Step = usUninstall) and not UninstallSilent then
+    if MsgBox('Also remove your GStream settings and saved sign-ins?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      Exec(ExpandConstant('{app}\GStream.exe'), '--reset', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;

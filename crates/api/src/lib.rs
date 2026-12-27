@@ -1,0 +1,32 @@
+//! Async Jellyfin API client. Endpoints were checked against the OpenAPI document of
+//! Jellyfin 12.4; older servers are untested.
+
+mod client;
+mod discovery;
+mod error;
+mod library;
+mod live;
+pub mod models;
+mod playback;
+mod session;
+mod socket;
+mod update;
+
+pub use client::{Client, DeviceInfo, probe};
+pub use discovery::{Discovered, discover};
+pub use error::{Error, Result};
+pub use library::{ItemQuery, SortBy};
+pub use playback::{PlayMethod, PlaybackReport, PlaybackRequest, Stream, device_profile};
+pub use socket::{ServerEvent, SyncCommand, SyncCommandKind, SyncUpdate, listen};
+pub use update::newer_release;
+
+/// Jellyfin measures time in 100 ns ticks.
+pub const TICKS_PER_SECOND: f64 = 10_000_000.0;
+
+pub fn to_ticks(seconds: f64) -> i64 {
+    (seconds.max(0.0) * TICKS_PER_SECOND) as i64
+}
+
+pub fn from_ticks(ticks: i64) -> f64 {
+    ticks as f64 / TICKS_PER_SECOND
+}

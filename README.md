@@ -1,0 +1,108 @@
+<p align="center">
+  <img src="assets/logo-full.png" alt="GStream" width="300">
+</p>
+
+<p align="center"><b>A fast, native Jellyfin client for Windows, written in Rust.</b></p>
+
+<p align="center">
+  <a href="https://github.com/StrongeGurke/GStream/releases/latest">Download</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/StrongeGurke/GStream/issues">Report a problem</a>
+</p>
+
+![Details of a movie in GStream](docs/images/detail.webp)
+
+No browser engine inside: the interface is drawn on the GPU, and video goes straight from the decoder to
+the screen. True black for OLED displays, with a navigation island that grows, shrinks and shows what is playing.
+
+| | |
+| --- | --- |
+| ![Home](docs/images/home.webp) | ![Player](docs/images/player.webp) |
+
+## Install
+
+1. Download `GStream-…-setup-x64.exe` from the [latest release](https://github.com/StrongeGurke/GStream/releases/latest) and run it. No administrator rights needed.
+2. Enter the address of your Jellyfin server and sign in with your password or Quick Connect.
+
+There is also a portable zip: unpack it and start `GStream.exe`.
+
+The files are not code-signed yet, so Windows SmartScreen may warn on first start. You can compare the
+download with `SHA256SUMS.txt` in the release.
+
+**Requirements:** Windows 10 (1809) or later, 64-bit, and a GPU with DirectX 12. Tested with Jellyfin 12.4.
+
+## Features
+
+**Video**
+- Direct play first: your server only transcodes when you limit the quality or a file needs it
+- GPU decoding through D3D11VA, NVDEC or Vulkan, with software decoding as fallback
+- HDR output, high-quality scaling, optional NVIDIA and Intel driver upscaling
+- Audio and subtitle tracks, subtitle style and delay, playback speed, chapters, versions
+- Timeline previews, skip intro and credits, next episode
+- Picture-in-picture, mini-player, playback statistics
+
+**Library**
+- Movies, shows, music, collections, playlists, people, genres, favorites
+- Search, sorting and filters, resume, watched state, playlist editing
+- Music queue with shuffle, repeat and lyrics
+- Live TV with guide and recordings
+
+**Together and everywhere**
+- SyncPlay groups
+- Control other Jellyfin apps, or let them control GStream
+- Windows media keys and media overlay
+- Several servers and accounts
+
+The defaults are meant to be right: GStream picks the decoder and the rendering quality for your graphics
+card. Everything can be changed under **Settings → Video & GPU**.
+
+### What it does not do
+
+- Windows only for now.
+- No offline downloads and no server administration.
+- GStream decodes video. If a stream has to be converted, your Jellyfin server does that.
+
+This is a first release. It was developed on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
+not been tested yet, and neither have HDR displays or Live TV with a real tuner. Reports are welcome.
+
+## Shortcuts
+
+| Key | Action | Key | Action |
+| --- | --- | --- | --- |
+| `Space` / `K` | Play, pause | `Ctrl+F` or `/` | Search |
+| `←` `→` / `J` `L` | Seek | `Ctrl+H` | Home |
+| `↑` `↓` | Volume | `Ctrl+,` | Settings |
+| `M` | Mute | `Esc`, `Backspace`, `Alt+←` | Back |
+| `F` / `F11` | Fullscreen | `N` / `B` | Next, previous |
+| `C` / `A` | Next subtitle, audio track | `S` | Skip intro or credits |
+| `G` / `H` | Subtitle delay | `[` / `]` | Speed |
+| `P` | Picture-in-picture | `I` | Statistics |
+
+## Privacy
+
+GStream talks to your Jellyfin server and, if update checks are on, to the GitHub releases API. There is no
+telemetry. Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
+are not stored.
+
+Settings are in `%APPDATA%\GStream`, image cache and log in `%LOCALAPPDATA%\GStream`. The uninstaller can remove them.
+
+## Build
+
+You need [Rust](https://rustup.rs) 1.95 or later.
+
+```powershell
+./scripts/fetch-mpv.ps1        # pinned libmpv, checksum verified
+cargo run -p gstream           # development build
+cargo test --workspace
+./scripts/package.ps1          # installer and zip, after: cargo build --release -p gstream
+```
+
+`package.ps1` needs Python 3 and [Inno Setup 6](https://jrsoftware.org/isinfo.php). How the parts fit together is described in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/decisions/0001-stack.md](docs/decisions/0001-stack.md).
+
+## License
+
+[MIT](LICENSE). GStream uses libmpv (LGPL) and other open-source components, see [THIRD_PARTY.md](THIRD_PARTY.md).
+GStream is an independent project and is not affiliated with Jellyfin. Screenshots show content from the public
+Jellyfin demo server.

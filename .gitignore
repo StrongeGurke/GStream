@@ -1,0 +1,7 @@
+/target
+/vendor
+/dist
+*.log
+
+# Private notes of the maintainer
+/CLAUDE.md

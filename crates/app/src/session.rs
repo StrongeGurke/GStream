@@ -1,0 +1,612 @@
+//! Everything that belongs to one signed-in user: pages, server events and playback requests.
+
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, channel};
+
+use eframe::egui::{Ui, UiBuilder, vec2};
+use egui_phosphor::regular as icon;
+use gstream_api::models::{Item, User, UserData};
+use gstream_api::{Client, ServerEvent};
+
+use crate::config::Config;
+use crate::cx::{Action, Cx, Gpu, Route};
+use crate::images::Images;
+use crate::playback::Playback;
+use crate::resolve::{self, Queue};
+use crate::sync::Sync;
+use crate::task::{Load, Rt};
+use crate::theme;
+use crate::ui::{
+    detail::Detail, home::Home, island::Island, library::Library, live::Live,
+    now_playing::NowPlaying, search::Search, settings::Settings,
+};
+
+enum View {
+    Home(Box<Home>),
+    Library(Box<Library>),
+    Detail(Box<Detail>),
+    Search(Box<Search>),
+    Live(Box<Live>),
+    Settings(Settings),
+    NowPlaying(NowPlaying),
+}
+
+struct Page {
+    view: View,
+    title: String,
+    /// Tab of the island this page belongs to.
+    tab: String,
+    id: u64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Now,
+    Shuffled,
+    Next,
+    Last,
+}
+
+pub struct Session {
+    pub client: Client,
+    pub me: User,
+    pub views: Vec<Item>,
+    pub sync: Sync,
+    pages: Vec<Page>,
+    next_id: u64,
+    shown_since: f64,
+    shown: u64,
+    data: HashMap<String, UserData>,
+    epoch: u64,
+    /// Time at which pages should refresh, delayed so that bursts cause one refresh.
+    refresh_at: Option<f64>,
+    refreshed: f64,
+    events: Receiver<ServerEvent>,
+    resolving: Load<(Queue, How)>,
+    edits: Vec<Load<()>>,
+}
+
+/// Shared services, borrowed per call.
+pub struct Env<'a> {
+    pub rt: &'a Rt,
+    pub images: &'a mut Images,
+    pub cfg: &'a mut Config,
+    pub gpus: &'a [Gpu],
+    pub actions: &'a mut Vec<Action>,
+}
+
+impl Session {
+    pub fn new(client: Client, me: User, views: Vec<Item>, rt: &Rt) -> Self {
+        let (tx, events) = channel();
+        let (socket, announce, ctx) = (client.clone(), client.clone(), rt.ctx.clone());
+        rt.spawn(async move {
+            gstream_api::listen(socket, move |e| {
+                let alive = tx.send(e).is_ok();
+                ctx.request_repaint();
+                alive
+            })
+            .await;
+        });
+        rt.spawn(async move { drop(announce.announce().await) });
+        let mut s = Self {
+            client,
+            me,
+            views,
+            sync: Sync::default(),
+            pages: Vec::new(),
+            next_id: 0,
+            shown_since: 0.0,
+            shown: 0,
+            data: HashMap::new(),
+            epoch: 0,
+            refresh_at: None,
+            refreshed: 0.0,
+            events,
+            resolving: Load::Idle,
+            edits: Vec::new(),
+        };
+        s.go(Route::Home);
+        s
+    }
+
+    // --- Navigation ---
+
+    pub fn go(&mut self, route: Route) {
+        let top = self.pages.last();
+        // Pages that exist once: going there again changes nothing.
+        let already = top.is_some_and(|p| {
+            matches!(
+                (&route, &p.view),
+                (Route::Search, View::Search(_))
+                    | (Route::Settings, View::Settings(_))
+                    | (Route::NowPlaying, View::NowPlaying(_))
+            )
+        });
+        if already {
+            return;
+        }
+        let tab = top.map(|p| p.tab.clone()).unwrap_or_default();
+        let (view, title, tab, root) = match route {
+            Route::Home => (
+                View::Home(Box::default()),
+                "Home".into(),
+                "home".into(),
+                true,
+            ),
+            Route::Library(v) => {
+                let root = self.views.iter().any(|x| x.id == v.id);
+                (
+                    View::Library(Box::new(Library::new(&v))),
+                    v.name.clone(),
+                    if root { v.id.clone() } else { tab },
+                    root,
+                )
+            }
+            Route::LiveTv => {
+                let id = self
+                    .views
+                    .iter()
+                    .find(|v| v.collection_type == "livetv")
+                    .map(|v| v.id.clone());
+                (
+                    View::Live(Box::default()),
+                    "Live TV".into(),
+                    id.unwrap_or(tab),
+                    true,
+                )
+            }
+            Route::Favorites => (
+                View::Library(Box::new(Library::favorites())),
+                "Favorites".into(),
+                "favorites".into(),
+                true,
+            ),
+            Route::Genre {
+                name,
+                parent,
+                music,
+            } => (
+                View::Library(Box::new(Library::genre(&name, &parent, music))),
+                name,
+                tab,
+                false,
+            ),
+            Route::Studio(id, name) => (
+                View::Library(Box::new(Library::studio(&id, &name))),
+                name,
+                tab,
+                false,
+            ),
+            Route::Detail(item) => {
+                let title = item.name.clone();
+                (View::Detail(Box::new(Detail::new(item))), title, tab, false)
+            }
+            Route::Search => (
+                View::Search(Box::default()),
+                "Search".into(),
+                String::new(),
+                false,
+            ),
+            Route::Settings => (
+                View::Settings(Settings::default()),
+                "Settings".into(),
+                String::new(),
+                false,
+            ),
+            Route::NowPlaying => (
+                View::NowPlaying(NowPlaying::default()),
+                "Now playing".into(),
+                String::new(),
+                false,
+            ),
+        };
+        if root {
+            // Home always stays at the bottom of the stack and keeps its state.
+            self.pages.truncate(1);
+            if matches!(view, View::Home(_)) && !self.pages.is_empty() {
+                return;
+            }
+        } else if self.pages.len() > 24 {
+            self.pages.remove(1);
+        }
+        self.next_id += 1;
+        self.pages.push(Page {
+            view,
+            title,
+            tab,
+            id: self.next_id,
+        });
+    }
+
+    pub fn back(&mut self) {
+        if self.pages.len() > 1 {
+            self.pages.pop();
+        }
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.pages.len() > 1
+    }
+
+    pub fn is_search(&self) -> bool {
+        matches!(
+            self.pages.last(),
+            Some(Page {
+                view: View::Search(_),
+                ..
+            })
+        )
+    }
+
+    pub fn title(&self) -> &str {
+        self.pages.last().map_or("", |p| {
+            if let View::Detail(d) = &p.view {
+                d.title()
+            } else {
+                &p.title
+            }
+        })
+    }
+
+    pub fn tab(&self) -> &str {
+        self.pages.last().map_or("", |p| &p.tab)
+    }
+
+    pub fn cx<'a>(&'a self, env: &'a mut Env, playing: Option<&'a str>) -> Cx<'a> {
+        Cx {
+            client: &self.client,
+            rt: env.rt,
+            images: env.images,
+            cfg: env.cfg,
+            me: &self.me,
+            views: &self.views,
+            data: &self.data,
+            playing,
+            gpus: env.gpus,
+            epoch: self.epoch,
+            actions: env.actions,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, env: &mut Env, pb: &mut Playback, search: &str) {
+        let Some(mut page) = self.pages.pop() else {
+            return;
+        };
+        let now = ui.input(|i| i.time);
+        if self.shown != page.id {
+            self.shown = page.id;
+            self.shown_since = now;
+            // Text fields and buttons of the previous page must not keep the keyboard.
+            if !matches!(page.view, View::Search(_)) {
+                ui.memory_mut(|m| {
+                    if let Some(f) = m.focused() {
+                        m.surrender_focus(f)
+                    }
+                });
+            }
+        }
+        let t = if env.cfg.reduce_motion {
+            1.0
+        } else {
+            theme::ease_out((now - self.shown_since) as f32 / 0.28)
+        };
+        if t < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        // New pages rise into place while fading in.
+        let rect = ui.max_rect().translate(vec2(0.0, (1.0 - t) * 18.0));
+        let mut body = ui.new_child(UiBuilder::new().id_salt(("page", page.id)).max_rect(rect));
+        body.set_opacity(t);
+        let playing = pb.current.as_ref().map(|c| c.item.id.clone());
+        let cx = &mut self.cx(env, playing.as_deref());
+        match &mut page.view {
+            View::Home(v) => v.show(&mut body, cx),
+            View::Library(v) => v.show(&mut body, cx),
+            View::Detail(v) => v.show(&mut body, cx),
+            View::Search(v) => v.show(&mut body, cx, search),
+            View::Live(v) => v.show(&mut body, cx),
+            View::Settings(v) => v.show(&mut body, cx),
+            View::NowPlaying(v) => v.show(&mut body, cx, pb),
+        }
+        self.pages.push(page);
+    }
+
+    // --- Playback requests ---
+
+    pub fn play(&mut self, rt: &Rt, item: Item, from_start: bool, shuffled: bool) {
+        let client = self.client.clone();
+        let how = if shuffled { How::Shuffled } else { How::Now };
+        self.resolving =
+            rt.load(async move { Ok((resolve::queue(client, item, from_start).await?, how)) });
+    }
+
+    pub fn play_queue(
+        &mut self,
+        cfg: &Config,
+        rt: &Rt,
+        pb: &mut Playback,
+        mut q: Queue,
+        shuffled: bool,
+    ) {
+        if q.items.is_empty() {
+            return;
+        }
+        if shuffled {
+            crate::playback::shuffle(&mut q.items);
+            (q.index, q.start) = (0, 0.0);
+        }
+        if self.sync.active() {
+            // Everybody, including us, starts once the server announces the new queue.
+            let (c, ids) = (
+                self.client.clone(),
+                q.items.iter().map(|i| i.id.clone()).collect::<Vec<_>>(),
+            );
+            rt.spawn(async move { drop(c.sync_queue(&ids, q.index, q.start).await) });
+        } else {
+            pb.play(&self.client, cfg, q);
+        }
+    }
+
+    pub fn enqueue(&mut self, rt: &Rt, item: Item, next: bool) {
+        let client = self.client.clone();
+        let how = if next { How::Next } else { How::Last };
+        self.resolving = rt.load(async move {
+            let mut q = resolve::queue(client, item.clone(), true).await?;
+            // An episode or song on its own means just that one, not the rest of the season.
+            if q.items.get(q.index).is_some_and(|i| i.id == item.id) {
+                q.items = vec![q.items.swap_remove(q.index)];
+                q.index = 0;
+            }
+            Ok((q, how))
+        });
+    }
+
+    pub fn mix(&mut self, rt: &Rt, item: &Item) {
+        let (client, id) = (self.client.clone(), item.id.clone());
+        self.resolving = rt.load(async move {
+            Ok((
+                Queue {
+                    items: client.instant_mix(&id).await?,
+                    index: 0,
+                    start: 0.0,
+                },
+                How::Now,
+            ))
+        });
+    }
+
+    pub fn is_resolving(&self) -> bool {
+        self.resolving.is_pending()
+    }
+
+    // --- Watched and favorite ---
+
+    pub fn mark(&mut self, rt: &Rt, item: &Item, favorite: Option<bool>, played: Option<bool>) {
+        let mut d = self.data.get(&item.id).unwrap_or(&item.user_data).clone();
+        let (c, id) = (self.client.clone(), item.id.clone());
+        if let Some(f) = favorite {
+            d.is_favorite = f;
+        }
+        if let Some(p) = played {
+            d.played = p;
+            d.playback_position_ticks = 0;
+            d.played_percentage = None;
+        }
+        self.data.insert(item.id.clone(), d);
+        self.edits.push(rt.load(async move {
+            if let Some(f) = favorite {
+                c.set_favorite(&id, f).await?;
+            }
+            if let Some(p) = played {
+                c.set_played(&id, p).await?;
+            }
+            Ok(())
+        }));
+    }
+
+    pub fn refresh_soon(&mut self, now: f64, delay: f64) {
+        let at = now + delay;
+        self.refresh_at = Some(self.refresh_at.map_or(at, |t| t.min(at)));
+    }
+
+    // --- Every frame ---
+
+    pub fn tick(
+        &mut self,
+        now: f64,
+        rt: &Rt,
+        cfg: &mut Config,
+        pb: &mut Playback,
+        island: &mut Island,
+        actions: &mut Vec<Action>,
+    ) {
+        if let Some(at) = self.refresh_at {
+            if now >= at {
+                self.refresh_at = None;
+                self.refreshed = now;
+                self.epoch += 1;
+            } else {
+                rt.ctx
+                    .request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+            }
+        }
+        let mut done = false;
+        self.edits.retain_mut(|e| match e.take() {
+            Some(Err(e)) => {
+                island.toast(e.to_string(), icon::WARNING_CIRCLE);
+                false
+            }
+            Some(Ok(())) => {
+                done = true;
+                false
+            }
+            None => true,
+        });
+        if done {
+            self.refresh_soon(now, 0.3);
+        }
+        match self.resolving.take() {
+            Some(Ok((q, how))) => match how {
+                _ if q.items.is_empty() => {
+                    island.toast("There is nothing to play here", icon::INFO)
+                }
+                How::Next | How::Last if pb.current.is_some() => {
+                    let text = if how == How::Next {
+                        "Plays next"
+                    } else {
+                        "Added to queue"
+                    };
+                    island.toast(text, icon::QUEUE);
+                    pb.enqueue(q.items, how == How::Next);
+                }
+                _ => self.play_queue(cfg, rt, pb, q, how == How::Shuffled),
+            },
+            Some(Err(e)) => island.toast(e.to_string(), icon::WARNING_CIRCLE),
+            None => {}
+        }
+        while let Ok(e) = self.events.try_recv() {
+            self.on_event(e, now, rt, cfg, pb, island, actions);
+        }
+        self.sync.tick(rt, &self.client, cfg, pb);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_event(
+        &mut self,
+        e: ServerEvent,
+        now: f64,
+        rt: &Rt,
+        cfg: &mut Config,
+        pb: &mut Playback,
+        island: &mut Island,
+        actions: &mut Vec<Action>,
+    ) {
+        match e {
+            ServerEvent::Connected => {
+                // The server forgets capabilities together with the session.
+                let c = self.client.clone();
+                rt.spawn(async move { drop(c.announce().await) });
+            }
+            ServerEvent::Disconnected => {
+                if self.sync.active() {
+                    self.sync = Sync::default();
+                    (pb.group, pb.playlist_item, pb.hold) = (None, None, false);
+                    island.toast("Lost connection to the group", icon::WARNING_CIRCLE);
+                }
+            }
+            ServerEvent::LibraryChanged => {
+                // Library scans send many of these.
+                let delay = (self.refreshed + 30.0 - now).max(2.0);
+                self.refresh_soon(now, delay);
+            }
+            ServerEvent::TimersChanged => self.refresh_soon(now, 1.0),
+            ServerEvent::UserData(list) => {
+                for d in list {
+                    self.data.insert(d.item_id.clone(), d);
+                }
+            }
+            ServerEvent::Sync(u) => {
+                if let Some(text) = self.sync.on_update(u, rt, &self.client, pb) {
+                    island.toast(text, icon::USERS_THREE);
+                }
+            }
+            ServerEvent::SyncCommand(c) => self.sync.on_command(c),
+            ServerEvent::Play {
+                items,
+                index,
+                start,
+                command,
+            } => {
+                let c = self.client.clone();
+                self.resolving = rt.load(async move {
+                    let how = match command.as_str() {
+                        "PlayNext" => How::Next,
+                        "PlayLast" => How::Last,
+                        "PlayShuffle" => How::Shuffled,
+                        _ => How::Now,
+                    };
+                    let items = match (command.as_str(), items.first()) {
+                        ("PlayInstantMix", Some(id)) => c.instant_mix(id).await?,
+                        _ => c.items_by_id(&items).await?,
+                    };
+                    // A series or album sent from another device stands for its contents.
+                    if let [only] = &items[..]
+                        && how == How::Now
+                        && start == 0.0
+                    {
+                        return Ok((resolve::queue(c, only.clone(), true).await?, how));
+                    }
+                    Ok((
+                        Queue {
+                            items,
+                            index,
+                            start,
+                        },
+                        how,
+                    ))
+                });
+            }
+            ServerEvent::Playstate { command, position } => match command.as_str() {
+                "Pause" => pb.set_paused(true),
+                "Unpause" => pb.set_paused(false),
+                "PlayPause" => pb.set_paused(!pb.state.paused),
+                "Stop" => pb.stop(&self.client),
+                "Seek" => pb.seek(position),
+                "NextTrack" => pb.next(&self.client, cfg),
+                "PreviousTrack" => pb.previous(&self.client, cfg),
+                "Rewind" => pb.seek(pb.state.position - f64::from(cfg.skip_back)),
+                "FastForward" => pb.seek(pb.state.position + f64::from(cfg.skip_forward)),
+                _ => {}
+            },
+            ServerEvent::General { name, args } => {
+                let number = |k: &str| args.get(k).and_then(|v| v.parse::<f64>().ok());
+                match name.as_str() {
+                    "VolumeUp" => pb.set_volume(cfg, pb.state.volume + 5.0),
+                    "VolumeDown" => pb.set_volume(cfg, pb.state.volume - 5.0),
+                    "SetVolume" => {
+                        if let Some(v) = number("Volume") {
+                            pb.set_volume(cfg, v.clamp(0.0, 100.0));
+                        }
+                    }
+                    "Mute" => pb.set_muted(true),
+                    "Unmute" => pb.set_muted(false),
+                    "ToggleMute" => pb.set_muted(!pb.state.muted),
+                    "SetAudioStreamIndex" => {
+                        if let Some(i) = number("Index") {
+                            pb.set_audio(&self.client, cfg, i as i32);
+                        }
+                    }
+                    "SetSubtitleStreamIndex" => {
+                        if let Some(i) = number("Index") {
+                            pb.set_subtitle(&self.client, cfg, (i >= 0.0).then_some(i as i32));
+                        }
+                    }
+                    "DisplayMessage" => {
+                        let text = ["Header", "Text"]
+                            .iter()
+                            .filter_map(|k| args.get(*k))
+                            .filter(|t| !t.is_empty())
+                            .cloned();
+                        island.toast(text.collect::<Vec<_>>().join(": "), icon::CHAT_CIRCLE);
+                    }
+                    "GoHome" => actions.push(Action::Go(Route::Home)),
+                    "GoToSearch" => actions.push(Action::Go(Route::Search)),
+                    "GoToSettings" => actions.push(Action::Go(Route::Settings)),
+                    "ToggleFullscreen" => actions.push(Action::ToggleFullscreen),
+                    "ToggleStats" => actions.push(Action::ToggleStats),
+                    "DisplayContent" => {
+                        if let Some(id) = args.get("ItemId") {
+                            let item = Item {
+                                id: id.clone(),
+                                name: args.get("ItemName").cloned().unwrap_or_default(),
+                                ..Default::default()
+                            };
+                            actions.push(Action::Go(Route::Detail(item)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}

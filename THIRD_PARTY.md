@@ -1,0 +1,17 @@
+# Third-party components
+
+GStream itself is released under the [MIT License](LICENSE). It ships with:
+
+| Component | License | Source |
+| --- | --- | --- |
+| **libmpv** (`libmpv-2.dll`), including FFmpeg and other statically linked libraries | LGPL 2.1 or later; some included libraries use LGPL 3 or permissive licenses | [mpv at commit b7b815eabe](https://github.com/mpv-player/mpv/tree/b7b815eabe3beb235afb02a209cd080a5053eca3), built by [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) (LGPL variant, `-Dgpl=false`) with the recipes from [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) |
+| **Inter** typeface (reduced to the glyphs GStream uses) | SIL Open Font License 1.1 | [rsms/inter](https://github.com/rsms/inter) |
+| **Phosphor Icons** | MIT | [phosphor-icons](https://github.com/phosphor-icons/core), through `egui-phosphor` |
+| **Rust libraries** | mostly MIT and Apache 2.0 | full list with license texts in `licenses/rust-crates.txt` of every release |
+
+libmpv is loaded at run time from the separate file `libmpv-2.dll` next to `GStream.exe`. You can replace
+it with your own compatible build, as the LGPL intends. The exact archive used for a release, with its
+checksum, is pinned in [`scripts/fetch-mpv.ps1`](scripts/fetch-mpv.ps1). The license texts are in the
+`licenses` folder.
+
+GStream is an independent project. It is not affiliated with or endorsed by the Jellyfin project.

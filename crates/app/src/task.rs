@@ -1,0 +1,113 @@
+//! Bridge between async work and the immediate-mode UI.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+
+use eframe::egui::Context;
+use gstream_api::Error;
+
+/// Spawns futures and repaints once they finish.
+#[derive(Clone)]
+pub struct Rt {
+    rt: Arc<tokio::runtime::Runtime>,
+    pub ctx: Context,
+}
+
+impl Rt {
+    pub fn new(ctx: Context) -> std::io::Result<Self> {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(3)
+            .max_blocking_threads(6)
+            .thread_name("gstream-worker")
+            .enable_all()
+            .build()?;
+        Ok(Self {
+            rt: Arc::new(rt),
+            ctx,
+        })
+    }
+
+    pub fn load<T: Send + 'static>(
+        &self,
+        f: impl Future<Output = Result<T, Error>> + Send + 'static,
+    ) -> Load<T> {
+        let (tx, rx) = channel();
+        let ctx = self.ctx.clone();
+        self.rt.spawn(async move {
+            let _ = tx.send(f.await);
+            ctx.request_repaint();
+        });
+        Load::Pending(rx)
+    }
+
+    pub fn spawn(&self, f: impl Future<Output = ()> + Send + 'static) {
+        self.rt.spawn(f);
+    }
+
+    /// Waits for a short task, used for the last report before exiting.
+    pub fn finish<T>(&self, f: impl Future<Output = T>) -> Option<T> {
+        self.rt.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), f)
+                .await
+                .ok()
+        })
+    }
+}
+
+/// Result of a request that may still be running.
+#[derive(Default)]
+pub enum Load<T> {
+    #[default]
+    Idle,
+    Pending(Receiver<Result<T, Error>>),
+    Ready(T),
+    Failed(Error),
+}
+
+impl<T> Load<T> {
+    /// Call once per frame. Returns true in the frame the result arrives.
+    pub fn poll(&mut self) -> bool {
+        let Self::Pending(rx) = self else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok(Ok(v)) => *self = Self::Ready(v),
+            Ok(Err(e)) => *self = Self::Failed(e),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                *self = Self::Failed(Error::Unreachable)
+            }
+        }
+        true
+    }
+
+    pub fn ready(&self) -> Option<&T> {
+        if let Self::Ready(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn is_idle(&self) -> bool {
+        matches!(self, Self::Idle)
+    }
+
+    pub fn is_pending(&self) -> bool {
+        matches!(self, Self::Pending(_))
+    }
+
+    /// Takes the outcome once finished and goes back to idle.
+    pub fn take(&mut self) -> Option<Result<T, Error>> {
+        self.poll();
+        if matches!(self, Self::Idle | Self::Pending(_)) {
+            return None;
+        }
+        match std::mem::take(self) {
+            Self::Ready(v) => Some(Ok(v)),
+            Self::Failed(e) => Some(Err(e)),
+            _ => None,
+        }
+    }
+}

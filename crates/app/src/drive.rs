@@ -1,0 +1,118 @@
+//! Debug builds only: feeds scripted input to the UI, see `scripts/drive.sh`.
+//!
+//! Commands are lines appended to the file named by `GSTREAM_DRIVE`:
+//! `click X Y`, `move X Y`, `down X Y`, `up X Y`, `right X Y`, `wheel DY`, `type TEXT`,
+//! `key [ctrl+|alt+|shift+]NAME`. Coordinates are UI points.
+
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use eframe::egui::{
+    Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, RawInput, TouchPhase, pos2, vec2,
+};
+
+pub struct Driver(Option<Receiver<Vec<Event>>>);
+
+impl Driver {
+    pub fn new(ctx: &Context) -> Self {
+        let Some(path) = std::env::var_os("GSTREAM_DRIVE") else {
+            return Self(None);
+        };
+        // Lets the script find the right window.
+        let _ = std::fs::write(
+            std::path::Path::new(&path).with_file_name("pid"),
+            std::process::id().to_string(),
+        );
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut done = 0;
+            loop {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                for line in text.lines().skip(done) {
+                    done += 1;
+                    for events in parse(line) {
+                        if tx.send(events).is_err() {
+                            return;
+                        }
+                        ctx.request_repaint();
+                        std::thread::sleep(Duration::from_millis(40));
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(60));
+            }
+        });
+        Self(Some(rx))
+    }
+
+    /// One step per frame, like real input.
+    pub fn feed(&self, input: &mut RawInput) {
+        if let Some(events) = self.0.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            input.focused = true;
+            input.events.extend(events);
+        }
+    }
+}
+
+fn parse(line: &str) -> Vec<Vec<Event>> {
+    let (cmd, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let n: Vec<f32> = rest.split(' ').filter_map(|v| v.parse().ok()).collect();
+    let at = pos2(
+        n.first().copied().unwrap_or(0.0),
+        n.get(1).copied().unwrap_or(0.0),
+    );
+    let moved = vec![Event::PointerMoved(at)];
+    let button = |button, pressed| {
+        vec![Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }]
+    };
+    match cmd {
+        "move" => vec![moved],
+        "down" => vec![moved, button(PointerButton::Primary, true)],
+        "up" => vec![moved, button(PointerButton::Primary, false)],
+        "click" | "right" => {
+            let b = if cmd == "click" {
+                PointerButton::Primary
+            } else {
+                PointerButton::Secondary
+            };
+            vec![moved, button(b, true), button(b, false)]
+        }
+        "wheel" => vec![vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0.0, at.x),
+            source: eframe::egui::MouseWheelSource::Wheel,
+            phase: TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        }]],
+        "type" => vec![vec![Event::Text(rest.to_owned())]],
+        "key" => {
+            let (mods, name) = rest.rsplit_once('+').unwrap_or(("", rest));
+            let modifiers = Modifiers {
+                ctrl: mods.contains("ctrl"),
+                command: mods.contains("ctrl"),
+                alt: mods.contains("alt"),
+                shift: mods.contains("shift"),
+                ..Modifiers::NONE
+            };
+            let Some(key) = Key::from_name(name) else {
+                return Vec::new();
+            };
+            let event = |pressed| {
+                vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }]
+            };
+            vec![event(true), event(false)]
+        }
+        _ => Vec::new(),
+    }
+}

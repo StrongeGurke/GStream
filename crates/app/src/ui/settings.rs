@@ -1,0 +1,477 @@
+use eframe::egui::{self, RichText, Slider, Ui};
+use egui_phosphor::regular as icon;
+use gstream_player::{HwDecoder, Quality, Upscaler};
+
+use super::video::qualities;
+use super::widgets::{self as w, chip, page_title, pill, toggle};
+use crate::config::{Config, SkipMode};
+use crate::cx::{Action, Cx, Dialog};
+use crate::theme::{self, FAINT, MUTED, TEXT, regular, semibold};
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Section {
+    #[default]
+    Playback,
+    Video,
+    Audio,
+    Subtitles,
+    Interface,
+    Account,
+    About,
+}
+
+#[derive(Default)]
+pub struct Settings {
+    section: Section,
+}
+
+/// What `Quality: Automatic` means on this machine.
+pub fn auto_quality(cx_gpus: &[crate::cx::Gpu]) -> Quality {
+    match cx_gpus.iter().find(|g| g.active).or(cx_gpus.first()) {
+        Some(g) if g.discrete => Quality::High,
+        Some(_) => Quality::Balanced,
+        None => Quality::Fast,
+    }
+}
+
+impl Settings {
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let before = cx.cfg.clone();
+        w::page(ui, "settings", |ui| {
+            ui.set_max_width(860.0);
+            page_title(ui, "Settings");
+            ui.horizontal_wrapped(|ui| {
+                for (s, name) in [
+                    (Section::Playback, "Playback"),
+                    (Section::Video, "Video & GPU"),
+                    (Section::Audio, "Audio"),
+                    (Section::Subtitles, "Subtitles"),
+                    (Section::Interface, "Interface"),
+                    (Section::Account, "Account"),
+                    (Section::About, "About"),
+                ] {
+                    if chip(ui, name, self.section == s).clicked() {
+                        self.section = s;
+                    }
+                }
+            });
+            ui.add_space(14.0);
+            match self.section {
+                Section::Playback => playback(ui, cx.cfg),
+                Section::Video => video(ui, cx),
+                Section::Audio => audio(ui, cx.cfg),
+                Section::Subtitles => subtitles(ui, cx.cfg),
+                Section::Interface => interface(ui, cx),
+                Section::Account => account(ui, cx),
+                Section::About => about(ui, cx),
+            }
+        });
+        if *cx.cfg != before {
+            cx.act(Action::ApplyPlayer);
+        }
+    }
+}
+
+/// A labelled row with its control on the right.
+fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
+    egui::Frame::NONE
+        .fill(theme::SURFACE)
+        .corner_radius(18.0)
+        .inner_margin(egui::Margin::symmetric(20, 13))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.set_min_height(34.0);
+                let text_width = ui.available_width() * 0.5;
+                ui.allocate_ui(egui::vec2(text_width, 34.0), |ui| {
+                    ui.set_width(text_width);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        if hint.is_empty() {
+                            ui.add_space(8.0);
+                        }
+                        w::wrapped(ui, title, semibold(14.5), TEXT);
+                        if !hint.is_empty() {
+                            w::wrapped(ui, hint, regular(12.5), MUTED);
+                        }
+                    });
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
+            });
+        });
+}
+
+fn switch(ui: &mut Ui, title: &str, hint: &str, value: &mut bool) {
+    row(ui, title, hint, |ui| {
+        toggle(ui, value, title);
+    });
+}
+
+fn select<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    title: &str,
+    hint: &str,
+    value: &mut T,
+    options: &[(&str, T)],
+) {
+    row(ui, title, hint, |ui| {
+        let current = options
+            .iter()
+            .find(|(_, v)| v == value)
+            .map_or("Custom", |(n, _)| n);
+        let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
+        crate::ui::widgets::menu(&r).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            for (name, v) in options {
+                if w::choice(ui, "", name, v == value) {
+                    *value = *v;
+                }
+            }
+        });
+    });
+}
+
+fn playback(ui: &mut Ui, cfg: &mut Config) {
+    select(
+        ui,
+        "Streaming quality",
+        "“Original” plays files untouched and decodes them on your GPU. Lower limits make the server transcode.",
+        &mut cfg.max_bitrate,
+        qualities(),
+    );
+    switch(
+        ui,
+        "Allow HEVC when transcoding",
+        "Better picture at the same bitrate, if the server can encode it.",
+        &mut cfg.allow_hevc,
+    );
+    switch(
+        ui,
+        "Play next episode automatically",
+        "",
+        &mut cfg.autoplay_next,
+    );
+    let modes = [
+        ("Off", SkipMode::Off),
+        ("Show button", SkipMode::Button),
+        ("Skip automatically", SkipMode::Auto),
+    ];
+    select(
+        ui,
+        "Intros, recaps and ads",
+        "Needs media segments on the server.",
+        &mut cfg.skip_intro,
+        &modes,
+    );
+    select(ui, "Credits and previews", "", &mut cfg.skip_outro, &modes);
+    let steps = [
+        ("5 s", 5),
+        ("10 s", 10),
+        ("15 s", 15),
+        ("30 s", 30),
+        ("60 s", 60),
+    ];
+    select(ui, "Skip back", "", &mut cfg.skip_back, &steps);
+    select(ui, "Skip forward", "", &mut cfg.skip_forward, &steps);
+    let sizes = [
+        ("64 MB", 64),
+        ("128 MB", 128),
+        ("256 MB", 256),
+        ("512 MB", 512),
+        ("1 GB", 1024),
+    ];
+    select(
+        ui,
+        "Stream buffer",
+        "Kept in memory only. More helps on unstable connections.",
+        &mut cfg.player.cache_mb,
+        &sizes,
+    );
+    switch(
+        ui,
+        "Start videos in full screen",
+        "",
+        &mut cfg.start_fullscreen,
+    );
+}
+
+fn video(ui: &mut Ui, cx: &mut Cx) {
+    let auto = auto_quality(cx.gpus);
+    let gpus = cx.gpus;
+    let cfg = &mut *cx.cfg;
+    select(
+        ui,
+        "Hardware decoding",
+        "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.",
+        &mut cfg.player.decoder,
+        &[
+            ("Automatic", HwDecoder::Auto),
+            ("D3D11VA", HwDecoder::D3d11va),
+            ("NVDEC (NVIDIA)", HwDecoder::Nvdec),
+            ("Vulkan Video", HwDecoder::Vulkan),
+            ("Software (CPU)", HwDecoder::Software),
+        ],
+    );
+    let auto_name = match auto {
+        Quality::High => "Automatic (High)",
+        Quality::Balanced => "Automatic (Balanced)",
+        Quality::Fast => "Automatic (Fast)",
+    };
+    select(
+        ui,
+        "Rendering quality",
+        "Scaling, debanding and tone mapping. Automatic picks what suits your GPU.",
+        &mut cfg.quality,
+        &[
+            (auto_name, None),
+            ("Fast", Some(Quality::Fast)),
+            ("Balanced", Some(Quality::Balanced)),
+            ("High", Some(Quality::High)),
+        ],
+    );
+    let mut options = vec![("Off", Upscaler::Off)];
+    if gpus.iter().any(|g| g.vendor == 0x10DE) {
+        options.push(("NVIDIA RTX Video", Upscaler::Nvidia));
+    }
+    if gpus.iter().any(|g| g.vendor == 0x8086) {
+        options.push(("Intel Super Resolution", Upscaler::Intel));
+    }
+    if options.len() > 1 {
+        select(
+            ui,
+            "AI upscaling",
+            "Sharpens low-resolution video in the graphics driver. Also has to be enabled in the driver's own settings.",
+            &mut cfg.player.upscaler,
+            &options,
+        );
+    }
+    if gpus.len() > 1 {
+        row(
+            ui,
+            "Graphics card",
+            "Decodes and renders video. Applies after a restart.",
+            |ui| {
+                let current = if cfg.player.adapter.is_empty() {
+                    "System default"
+                } else {
+                    &cfg.player.adapter
+                };
+                let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
+                crate::ui::widgets::menu(&r).show(|ui| {
+                    if w::choice(ui, "", "System default", cfg.player.adapter.is_empty()) {
+                        cfg.player.adapter.clear();
+                    }
+                    for g in gpus {
+                        if w::choice(ui, "", &g.name, cfg.player.adapter == g.name) {
+                            cfg.player.adapter.clone_from(&g.name);
+                        }
+                    }
+                });
+            },
+        );
+    }
+    switch(
+        ui,
+        "HDR output",
+        "Uses HDR on displays that have it switched on in Windows. Otherwise HDR is tone mapped.",
+        &mut cfg.player.hdr,
+    );
+    switch(
+        ui,
+        "Smooth motion",
+        "Matches video to the display's refresh rate. Costs some GPU power.",
+        &mut cfg.player.smooth_motion,
+    );
+}
+
+fn audio(ui: &mut Ui, cfg: &mut Config) {
+    switch(
+        ui,
+        "Bitstream passthrough",
+        "Sends Dolby and DTS untouched to a receiver, including Atmos and DTS:X. Leave off for speakers and headphones.",
+        &mut cfg.player.passthrough,
+    );
+    switch(ui, "Downmix to stereo", "", &mut cfg.player.stereo);
+    switch(
+        ui,
+        "Even out loudness",
+        "Raises quiet dialogue and tames explosions. Not available with passthrough.",
+        &mut cfg.player.normalize,
+    );
+}
+
+fn subtitles(ui: &mut Ui, cfg: &mut Config) {
+    ui.label(
+        RichText::new("The language comes from your Jellyfin profile.")
+            .size(12.5)
+            .color(FAINT),
+    );
+    let p = &mut cfg.player;
+    row(ui, "Size", "", |ui| {
+        ui.add(
+            Slider::new(&mut p.sub_scale, 0.4..=3.0)
+                .step_by(0.1)
+                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+        );
+    });
+    row(
+        ui,
+        "Position",
+        "Lower values move subtitles up, e.g. out of black bars.",
+        |ui| {
+            ui.add(Slider::new(&mut p.sub_pos, 50..=100).suffix("%"));
+        },
+    );
+    row(ui, "Color", "", |ui| {
+        for (name, hex) in [
+            ("Cyan", "#7DE3FF"),
+            ("Green", "#9CFF9C"),
+            ("Yellow", "#FFE55C"),
+            ("White", "#FFFFFF"),
+        ] {
+            if chip(ui, name, p.sub_color == hex).clicked() {
+                p.sub_color = hex.into();
+            }
+        }
+    });
+    switch(ui, "Dark background", "", &mut p.sub_background);
+    switch(
+        ui,
+        "Override styled subtitles",
+        "Forces this look on ASS subtitles, which can break signs and karaoke.",
+        &mut p.sub_override,
+    );
+}
+
+fn interface(ui: &mut Ui, cx: &mut Cx) {
+    select(
+        ui,
+        "Interface size",
+        "",
+        &mut cx.cfg.ui_scale,
+        &[
+            ("80%", 0.8),
+            ("90%", 0.9),
+            ("100%", 1.0),
+            ("110%", 1.1),
+            ("125%", 1.25),
+            ("150%", 1.5),
+            ("175%", 1.75),
+        ],
+    );
+    switch(
+        ui,
+        "Reduce motion",
+        "Turns off page transitions, springs and the rotating spotlight.",
+        &mut cx.cfg.reduce_motion,
+    );
+    row(
+        ui,
+        "Artwork cache",
+        "Up to 400 MB of posters and backdrops. No media is ever stored.",
+        |ui| {
+            if pill(ui, icon::TRASH, "Clear", false).clicked() {
+                cx.images.clear_disk();
+                cx.act(Action::Toast("Artwork cache cleared".into()));
+            }
+        },
+    );
+    row(ui, "Keyboard shortcuts", "", |ui| {
+        if pill(ui, icon::KEYBOARD, "Show", false).clicked() {
+            cx.act(Action::Dialog(Dialog::Shortcuts));
+        }
+    });
+}
+
+fn account(ui: &mut Ui, cx: &mut Cx) {
+    let active = cx.cfg.active;
+    for (i, a) in cx.cfg.accounts.clone().iter().enumerate() {
+        row(
+            ui,
+            &a.user_name,
+            &format!("{}  ·  {}", a.server_name, a.server),
+            |ui| {
+                if Some(i) == active {
+                    if pill(ui, icon::SIGN_OUT, "Sign out", false).clicked() {
+                        cx.act(Action::SignOut);
+                    }
+                } else if pill(ui, icon::ARROWS_LEFT_RIGHT, "Switch", false).clicked() {
+                    cx.act(Action::SwitchAccount(i));
+                }
+            },
+        );
+    }
+    row(
+        ui,
+        "Add another account",
+        "Other servers or other people on this one.",
+        |ui| {
+            if pill(ui, icon::PLUS, "Add", false).clicked() {
+                cx.act(Action::AddAccount);
+            }
+        },
+    );
+    row(
+        ui,
+        "Quick Connect",
+        "Sign in another device by entering its code here.",
+        |ui| {
+            if pill(ui, icon::LIGHTNING, "Enter code", false).clicked() {
+                cx.act(Action::Dialog(Dialog::QuickConnect));
+            }
+        },
+    );
+    let admin = if cx.me.policy.is_administrator {
+        "dashboard"
+    } else {
+        "mypreferencesmenu"
+    };
+    row(
+        ui,
+        "Server settings",
+        "Password, profile picture and server administration open in your browser.",
+        |ui| {
+            if pill(ui, icon::ARROW_SQUARE_OUT, "Open", false).clicked() {
+                cx.act(Action::OpenUrl(format!(
+                    "{}/web/#/{admin}",
+                    cx.client.base()
+                )));
+            }
+        },
+    );
+}
+
+fn about(ui: &mut Ui, cx: &mut Cx) {
+    row(
+        ui,
+        &format!("GStream {}", env!("CARGO_PKG_VERSION")),
+        "A native Jellyfin client. MIT licensed.",
+        |ui| {
+            if pill(ui, icon::GITHUB_LOGO, "GitHub", false).clicked() {
+                cx.act(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").into()));
+            }
+            if pill(ui, icon::ARROW_CLOCKWISE, "Check for updates", false).clicked() {
+                cx.act(Action::CheckUpdates);
+            }
+        },
+    );
+    switch(
+        ui,
+        "Check for updates on start",
+        "Asks GitHub for the latest version. Nothing else is ever sent anywhere but to your server.",
+        &mut cx.cfg.check_updates,
+    );
+    let gpus = cx
+        .gpus
+        .iter()
+        .map(|g| g.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    row(ui, "Graphics", &gpus, |_| {});
+    row(
+        ui,
+        "Open source",
+        "Playback by mpv and FFmpeg (LGPL). UI by egui and wgpu. Font: Inter. Icons: Phosphor.",
+        |_| {},
+    );
+}

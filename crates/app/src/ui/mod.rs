@@ -1,0 +1,12 @@
+pub mod detail;
+pub mod dialogs;
+pub mod home;
+pub mod island;
+pub mod library;
+pub mod live;
+pub mod login;
+pub mod now_playing;
+pub mod search;
+pub mod settings;
+pub mod video;
+pub mod widgets;

@@ -1,0 +1,113 @@
+//! What pages get to work with: read-only services plus a list of requested actions.
+
+use std::collections::HashMap;
+
+use gstream_api::Client;
+use gstream_api::models::{Item, User, UserData};
+
+use crate::config::Config;
+use crate::images::Images;
+use crate::task::Rt;
+
+#[derive(Clone, Debug)]
+pub enum Route {
+    Home,
+    Library(Item),
+    Detail(Item),
+    /// Everything with a genre, tag line shown as title.
+    Genre {
+        name: String,
+        parent: String,
+        music: bool,
+    },
+    Studio(String, String),
+    Search,
+    Favorites,
+    LiveTv,
+    Settings,
+    NowPlaying,
+}
+
+#[derive(Clone, Debug)]
+pub enum Dialog {
+    AddToPlaylist(Vec<Item>),
+    AddToCollection(Item),
+    /// Remote control; with an item it can be sent to a device.
+    Devices(Option<Item>),
+    SyncPlay,
+    QuickConnect,
+    Subtitles(Item),
+    Overview(String, String),
+    Shortcuts,
+}
+
+#[derive(Clone, Debug)]
+pub enum Action {
+    Go(Route),
+    Back,
+    Play {
+        item: Item,
+        from_start: bool,
+        shuffle: bool,
+    },
+    PlayQueue {
+        items: Vec<Item>,
+        index: usize,
+    },
+    Enqueue {
+        item: Item,
+        next: bool,
+    },
+    Mix(Item),
+    Favorite(Item, bool),
+    Played(Item, bool),
+    Toast(String),
+    Dialog(Dialog),
+    OpenUrl(String),
+    ApplyPlayer,
+    SwitchAccount(usize),
+    AddAccount,
+    SignOut,
+    CheckUpdates,
+    ToggleFullscreen,
+    ToggleStats,
+}
+
+pub struct Cx<'a> {
+    pub client: &'a Client,
+    pub rt: &'a Rt,
+    pub images: &'a mut Images,
+    pub cfg: &'a mut Config,
+    pub me: &'a User,
+    pub views: &'a [Item],
+    /// Newer than what is embedded in items: local changes and server events.
+    pub data: &'a HashMap<String, UserData>,
+    /// Id of the item being played.
+    pub playing: Option<&'a str>,
+    pub gpus: &'a [Gpu],
+    /// Increases whenever watch progress changed, so pages know to refresh.
+    pub epoch: u64,
+    pub actions: &'a mut Vec<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gpu {
+    pub name: String,
+    pub vendor: u32,
+    pub discrete: bool,
+    pub active: bool,
+}
+
+impl Cx<'_> {
+    pub fn act(&mut self, a: Action) {
+        self.actions.push(a);
+    }
+
+    pub fn go(&mut self, r: Route) {
+        self.act(Action::Go(r));
+    }
+
+    pub fn data_of(&self, item: &Item) -> UserData {
+        self.data.get(&item.id).unwrap_or(&item.user_data).clone()
+    }
+}

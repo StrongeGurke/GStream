@@ -1,0 +1,429 @@
+//! Artwork: fetched off-thread, bounded in memory and on disk, blurhash while loading.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, SystemTime};
+
+use eframe::egui::{
+    Color32, ColorImage, CornerRadius, Painter, Rect, Shape, TextureHandle, TextureOptions,
+    epaint::RectShape, pos2, vec2,
+};
+use gstream_api::{Client, models::ImageRef};
+use tokio::sync::Semaphore;
+
+use crate::task::Rt;
+use crate::theme;
+
+const MEMORY_BUDGET: usize = 220 << 20;
+const DISK_BUDGET: u64 = 400 << 20;
+const WIDTHS: [u32; 7] = [120, 240, 360, 540, 800, 1280, 1920];
+
+enum Slot {
+    Loading,
+    Ready { tex: TextureHandle, since: f64 },
+    Failed { at: f64 },
+}
+
+struct Entry {
+    slot: Slot,
+    used: f64,
+}
+
+type Loaded = (String, Option<TextureHandle>);
+
+pub struct Images {
+    rt: Rt,
+    entries: HashMap<String, Entry>,
+    blurs: HashMap<String, Option<TextureHandle>>,
+    limit: Arc<Semaphore>,
+    tx: Sender<Loaded>,
+    rx: Receiver<Loaded>,
+    dir: PathBuf,
+    now: f64,
+}
+
+impl Images {
+    pub fn new(rt: Rt) -> Self {
+        let (tx, rx) = channel();
+        let dir = crate::config::cache_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let prune = dir.clone();
+        std::thread::spawn(move || prune_disk(&prune, DISK_BUDGET));
+        Self {
+            rt,
+            entries: HashMap::new(),
+            blurs: HashMap::new(),
+            limit: Arc::new(Semaphore::new(8)),
+            tx,
+            rx,
+            dir,
+            now: 0.0,
+        }
+    }
+
+    /// Once per frame: takes in finished images and evicts unused ones.
+    pub fn begin_frame(&mut self, now: f64) {
+        self.now = now;
+        let mut added = false;
+        while let Ok((key, tex)) = self.rx.try_recv() {
+            let slot = tex.map_or(Slot::Failed { at: now }, |tex| Slot::Ready {
+                tex,
+                since: now,
+            });
+            self.entries.insert(key, Entry { slot, used: now });
+            added = true;
+        }
+        if added {
+            self.evict();
+        }
+    }
+
+    fn evict(&mut self) {
+        let size = |e: &Entry| {
+            if let Slot::Ready { tex, .. } = &e.slot {
+                tex.byte_size()
+            } else {
+                0
+            }
+        };
+        let mut total: usize = self.entries.values().map(size).sum();
+        if total <= MEMORY_BUDGET {
+            return;
+        }
+        let mut old: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| e.used < self.now - 2.0)
+            .map(|(k, e)| (e.used, k.clone()))
+            .collect();
+        old.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, key) in old {
+            if total <= MEMORY_BUDGET * 3 / 4 {
+                break;
+            }
+            if let Some(e) = self.entries.remove(&key) {
+                total -= size(&e);
+            }
+        }
+        if self.blurs.len() > 2000 {
+            self.blurs.clear();
+        }
+    }
+
+    pub fn clear_disk(&self) {
+        let dir = self.dir.clone();
+        std::thread::spawn(move || prune_disk(&dir, 0));
+    }
+
+    /// The texture for a server path, requesting it if needed. `None` while loading.
+    pub fn get(&mut self, client: &Client, path: String) -> Option<(TextureHandle, f64)> {
+        let key = format!("{}{path}", client.base());
+        if let Some(e) = self.entries.get_mut(&key) {
+            e.used = self.now;
+            match &e.slot {
+                Slot::Ready { tex, since } => return Some((tex.clone(), *since)),
+                Slot::Failed { at } if self.now - at > 30.0 => {}
+                _ => return None,
+            }
+        }
+        self.entries.insert(
+            key.clone(),
+            Entry {
+                slot: Slot::Loading,
+                used: self.now,
+            },
+        );
+        let (client, limit, tx, ctx) = (
+            client.clone(),
+            self.limit.clone(),
+            self.tx.clone(),
+            self.rt.ctx.clone(),
+        );
+        let file = self.dir.join(cache_name(&key));
+        self.rt.spawn(async move {
+            let _permit = limit.acquire().await;
+            let from_disk = {
+                let file = file.clone();
+                tokio::task::spawn_blocking(move || decode(&std::fs::read(file).ok()?))
+                    .await
+                    .ok()
+                    .flatten()
+            };
+            let image = match from_disk {
+                Some(i) => Some(i),
+                None => match client.bytes(&path).await {
+                    Ok(bytes) => tokio::task::spawn_blocking(move || {
+                        let image = decode(&bytes)?;
+                        let _ = std::fs::write(file, &bytes);
+                        Some(image)
+                    })
+                    .await
+                    .ok()
+                    .flatten(),
+                    Err(_) => None,
+                },
+            };
+            let tex = image.map(|i| ctx.load_texture("artwork", i, TextureOptions::LINEAR));
+            let _ = tx.send((key, tex));
+            ctx.request_repaint();
+        });
+        None
+    }
+
+    fn blur(&mut self, hash: &str) -> Option<TextureHandle> {
+        if !self.blurs.contains_key(hash) {
+            let tex = blurhash(hash, 20, 20)
+                .map(|i| self.rt.ctx.load_texture("blur", i, TextureOptions::LINEAR));
+            self.blurs.insert(hash.to_owned(), tex);
+        }
+        self.blurs.get(hash)?.clone()
+    }
+
+    /// Paints artwork cropped to fill `rect`. Falls back to a quiet surface.
+    pub fn paint(
+        &mut self,
+        p: &Painter,
+        client: &Client,
+        rect: Rect,
+        image: Option<&ImageRef>,
+        radius: f32,
+    ) -> bool {
+        let radius = CornerRadius::same(radius as u8);
+        let Some(image) = image else {
+            p.rect_filled(rect, radius, theme::RAISED);
+            return false;
+        };
+        let want = (rect.width() * p.pixels_per_point()) as u32;
+        let width = WIDTHS.into_iter().find(|w| *w + 20 >= want).unwrap_or(1920);
+        let tex = self.get(client, image.path(width));
+        let fade = tex.as_ref().map_or(0.0, |(_, since)| {
+            ((self.now - since) / 0.3).clamp(0.0, 1.0) as f32
+        });
+        if fade < 1.0 {
+            match image.blurhash.as_deref().and_then(|h| self.blur(h)) {
+                Some(b) => p.add(textured(
+                    rect,
+                    radius,
+                    &b,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    1.0,
+                )),
+                None => p.rect_filled(rect, radius, theme::RAISED),
+            };
+        }
+        if let Some((tex, _)) = &tex {
+            p.add(textured(
+                rect,
+                radius,
+                tex,
+                cover(tex.resolution(), rect),
+                fade,
+            ));
+            if fade < 1.0 {
+                p.ctx().request_repaint();
+            }
+        }
+        true
+    }
+
+    /// Paints artwork (e.g. a logo) scaled to fit, aligned left-bottom. Returns whether it is loaded.
+    pub fn paint_fit(
+        &mut self,
+        p: &Painter,
+        client: &Client,
+        rect: Rect,
+        image: &ImageRef,
+    ) -> bool {
+        let Some((tex, since)) = self.get(client, image.path(800)) else {
+            return false;
+        };
+        let [w, h] = tex.resolution();
+        let k = (rect.width() / w as f32).min(rect.height() / h as f32);
+        let size = vec2(w as f32 * k, h as f32 * k);
+        let r = Rect::from_min_size(pos2(rect.left(), rect.bottom() - size.y), size);
+        let fade = ((self.now - since) / 0.3).clamp(0.0, 1.0) as f32;
+        p.add(textured(
+            r,
+            CornerRadius::ZERO,
+            &tex,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            fade,
+        ));
+        if fade < 1.0 {
+            p.ctx().request_repaint();
+        }
+        true
+    }
+}
+
+pub fn textured(
+    rect: Rect,
+    radius: CornerRadius,
+    tex: &TextureHandle,
+    uv: Rect,
+    opacity: f32,
+) -> Shape {
+    RectShape::filled(rect, radius, Color32::WHITE.gamma_multiply(opacity))
+        .with_texture(tex.id(), uv)
+        .into()
+}
+
+/// UV rectangle that crops an image to the aspect ratio of `rect`.
+pub fn cover([w, h]: [usize; 2], rect: Rect) -> Rect {
+    let (img, dst) = (
+        w as f32 / h.max(1) as f32,
+        rect.width() / rect.height().max(1.0),
+    );
+    let (u, v) = if img > dst {
+        (dst / img, 1.0)
+    } else {
+        (1.0, img / dst)
+    };
+    // Portrait crops favour the top, where faces and titles are.
+    let top = if v < 1.0 { (1.0 - v) * 0.35 } else { 0.0 };
+    Rect::from_min_size(pos2((1.0 - u) / 2.0, top), vec2(u, v))
+}
+
+pub fn decode(bytes: &[u8]) -> Option<ColorImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 << 20);
+    reader.limits(limits);
+    let img = reader.decode().ok()?.into_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    Some(ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
+}
+
+fn cache_name(key: &str) -> String {
+    // Two differently salted hashes; a collision would only show a wrong poster.
+    let hash = |salt: u8| {
+        let mut h = std::hash::DefaultHasher::new();
+        (salt, key).hash(&mut h);
+        h.finish()
+    };
+    format!("{:016x}{:016x}.img", hash(0), hash(1))
+}
+
+/// Removes the least recently written files beyond `budget`, and anything older than 60 days.
+fn prune_disk(dir: &std::path::Path, budget: u64) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = read
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "img"))
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            Some((
+                m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                m.len(),
+                e.path(),
+            ))
+        })
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let mut total = 0;
+    for (time, len, path) in files {
+        total += len;
+        if total > budget
+            || time
+                .elapsed()
+                .is_ok_and(|a| a > Duration::from_secs(60 * 86400))
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// <https://github.com/woltapp/blurhash/blob/master/Algorithm.md>
+fn blurhash(hash: &str, w: usize, h: usize) -> Option<ColorImage> {
+    const CHARS: &[u8] =
+        b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~";
+    let d: Vec<usize> = hash
+        .bytes()
+        .map(|b| CHARS.iter().position(|c| *c == b))
+        .collect::<Option<_>>()?;
+    let num = |r: std::ops::Range<usize>| d.get(r).map(|s| s.iter().fold(0, |a, b| a * 83 + b));
+    let (nx, ny) = (num(0..1)? % 9 + 1, num(0..1)? / 9 + 1);
+    if d.len() != 4 + 2 * nx * ny {
+        return None;
+    }
+    let max = (num(1..2)? + 1) as f32 / 166.0;
+    let linear = |v: usize| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let dc = num(2..6)?;
+    let mut comps = vec![[
+        linear(dc >> 16 & 255),
+        linear(dc >> 8 & 255),
+        linear(dc & 255),
+    ]];
+    for i in 1..nx * ny {
+        let v = num(4 + i * 2..6 + i * 2)?;
+        let ac = |q: usize| {
+            let f = (q as f32 - 9.0) / 9.0;
+            f.signum() * f * f * max
+        };
+        comps.push([ac(v / 361), ac(v / 19 % 19), ac(v % 19)]);
+    }
+    let cos = |i: usize, x: usize, n: usize| {
+        (std::f32::consts::PI * i as f32 * x as f32 / n as f32).cos()
+    };
+    let mut px = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let mut c = [0.0f32; 3];
+            for (i, comp) in comps.iter().enumerate() {
+                let basis = cos(i % nx, x, w) * cos(i / nx, y, h);
+                (0..3).for_each(|k| c[k] += comp[k] * basis);
+            }
+            let srgb = |v: f32| {
+                let v = v.clamp(0.0, 1.0);
+                ((if v <= 0.003_130_8 {
+                    v * 12.92
+                } else {
+                    1.055 * v.powf(1.0 / 2.4) - 0.055
+                }) * 255.0) as u8
+            };
+            px.push(Color32::from_rgb(srgb(c[0]), srgb(c[1]), srgb(c[2])));
+        }
+    }
+    Some(ColorImage::new([w, h], px))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blurhash_decodes_and_rejects_garbage() {
+        let i = blurhash("LEHV6nWB2yk8pyo0adR*.7kCMdnj", 8, 8).unwrap();
+        // The hash itself stores the mean color, here #979695.
+        let mean = i.pixels().iter().map(|c| u32::from(c.g())).sum::<u32>() / 64;
+        assert!(mean.abs_diff(0x96) < 20, "{mean}");
+        for bad in ["", "L", "LEHV6nWB2yk8", "LEHV6nWB2yk8pyo0adR*.7kCMdn\u{e4}"] {
+            assert!(blurhash(bad, 8, 8).is_none());
+        }
+    }
+
+    #[test]
+    fn cover_keeps_aspect() {
+        let uv = cover(
+            [200, 100],
+            Rect::from_min_size(pos2(0.0, 0.0), vec2(50.0, 50.0)),
+        );
+        assert_eq!((uv.width(), uv.height(), uv.left()), (0.5, 1.0, 0.25));
+    }
+}

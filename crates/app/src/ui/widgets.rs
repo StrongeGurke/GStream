@@ -1,0 +1,1258 @@
+//! Shared building blocks. Custom-painted, but focusable and labelled for screen readers.
+
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Layout, Painter, Pos2,
+    Rect, Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextWrapMode, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use gstream_api::Error;
+use gstream_api::models::{Item, Kind, UserData};
+use std::sync::Arc;
+
+use crate::cx::{Action, Cx, Dialog, Route};
+use crate::theme::{
+    self, ACCENT, FAINT, HOVER, LINE, MUTED, RAISED, RED, TEXT, alpha, display, filled, regular,
+    semibold,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Art {
+    Poster,
+    Wide,
+    Square,
+}
+
+impl Art {
+    pub fn ratio(self) -> f32 {
+        match self {
+            Self::Poster => 1.5,
+            Self::Wide => 0.5625,
+            Self::Square => 1.0,
+        }
+    }
+
+    pub fn width(self) -> f32 {
+        match self {
+            Self::Poster => 164.0,
+            Self::Wide => 292.0,
+            Self::Square => 176.0,
+        }
+    }
+
+    /// The natural shape for lists of this kind of item.
+    pub fn of(kind: Kind) -> Self {
+        match kind {
+            Kind::MusicAlbum
+            | Kind::MusicArtist
+            | Kind::Audio
+            | Kind::Playlist
+            | Kind::TvChannel
+            | Kind::MusicGenre => Self::Square,
+            Kind::Episode
+            | Kind::Video
+            | Kind::MusicVideo
+            | Kind::Recording
+            | Kind::Program
+            | Kind::CollectionFolder
+            | Kind::UserView
+            | Kind::Photo
+            | Kind::PhotoAlbum => Self::Wide,
+            _ => Self::Poster,
+        }
+    }
+}
+
+const LABEL_HEIGHT: f32 = 46.0;
+
+// --- Text ---
+
+pub fn layout(
+    p: &Painter,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    width: f32,
+    rows: usize,
+) -> Arc<Galley> {
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, width.max(1.0));
+    job.wrap.max_rows = rows;
+    job.wrap.break_anywhere = rows == 1;
+    p.layout_job(job)
+}
+
+/// One line, elided at `width`. Returns the painted rectangle.
+pub fn line(p: &Painter, pos: Pos2, text: &str, font: FontId, color: Color32, width: f32) -> Rect {
+    let g = layout(p, text, font, color, width, 1);
+    let r = Rect::from_min_size(pos, g.size());
+    p.galley(pos, g, color);
+    r
+}
+
+/// Text with a soft shadow, readable on artwork.
+pub fn shadowed(p: &Painter, pos: Pos2, g: Arc<Galley>, color: Color32) {
+    p.galley_with_override_text_color(
+        pos + vec2(0.0, 1.5),
+        g.clone(),
+        Color32::from_black_alpha(150),
+    );
+    p.galley(pos, g, color);
+}
+
+pub fn heading(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).font(semibold(20.0)).color(TEXT));
+}
+
+pub fn clock(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+pub fn runtime(seconds: f64) -> String {
+    let m = (seconds / 60.0).round() as u64;
+    if m >= 60 {
+        format!("{}h {}m", m / 60, m % 60)
+    } else {
+        format!("{m}m")
+    }
+}
+
+/// Title and subtitle for cards and the player.
+pub fn labels(i: &Item) -> (String, String) {
+    let year = i.production_year.map(|y| y.to_string()).unwrap_or_default();
+    match i.kind {
+        Kind::Episode => {
+            let code = i.episode_code();
+            let sub = if code.is_empty() {
+                i.name.clone()
+            } else {
+                format!("{code} · {}", i.name)
+            };
+            (
+                if i.series_name.is_empty() {
+                    i.name.clone()
+                } else {
+                    i.series_name.clone()
+                },
+                sub,
+            )
+        }
+        Kind::Season => (i.name.clone(), i.series_name.clone()),
+        Kind::Series => {
+            let end = i.end_date.get(..4).filter(|e| *e != year);
+            let years = match (i.status.as_str(), end) {
+                ("Continuing", _) if !year.is_empty() => format!("{year} – now"),
+                ("Ended", Some(end)) => format!("{year} – {end}"),
+                _ => year,
+            };
+            (i.name.clone(), years)
+        }
+        Kind::MusicAlbum | Kind::Audio | Kind::MusicVideo => (i.name.clone(), i.artist_line()),
+        Kind::TvChannel => (
+            i.name.clone(),
+            i.current_program
+                .as_ref()
+                .map(|p| p.name.clone())
+                .unwrap_or_default(),
+        ),
+        Kind::Program | Kind::Recording => (
+            i.name.clone(),
+            if i.episode_title.is_empty() {
+                i.channel_name.clone()
+            } else {
+                i.episode_title.clone()
+            },
+        ),
+        Kind::BoxSet | Kind::Playlist | Kind::Folder | Kind::PhotoAlbum => {
+            let n = i.child_count.unwrap_or(0);
+            (
+                i.name.clone(),
+                if n > 0 {
+                    format!("{n} item{}", if n == 1 { "" } else { "s" })
+                } else {
+                    String::new()
+                },
+            )
+        }
+        _ => (i.name.clone(), year),
+    }
+}
+
+// --- Buttons ---
+
+fn info(r: &Response, label: &str) {
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+}
+
+pub fn focus_ring(p: &Painter, r: &Response, rect: Rect, radius: f32) {
+    if r.has_focus() {
+        p.rect_stroke(
+            rect.expand(3.0),
+            radius + 3.0,
+            Stroke::new(2.0, ACCENT),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// Capsule button; `primary` is the white one.
+pub fn pill(ui: &mut Ui, glyph: &str, text: &str, primary: bool) -> Response {
+    let color = if primary { Color32::BLACK } else { TEXT };
+    let font = semibold(14.5);
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let icon_w = if glyph.is_empty() { 0.0 } else { 26.0 };
+    let w = g.size().x + icon_w + if text.is_empty() { 18.0 } else { 38.0 };
+    let (rect, r) = ui.allocate_exact_size(vec2(w, 42.0), Sense::click());
+    let t = ui.ctx().animate_bool(r.id, r.hovered());
+    let fill = if primary {
+        Color32::WHITE.lerp_to_gamma(Color32::from_gray(210), t)
+    } else {
+        RAISED.lerp_to_gamma(HOVER, t)
+    };
+    let p = ui.painter();
+    let body = rect.shrink(if r.is_pointer_button_down_on() {
+        1.5
+    } else {
+        0.0
+    });
+    p.rect_filled(body, 21.0, fill);
+    if !primary {
+        p.rect_stroke(
+            body,
+            21.0,
+            Stroke::new(1.0, Color32::from_white_alpha(18)),
+            StrokeKind::Inside,
+        );
+    }
+    let mut x = rect.left() + if text.is_empty() { 9.0 } else { 19.0 };
+    if !glyph.is_empty() {
+        let f = icon_font(glyph, 18.0, primary);
+        p.text(
+            pos2(x, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            glyph,
+            f,
+            color,
+        );
+        x += icon_w;
+    }
+    p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
+    focus_ring(p, &r, rect, 21.0);
+    info(&r, text);
+    r.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Transport, heart and check icons fill up when active. Line icons like arrows or a plus don't,
+/// their filled variants are boxes.
+fn icon_font(glyph: &str, size: f32, on: bool) -> FontId {
+    const SOLID: [&str; 14] = [
+        icon::PLAY,
+        icon::PAUSE,
+        icon::STOP,
+        icon::PLAY_PAUSE,
+        icon::SKIP_BACK,
+        icon::SKIP_FORWARD,
+        icon::REWIND,
+        icon::FAST_FORWARD,
+        icon::HEART,
+        icon::CHECK_CIRCLE,
+        icon::SPEAKER_HIGH,
+        icon::SPEAKER_X,
+        icon::SUBTITLES,
+        icon::BOOKMARK_SIMPLE,
+    ];
+    if on && SOLID.contains(&glyph) {
+        filled(size)
+    } else {
+        regular(size)
+    }
+}
+
+/// Round icon button with a tooltip that doubles as its accessible name.
+pub fn round(ui: &mut Ui, glyph: &str, tip: &str, size: f32, on: bool) -> Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    paint_round(ui, rect, &r, glyph, size * 0.5, on);
+    info(&r, tip);
+    r.on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(tip)
+}
+
+fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bool) {
+    let t = ui.ctx().animate_bool(r.id, r.hovered());
+    let p = ui.painter();
+    if t > 0.0 {
+        p.circle_filled(
+            rect.center(),
+            rect.width() / 2.0,
+            alpha(Color32::from_white_alpha(28), t),
+        );
+    }
+    let color = if on {
+        ACCENT
+    } else {
+        MUTED.lerp_to_gamma(Color32::WHITE, t)
+    };
+    let scale = if r.is_pointer_button_down_on() {
+        0.9
+    } else {
+        1.0
+    };
+    let font = icon_font(glyph, size * scale, on);
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        font,
+        color,
+    );
+    focus_ring(p, r, rect, rect.width() / 2.0);
+}
+
+/// Small selectable capsule for tabs and filters.
+pub fn chip(ui: &mut Ui, text: &str, on: bool) -> Response {
+    let color = if on { Color32::BLACK } else { TEXT };
+    let g = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        if on { semibold(13.0) } else { regular(13.0) },
+        color,
+    );
+    let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 28.0, 32.0), Sense::click());
+    let t = ui.ctx().animate_bool(r.id, r.hovered());
+    let fill = if on {
+        Color32::WHITE
+    } else {
+        RAISED.lerp_to_gamma(HOVER, t)
+    };
+    ui.painter().rect_filled(rect, 16.0, fill);
+    ui.painter()
+        .galley(rect.center() - g.size() / 2.0, g, color);
+    focus_ring(ui.painter(), &r, rect, 16.0);
+    r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, text));
+    r.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let (rect, mut r) = ui.allocate_exact_size(vec2(46.0, 27.0), Sense::click());
+    if r.clicked() {
+        *on = !*on;
+        r.mark_changed();
+    }
+    let t = theme::ease_out(ui.ctx().animate_bool(r.id, *on));
+    let p = ui.painter();
+    p.rect_filled(rect, 14.0, HOVER.lerp_to_gamma(Color32::WHITE, t));
+    let x = egui::lerp(rect.left() + 13.5..=rect.right() - 13.5, t);
+    p.circle_filled(
+        pos2(x, rect.center().y),
+        10.5,
+        MUTED.lerp_to_gamma(Color32::BLACK, t),
+    );
+    focus_ring(p, &r, rect, 14.0);
+    r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, label));
+    r.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Drop-down below a button.
+pub fn menu(button: &Response) -> egui::Popup<'_> {
+    egui::Popup::menu(button).width(250.0).gap(6.0)
+}
+
+/// Menu entry with an icon.
+pub fn entry(ui: &mut Ui, glyph: &str, text: &str) -> bool {
+    choice(ui, glyph, text, false)
+}
+
+/// Menu entry that can be marked as the current choice.
+pub fn choice(ui: &mut Ui, glyph: &str, text: &str, on: bool) -> bool {
+    let w = ui.available_width().max(210.0);
+    let (rect, r) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+    let p = ui.painter();
+    if r.hovered() || r.has_focus() {
+        p.rect_filled(rect, 10.0, HOVER);
+    }
+    let glyph = if on { icon::CHECK } else { glyph };
+    p.text(
+        pos2(rect.left() + 20.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        regular(16.0),
+        if on { TEXT } else { MUTED },
+    );
+    let g = layout(
+        p,
+        text,
+        if on { semibold(13.5) } else { regular(13.5) },
+        TEXT,
+        rect.width() - 48.0,
+        1,
+    );
+    p.galley(
+        pos2(rect.left() + 38.0, rect.center().y - g.size().y / 2.0),
+        g,
+        TEXT,
+    );
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, text));
+    let clicked = r.clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
+/// Single-line text input in the app's style.
+pub fn input(
+    ui: &mut Ui,
+    id: &str,
+    text: &mut String,
+    hint: &str,
+    password: bool,
+    width: f32,
+) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
+    let id = Id::unique(id);
+    let focused = ui.memory(|m| m.has_focus(id));
+    ui.painter().rect(
+        rect,
+        15.0,
+        RAISED,
+        Stroke::new(
+            1.0,
+            if focused {
+                Color32::from_white_alpha(130)
+            } else {
+                LINE
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .hint_text(RichText::new(hint).color(FAINT))
+        .password(password)
+        .frame(egui::Frame::NONE)
+        .font(regular(15.0))
+        .align(eframe::egui::Align2::LEFT_CENTER);
+    let r = ui.put(rect.shrink2(vec2(16.0, 6.0)), edit);
+    r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, hint));
+    r
+}
+
+// --- States ---
+
+pub fn spinner(ui: &mut Ui) {
+    ui.vertical_centered(|ui| {
+        ui.add_space((ui.available_height() * 0.4).clamp(20.0, 320.0));
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+        spin(ui.painter(), r.center(), 14.0, TEXT);
+    });
+}
+
+pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
+    let time = p.ctx().input(|i| i.time) as f32;
+    let start = time * 5.0;
+    let points: Vec<Pos2> = (0..=24)
+        .map(|i| {
+            let a = start + i as f32 / 24.0 * 4.2;
+            center + radius * vec2(a.cos(), a.sin())
+        })
+        .collect();
+    p.circle_stroke(center, radius, Stroke::new(2.6, alpha(color, 0.12)));
+    p.add(Shape::line(points, Stroke::new(2.6, color)));
+    p.ctx().request_repaint();
+}
+
+pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
+    ui.vertical_centered(|ui| {
+        ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
+        ui.label(RichText::new(glyph).font(regular(46.0)).color(FAINT));
+        ui.label(RichText::new(title).font(semibold(19.0)));
+        ui.label(RichText::new(hint).color(MUTED));
+    });
+}
+
+/// Returns true when the user wants to retry.
+pub fn failed(ui: &mut Ui, e: &Error) -> bool {
+    empty(ui, icon::WIFI_SLASH, "That didn't work", &e.to_string());
+    ui.vertical_centered(|ui| pill(ui, icon::ARROW_CLOCKWISE, "Try again", false).clicked())
+        .inner
+}
+
+// --- Cards ---
+
+/// Poster, still or cover with labels. Handles navigation, playback and the context menu.
+pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Response {
+    let image_size = vec2(width, width * art.ratio());
+    let (rect, r) = ui.allocate_exact_size(image_size + vec2(0.0, LABEL_HEIGHT), Sense::click());
+    if !ui.is_rect_visible(rect) && !r.has_focus() {
+        return r;
+    }
+    if r.gained_focus() {
+        ui.scroll_to_rect(rect.expand(40.0), None);
+    }
+    let (title, sub) = labels(item);
+    let still = Rect::from_min_size(rect.min, image_size);
+    let hover = r.hovered() || r.has_focus();
+    let t = theme::ease_out(ui.ctx().animate_bool_with_time(r.id, hover, 0.18));
+    let image_rect = still.expand(t * width * 0.018);
+    let round = item.kind == Kind::MusicArtist || item.kind == Kind::Person;
+    let radius = if round {
+        image_rect.width() / 2.0
+    } else {
+        14.0
+    };
+    let image = if art == Art::Wide {
+        item.wide()
+    } else {
+        item.poster()
+    };
+    let p = ui.painter().clone();
+    if !cx
+        .images
+        .paint(&p, cx.client, image_rect, image.as_ref(), radius)
+    {
+        p.text(
+            image_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            glyph_of(item.kind),
+            regular(width * 0.22),
+            FAINT,
+        );
+    }
+    p.rect_stroke(
+        image_rect,
+        radius,
+        Stroke::new(1.0, Color32::from_white_alpha(14)),
+        StrokeKind::Inside,
+    );
+    let data = cx.data_of(item);
+    badges(&p, image_rect, item, &data);
+    if t > 0.0 {
+        if !round {
+            p.rect_filled(image_rect, radius, alpha(Color32::from_black_alpha(90), t));
+        }
+        p.rect_stroke(
+            image_rect,
+            radius,
+            Stroke::new(1.5, alpha(Color32::from_white_alpha(150), t)),
+            StrokeKind::Inside,
+        );
+    }
+    let mut play = false;
+    if playable(item.kind) && t > 0.0 {
+        let c = pos2(image_rect.right() - 28.0, image_rect.bottom() - 28.0);
+        let hit = Rect::from_center_size(c, Vec2::splat(40.0));
+        let over = ui.rect_contains_pointer(hit);
+        p.circle_filled(c, if over { 20.0 } else { 18.0 }, alpha(Color32::WHITE, t));
+        p.text(
+            c + vec2(0.5, 0.0),
+            egui::Align2::CENTER_CENTER,
+            icon::PLAY,
+            filled(17.0),
+            alpha(Color32::BLACK, t),
+        );
+        play = r.clicked() && over;
+    }
+    let y = still.bottom() + 9.0;
+    let now = cx.playing == Some(item.id.as_str());
+    line(
+        &p,
+        pos2(rect.left() + 1.0, y),
+        &title,
+        semibold(13.5),
+        if now { theme::GREEN } else { TEXT },
+        width - 2.0,
+    );
+    line(
+        &p,
+        pos2(rect.left() + 1.0, y + 18.0),
+        &sub,
+        regular(12.5),
+        MUTED,
+        width - 2.0,
+    );
+    focus_ring(&p, &r, image_rect, radius);
+    info(
+        &r,
+        &if sub.is_empty() {
+            title
+        } else {
+            format!("{title}, {sub}")
+        },
+    );
+
+    if play {
+        cx.act(Action::Play {
+            item: item.clone(),
+            from_start: false,
+            shuffle: false,
+        });
+    } else if r.clicked() {
+        activate(cx, item);
+    }
+    r.context_menu(|ui| item_menu(ui, cx, item));
+    r.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// What a click on an item does.
+pub fn activate(cx: &mut Cx, item: &Item) {
+    match item.kind {
+        Kind::Audio | Kind::TvChannel | Kind::Trailer => {
+            cx.act(Action::Play {
+                item: item.clone(),
+                from_start: false,
+                shuffle: false,
+            });
+        }
+        Kind::CollectionFolder | Kind::UserView | Kind::Folder | Kind::PhotoAlbum => {
+            match item.collection_type.as_str() {
+                "livetv" => cx.go(Route::LiveTv),
+                _ => cx.go(Route::Library(item.clone())),
+            }
+        }
+        Kind::Genre | Kind::MusicGenre => cx.go(Route::Genre {
+            name: item.name.clone(),
+            parent: String::new(),
+            music: item.kind == Kind::MusicGenre,
+        }),
+        _ => cx.go(Route::Detail(item.clone())),
+    }
+}
+
+fn playable(kind: Kind) -> bool {
+    !matches!(
+        kind,
+        Kind::Person
+            | Kind::CollectionFolder
+            | Kind::UserView
+            | Kind::Photo
+            | Kind::PhotoAlbum
+            | Kind::Book
+            | Kind::Genre
+            | Kind::Studio
+            | Kind::Other
+    )
+}
+
+pub fn glyph_of(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Audio | Kind::MusicAlbum | Kind::MusicGenre => icon::MUSIC_NOTES,
+        Kind::MusicArtist | Kind::Person => icon::USER,
+        Kind::Series | Kind::Season | Kind::Episode => icon::TELEVISION_SIMPLE,
+        Kind::Playlist => icon::PLAYLIST,
+        Kind::BoxSet => icon::STACK,
+        Kind::TvChannel | Kind::Program | Kind::Recording => icon::BROADCAST,
+        Kind::Photo | Kind::PhotoAlbum => icon::IMAGE,
+        Kind::Folder | Kind::CollectionFolder => icon::FOLDER,
+        Kind::Book | Kind::AudioBook => icon::BOOK_OPEN,
+        _ => icon::FILM_STRIP,
+    }
+}
+
+fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
+    let corner = rect.right_top() + vec2(-9.0, 9.0);
+    if data.played && !item.is_audio() && item.kind != Kind::MusicAlbum {
+        let c = corner + vec2(-10.0, 10.0);
+        p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
+        p.text(
+            c,
+            egui::Align2::CENTER_CENTER,
+            icon::CHECK,
+            regular(13.0),
+            Color32::WHITE,
+        );
+    } else if let Some(n) = data.unplayed_item_count.filter(|n| *n > 0) {
+        let g = p.layout_no_wrap(n.to_string(), semibold(11.5), Color32::BLACK);
+        let w = (g.size().x + 12.0).max(22.0);
+        let r = Rect::from_min_size(corner - vec2(w, 0.0), vec2(w, 22.0));
+        p.rect_filled(r, 11.0, Color32::WHITE);
+        p.galley(r.center() - g.size() / 2.0, g, Color32::BLACK);
+    }
+    if data.is_favorite {
+        let c = rect.left_top() + vec2(19.0, 19.0);
+        p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
+        p.text(
+            c,
+            egui::Align2::CENTER_CENTER,
+            icon::HEART,
+            filled(12.0),
+            RED,
+        );
+    }
+    if let Some(f) = (Item {
+        user_data: data.clone(),
+        run_time_ticks: item.run_time_ticks,
+        ..Default::default()
+    })
+    .progress()
+    {
+        let track = Rect::from_min_max(
+            rect.left_bottom() + vec2(10.0, -13.0),
+            rect.right_bottom() - vec2(10.0, 9.0),
+        );
+        p.rect_filled(track, 2.0, Color32::from_black_alpha(170));
+        p.rect_filled(track, 2.0, Color32::from_white_alpha(70));
+        p.rect_filled(
+            Rect::from_min_size(track.min, vec2(track.width() * f, track.height())),
+            2.0,
+            ACCENT,
+        );
+    }
+}
+
+pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
+    ui.set_width(236.0);
+    ui.spacing_mut().item_spacing.y = 1.0;
+    let data = cx.data_of(item);
+    let container = !item.is_playable();
+    if playable(item.kind) {
+        ui.set_width(236.0);
+        let resume = data.playback_position_ticks > 0 && !data.played;
+        if entry(ui, icon::PLAY, if resume { "Resume" } else { "Play" }) {
+            cx.act(Action::Play {
+                item: item.clone(),
+                from_start: false,
+                shuffle: false,
+            });
+        }
+        if (resume || item.kind == Kind::Series)
+            && entry(ui, icon::ARROW_COUNTER_CLOCKWISE, "Play from the beginning")
+        {
+            cx.act(Action::Play {
+                item: item.clone(),
+                from_start: true,
+                shuffle: false,
+            });
+        }
+        if container && entry(ui, icon::SHUFFLE, "Shuffle") {
+            cx.act(Action::Play {
+                item: item.clone(),
+                from_start: true,
+                shuffle: true,
+            });
+        }
+        if cx.playing.is_some() && !item.is_live_channel() {
+            if entry(ui, icon::QUEUE, "Play next") {
+                cx.act(Action::Enqueue {
+                    item: item.clone(),
+                    next: true,
+                });
+            }
+            if entry(ui, icon::LIST_PLUS, "Add to queue") {
+                cx.act(Action::Enqueue {
+                    item: item.clone(),
+                    next: false,
+                });
+            }
+        }
+        if matches!(
+            item.kind,
+            Kind::Audio | Kind::MusicAlbum | Kind::MusicArtist
+        ) && entry(ui, icon::SPARKLE, "Instant mix")
+        {
+            cx.act(Action::Mix(item.clone()));
+        }
+        ui.separator();
+    }
+    if !item.is_audio()
+        && !matches!(
+            item.kind,
+            Kind::MusicAlbum
+                | Kind::MusicArtist
+                | Kind::Person
+                | Kind::Playlist
+                | Kind::TvChannel
+                | Kind::Program
+        )
+    {
+        let text = if data.played {
+            "Mark as unwatched"
+        } else {
+            "Mark as watched"
+        };
+        if entry(
+            ui,
+            if data.played {
+                icon::EYE_SLASH
+            } else {
+                icon::EYE
+            },
+            text,
+        ) {
+            cx.act(Action::Played(item.clone(), !data.played));
+        }
+    }
+    if entry(
+        ui,
+        icon::HEART,
+        if data.is_favorite {
+            "Remove from favorites"
+        } else {
+            "Add to favorites"
+        },
+    ) {
+        cx.act(Action::Favorite(item.clone(), !data.is_favorite));
+    }
+    if matches!(
+        item.kind,
+        Kind::Person | Kind::TvChannel | Kind::Program | Kind::Genre
+    ) {
+        return;
+    }
+    if item.kind != Kind::Playlist && entry(ui, icon::PLAYLIST, "Add to playlist…") {
+        cx.act(Action::Dialog(Dialog::AddToPlaylist(vec![item.clone()])));
+    }
+    let policy = &cx.me.policy;
+    if (policy.is_administrator || policy.enable_collection_management)
+        && matches!(item.kind, Kind::Movie | Kind::Series)
+        && entry(ui, icon::STACK_PLUS, "Add to collection…")
+    {
+        cx.act(Action::Dialog(Dialog::AddToCollection(item.clone())));
+    }
+    if entry(ui, icon::SCREENCAST, "Play on another device…") {
+        cx.act(Action::Dialog(Dialog::Devices(Some(item.clone()))));
+    }
+    let link = |kind, id: &str, name: &str| Item {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        kind,
+        ..Default::default()
+    };
+    if item.kind == Kind::Episode
+        && !item.series_id.is_empty()
+        && entry(ui, icon::TELEVISION_SIMPLE, "Go to series")
+    {
+        cx.go(Route::Detail(link(
+            Kind::Series,
+            &item.series_id,
+            &item.series_name,
+        )));
+    }
+    if item.kind == Kind::Audio
+        && !item.album_id.is_empty()
+        && entry(ui, icon::VINYL_RECORD, "Go to album")
+    {
+        cx.go(Route::Detail(link(
+            Kind::MusicAlbum,
+            &item.album_id,
+            &item.album,
+        )));
+    }
+    if let Some(a) = item.artist_items.first().or(item.album_artists.first())
+        && matches!(item.kind, Kind::Audio | Kind::MusicAlbum)
+        && entry(ui, icon::USER, "Go to artist")
+    {
+        cx.go(Route::Detail(link(Kind::MusicArtist, &a.id, &a.name)));
+    }
+}
+
+// --- Collections of cards ---
+
+/// Horizontally scrolling row with a title and arrow buttons.
+pub fn carousel(ui: &mut Ui, cx: &mut Cx, title: &str, items: &[Item], art: Art) {
+    if items.is_empty() {
+        return;
+    }
+    let width = art.width();
+    shelf(
+        ui,
+        title,
+        width * art.ratio() + LABEL_HEIGHT,
+        width,
+        items.len(),
+        |ui, i| {
+            // Items may appear in several rows and even twice in one.
+            ui.push_id(i, |ui| card(ui, cx, &items[i], width, art));
+        },
+    );
+}
+
+/// A titled horizontal scroller for any fixed-size content.
+pub fn shelf(
+    ui: &mut Ui,
+    title: &str,
+    height: f32,
+    width: f32,
+    count: usize,
+    mut add: impl FnMut(&mut Ui, usize),
+) {
+    const GAP: f32 = 16.0;
+    let id = ui.scope_id().with(("shelf", title));
+    let view = ui.available_width();
+    let content = theme::MARGIN * 2.0 + count as f32 * (width + GAP) - GAP;
+    let max = (content - view).max(0.0);
+    let page = ((view - theme::MARGIN) / (width + GAP)).floor().max(1.0) * (width + GAP);
+    let (mut target, mut offset) = ui
+        .data(|d| d.get_temp::<(Option<f32>, f32)>(id))
+        .unwrap_or_default();
+
+    let area = ui.max_rect();
+    ui.horizontal(|ui| {
+        ui.add_space(theme::MARGIN);
+        heading(ui, title);
+        if max > 0.0 {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(theme::MARGIN - 8.0);
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let from = target.unwrap_or(offset);
+                ui.add_enabled_ui(from < max - 1.0, |ui| {
+                    if round(
+                        ui,
+                        icon::CARET_RIGHT,
+                        &format!("{title}: next"),
+                        32.0,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        target = Some((from + page).min(max));
+                    }
+                });
+                ui.add_enabled_ui(from > 1.0, |ui| {
+                    if round(
+                        ui,
+                        icon::CARET_LEFT,
+                        &format!("{title}: previous"),
+                        32.0,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        target = Some((from - page).max(0.0));
+                    }
+                });
+            });
+        }
+    });
+    let mut scroll = ScrollArea::horizontal()
+        .id_salt(id)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .max_width(view);
+    if let Some(t) = target {
+        let dt = ui.input(|i| i.stable_dt).min(0.05);
+        offset += (t - offset) * (1.0 - (-14.0 * dt).exp());
+        if (t - offset).abs() < 0.8 {
+            offset = t;
+            target = None;
+        }
+        scroll = scroll.horizontal_scroll_offset(offset);
+        ui.ctx().request_repaint();
+    }
+    // Leave room for the hover zoom above and below.
+    let out = scroll.show(ui, |ui| {
+        ui.set_min_height(height + 8.0);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
+            ui.add_space(theme::MARGIN);
+            // Only build what is near the viewport.
+            let first = ((offset - theme::MARGIN) / (width + GAP) - 1.0).max(0.0) as usize;
+            let last = (((offset + view) / (width + GAP)) as usize + 2).min(count);
+            let first = first.min(last);
+            if first > 0 {
+                ui.add_space(first as f32 * (width + GAP) - GAP);
+            }
+            for i in first..last {
+                ui.allocate_ui_with_layout(
+                    vec2(width, height),
+                    Layout::top_down(Align::Min),
+                    |ui| add(ui, i),
+                );
+            }
+            ui.add_space((count - last) as f32 * (width + GAP) + theme::MARGIN);
+        });
+    });
+    ui.data_mut(|d| d.insert_temp(id, (target, out.state.clamped_offset().x)));
+    // Fade the edges so that cards don't end abruptly.
+    if max > 0.0 {
+        let r = out.inner_rect;
+        for (x, right) in [(area.left(), false), (area.left() + view - 36.0, true)] {
+            let fade = Rect::from_min_size(pos2(x, r.top()), vec2(36.0, r.height()));
+            let colors = if right {
+                [Color32::TRANSPARENT, theme::BG]
+            } else {
+                [theme::BG, Color32::TRANSPARENT]
+            };
+            ui.painter().add(Shape::gradient_rect(
+                fade,
+                egui::Direction::LeftToRight,
+                colors,
+            ));
+        }
+    }
+    ui.add_space(14.0);
+}
+
+/// Card size that fills the available width evenly.
+pub fn grid_layout(available: f32, art: Art) -> (usize, f32) {
+    const GAP: f32 = 18.0;
+    let columns = ((available + GAP) / (art.width() + GAP)).floor().max(2.0) as usize;
+    (
+        columns,
+        (available - GAP * (columns - 1) as f32) / columns as f32,
+    )
+}
+
+/// Virtualized grid inside a vertical scroll area. `on_missing` gets indices that aren't loaded.
+pub fn grid<'i>(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    count: usize,
+    art: Art,
+    get: impl Fn(usize) -> Option<&'i Item>,
+    mut on_missing: impl FnMut(usize),
+) {
+    let (columns, width) = grid_layout(ui.available_width(), art);
+    let row = width * art.ratio() + LABEL_HEIGHT + 14.0;
+    let rows = count.div_ceil(columns);
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), rows as f32 * row),
+        Sense::hover(),
+    );
+    let clip = ui.clip_rect();
+    let first = ((clip.top() - rect.top()) / row).floor().max(0.0) as usize;
+    let last = (((clip.bottom() - rect.top()) / row).ceil().max(0.0) as usize + 1).min(rows);
+    for r in first..last {
+        for c in 0..columns {
+            let i = r * columns + c;
+            if i >= count {
+                break;
+            }
+            let min = rect.min + vec2(c as f32 * (width + 18.0), r as f32 * row);
+            let cell = Rect::from_min_size(min, vec2(width, row - 14.0));
+            if let Some(item) = get(i) {
+                let mut child = ui.new_child(UiBuilder::new().id_salt(("cell", i)).max_rect(cell));
+                card(&mut child, cx, item, width, art);
+            } else {
+                on_missing(i);
+                let art_rect = Rect::from_min_size(min, vec2(width, width * art.ratio()));
+                ui.painter().rect_filled(art_rect, 14.0, theme::SURFACE);
+            }
+        }
+    }
+}
+
+/// Track or episode in a list. Returns the row's response for clicks.
+pub struct Row<'a> {
+    pub item: &'a Item,
+    pub number: String,
+    pub sub: String,
+    pub art: bool,
+    pub active: bool,
+}
+
+impl Row<'_> {
+    pub fn show(self, ui: &mut Ui, cx: &mut Cx) -> Response {
+        let h = if self.art { 58.0 } else { 48.0 };
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+        if !ui.is_rect_visible(rect) {
+            return r;
+        }
+        let p = ui.painter().clone();
+        if r.hovered() || r.has_focus() {
+            p.rect_filled(rect, 12.0, theme::SURFACE.lerp_to_gamma(RAISED, 0.7));
+        }
+        let color = if self.active { theme::GREEN } else { TEXT };
+        let mut x = rect.left() + 14.0;
+        let y = rect.center().y;
+        let glyph = if r.hovered() {
+            icon::PLAY
+        } else {
+            self.number.as_str()
+        };
+        let c = pos2(x + 14.0, y);
+        if self.active && !r.hovered() {
+            equalizer(&p, c, theme::GREEN, true);
+        } else {
+            let font = if r.hovered() {
+                filled(15.0)
+            } else {
+                regular(13.5)
+            };
+            p.text(
+                c,
+                egui::Align2::CENTER_CENTER,
+                glyph,
+                font,
+                if r.hovered() { TEXT } else { MUTED },
+            );
+        }
+        x += 40.0;
+        if self.art {
+            let art = Rect::from_min_size(pos2(x, y - 21.0), Vec2::splat(42.0));
+            cx.images
+                .paint(&p, cx.client, art, self.item.poster().as_ref(), 7.0);
+            x += 56.0;
+        }
+        let right = rect.right() - 14.0;
+        let time = if self.item.run_time_ticks > 0 {
+            clock(self.item.runtime())
+        } else {
+            String::new()
+        };
+        p.text(
+            pos2(right, y),
+            egui::Align2::RIGHT_CENTER,
+            time,
+            regular(13.0),
+            MUTED,
+        );
+        if cx.data_of(self.item).is_favorite {
+            p.text(
+                pos2(right - 62.0, y),
+                egui::Align2::CENTER_CENTER,
+                icon::HEART,
+                filled(14.0),
+                RED,
+            );
+        }
+        let w = right - 84.0 - x;
+        if self.sub.is_empty() {
+            line(
+                &p,
+                pos2(x, y - 9.0),
+                &self.item.name,
+                semibold(14.0),
+                color,
+                w,
+            );
+        } else {
+            line(
+                &p,
+                pos2(x, y - 19.0),
+                &self.item.name,
+                semibold(14.0),
+                color,
+                w,
+            );
+            line(&p, pos2(x, y + 1.0), &self.sub, regular(12.5), MUTED, w);
+        }
+        focus_ring(&p, &r, rect.shrink(3.0), 10.0);
+        info(&r, &format!("{} {}", self.item.name, self.sub));
+        r.context_menu(|ui| item_menu(ui, cx, self.item));
+        r.on_hover_cursor(CursorIcon::PointingHand)
+    }
+}
+
+/// Little animated bars: "this is playing".
+pub fn equalizer(p: &Painter, center: Pos2, color: Color32, moving: bool) {
+    let time = p.ctx().input(|i| i.time) as f32;
+    for i in 0..4 {
+        let phase = i as f32 * 1.7;
+        let k = if moving {
+            0.35 + 0.65 * ((time * (5.0 + i as f32) + phase).sin() * 0.5 + 0.5)
+        } else {
+            0.25
+        };
+        let h = 14.0 * k;
+        let x = center.x - 7.5 + i as f32 * 5.0;
+        p.rect_filled(
+            Rect::from_center_size(pos2(x, center.y), vec2(3.0, h)),
+            1.5,
+            color,
+        );
+    }
+    if moving {
+        p.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+    }
+}
+
+/// Slider for seeking and volume. Returns the hovered/dragged fraction and whether it was released.
+pub struct Bar {
+    pub response: Response,
+    pub pointer: Option<f32>,
+    pub rect: Rect,
+}
+
+pub fn bar(ui: &mut Ui, width: f32, value: f32, secondary: f32, label: &str) -> Bar {
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click_and_drag());
+    let active = r.hovered() || r.dragged() || r.has_focus();
+    let t = ui.ctx().animate_bool(r.id, active);
+    let h = egui::lerp(4.0..=7.0, t);
+    let track = Rect::from_center_size(rect.center(), vec2(width, h));
+    let pointer = r
+        .interact_pointer_pos()
+        .or(r.hover_pos())
+        .map(|p| ((p.x - track.left()) / track.width()).clamp(0.0, 1.0));
+    let value = if r.dragged() {
+        pointer.unwrap_or(value)
+    } else {
+        value
+    }
+    .clamp(0.0, 1.0);
+    let part = |f: f32| Rect::from_min_size(track.min, vec2(track.width() * f.clamp(0.0, 1.0), h));
+    let p = ui.painter();
+    let radius = CornerRadius::same((h / 2.0) as u8);
+    p.rect_filled(track, radius, Color32::from_white_alpha(46));
+    if secondary > 0.0 {
+        p.rect_filled(part(secondary), radius, Color32::from_white_alpha(60));
+    }
+    p.rect_filled(part(value), radius, Color32::WHITE);
+    if t > 0.0 {
+        p.circle_filled(
+            pos2(track.left() + track.width() * value, track.center().y),
+            7.5 * t,
+            Color32::WHITE,
+        );
+    }
+    r.widget_info(|| WidgetInfo::slider(true, f64::from(value), label));
+    Bar {
+        response: r.on_hover_cursor(CursorIcon::PointingHand),
+        pointer,
+        rect: track,
+    }
+}
+
+/// Labels that may shrink never push other widgets out of the window.
+pub fn wrapped(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
+    ui.add(
+        egui::Label::new(RichText::new(text).font(font).color(color)).wrap_mode(TextWrapMode::Wrap),
+    );
+}
+
+/// Large page title below the island.
+pub fn page_title(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).font(display(34.0)));
+}
+
+/// Scrollable page body with margins. All simple pages use this.
+pub fn page(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui)) {
+    ScrollArea::vertical()
+        .id_salt(Id::unique(&id))
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            let margin = egui::Margin {
+                left: theme::MARGIN as i8,
+                right: theme::MARGIN as i8,
+                top: theme::TOP as i8,
+                bottom: 60,
+            };
+            egui::Frame::NONE.inner_margin(margin).show(ui, add);
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_time() {
+        assert_eq!(clock(59.9), "0:59");
+        assert_eq!(clock(3725.0), "1:02:05");
+        assert_eq!(clock(-3.0), "0:00");
+        assert_eq!(runtime(5400.0), "1h 30m");
+        assert_eq!(runtime(1500.0), "25m");
+    }
+
+    #[test]
+    fn grid_fills_width() {
+        for w in [500.0, 1000.0, 2400.0] {
+            let (n, size) = grid_layout(w, Art::Poster);
+            assert!((n as f32 * size + (n - 1) as f32 * 18.0 - w).abs() < 0.01);
+            assert!(size >= Art::Poster.width() * 0.99);
+        }
+    }
+}

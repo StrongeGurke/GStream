@@ -1,0 +1,237 @@
+//! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
+
+use std::path::PathBuf;
+
+use gstream_api::DeviceInfo;
+use gstream_player::{PlayerOptions, Quality};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Account {
+    pub server: String,
+    pub server_name: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub image_tag: Option<String>,
+}
+
+impl Account {
+    /// Key of the access token in the credential store.
+    pub fn key(&self) -> String {
+        format!("{}@{}", self.user_id, self.server)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    device_id: String,
+    pub accounts: Vec<Account>,
+    /// Index into `accounts` to sign in with on start.
+    pub active: Option<usize>,
+    pub player: PlayerOptions,
+    /// `None` picks a quality that suits the GPU.
+    pub quality: Option<Quality>,
+    /// Bits per second, `None` streams the original.
+    pub max_bitrate: Option<i64>,
+    pub allow_hevc: bool,
+    pub volume: f64,
+    pub autoplay_next: bool,
+    pub skip_intro: SkipMode,
+    pub skip_outro: SkipMode,
+    pub skip_back: u32,
+    pub skip_forward: u32,
+    pub ui_scale: f32,
+    pub reduce_motion: bool,
+    pub start_fullscreen: bool,
+    pub check_updates: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SkipMode {
+    Off,
+    Button,
+    Auto,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            device_id: String::new(),
+            accounts: Vec::new(),
+            active: None,
+            player: PlayerOptions::default(),
+            quality: None,
+            max_bitrate: None,
+            allow_hevc: true,
+            volume: 100.0,
+            autoplay_next: true,
+            skip_intro: SkipMode::Button,
+            skip_outro: SkipMode::Button,
+            skip_back: 10,
+            skip_forward: 30,
+            ui_scale: 1.0,
+            reduce_motion: false,
+            start_fullscreen: false,
+            check_updates: true,
+        }
+    }
+}
+
+fn dir(var: &str) -> PathBuf {
+    // Tests and development can use a separate profile.
+    std::env::var_os("GSTREAM_PROFILE")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os(var)?).join("GStream")))
+        .unwrap_or_else(|| std::env::temp_dir().join("GStream"))
+}
+
+pub fn cache_dir() -> PathBuf {
+    dir("LOCALAPPDATA").join("cache")
+}
+
+pub fn log_path() -> PathBuf {
+    dir("LOCALAPPDATA").join("gstream.log")
+}
+
+impl Config {
+    fn path() -> PathBuf {
+        dir("APPDATA").join("config.json")
+    }
+
+    pub fn load() -> Self {
+        let mut cfg: Self = std::fs::read(Self::path())
+            .ok()
+            .and_then(|b| {
+                serde_json::from_slice(&b)
+                    .map_err(|e| log::warn!("config is invalid, using defaults: {e}"))
+                    .ok()
+            })
+            .unwrap_or_default();
+        cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
+        cfg.volume = cfg.volume.clamp(0.0, 150.0);
+        cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
+        if cfg.device_id.is_empty() {
+            cfg.device_id = random_id();
+            cfg.save();
+        }
+        cfg
+    }
+
+    pub fn save(&self) {
+        let path = Self::path();
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(path.parent().unwrap_or(&path))?;
+            // Write aside and rename, so a crash can't leave half a file.
+            let tmp = path.with_extension("tmp");
+            std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+            std::fs::rename(&tmp, &path)
+        };
+        if let Err(e) = write() {
+            log::warn!("could not save settings: {e}");
+        }
+    }
+
+    pub fn device(&self) -> DeviceInfo {
+        DeviceInfo {
+            name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into()),
+            id: self.device_id.clone(),
+            version: env!("CARGO_PKG_VERSION"),
+        }
+    }
+
+    /// Removes everything GStream has stored on this PC. Used by the uninstaller.
+    pub fn reset() {
+        let path = Self::path();
+        // Only read, `load` would create a new file.
+        let cfg: Option<Self> = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        for a in cfg.iter().flat_map(|c| &c.accounts) {
+            crate::secrets::delete(&a.key());
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(cache_dir());
+        let _ = std::fs::remove_file(log_path());
+        // These only go when nothing else is in them.
+        let _ = std::fs::remove_dir(dir("APPDATA"));
+        let _ = std::fs::remove_dir(dir("LOCALAPPDATA"));
+    }
+
+    /// Adds or refreshes an account and makes it the active one.
+    pub fn remember(&mut self, a: Account) {
+        let i = self
+            .accounts
+            .iter()
+            .position(|x| x.key() == a.key())
+            .unwrap_or_else(|| {
+                self.accounts.push(Account::default());
+                self.accounts.len() - 1
+            });
+        self.accounts[i] = a;
+        self.active = Some(i);
+    }
+
+    pub fn forget(&mut self, key: &str) {
+        self.accounts.retain(|a| a.key() != key);
+        self.active = None;
+    }
+}
+
+/// 128 random bits; the std hasher is seeded by the OS.
+fn random_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    (0..2)
+        .map(|_| {
+            format!(
+                "{:016x}",
+                std::collections::hash_map::RandomState::new()
+                    .build_hasher()
+                    .finish()
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_and_partial_files_keep_working() {
+        let c: Config =
+            serde_json::from_str(r#"{"volume":40,"player":{"hdr":false},"unknown":1}"#).unwrap();
+        assert_eq!(
+            (c.volume, c.player.hdr, c.autoplay_next),
+            (40.0, false, true)
+        );
+    }
+
+    #[test]
+    fn remember_updates_in_place() {
+        let mut c = Config::default();
+        let a = Account {
+            server: "s".into(),
+            user_id: "u".into(),
+            ..Default::default()
+        };
+        c.remember(a.clone());
+        c.remember(Account {
+            user_name: "new".into(),
+            ..a.clone()
+        });
+        assert_eq!(
+            (c.accounts.len(), c.active, c.accounts[0].user_name.as_str()),
+            (1, Some(0), "new")
+        );
+        c.forget(&a.key());
+        assert!(c.accounts.is_empty() && c.active.is_none());
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        assert_ne!(random_id(), random_id());
+        assert_eq!(random_id().len(), 32);
+    }
+}
