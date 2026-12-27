@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0
+
 **Playback**
 - Plays files that plugins such as TorBoxfin and Protonfin relay through the server, in original quality and without conversion. "Analyze & Optimize Server" recognizes them
 - Equalizer with ten bands, preamp, protection against distortion, 14 presets and your own. It replaces bass and treble, whose settings are carried over

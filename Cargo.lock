@@ -2563,7 +2563,7 @@ dependencies = [
 
 [[package]]
 name = "gstream"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "eframe",
@@ -2590,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "gstream-api"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "log",
@@ -2606,7 +2606,7 @@ dependencies = [
 
 [[package]]
 name = "gstream-player"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "libloading",
  "log",
@@ -2617,7 +2617,7 @@ dependencies = [
 
 [[package]]
 name = "gstream-tor"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arti-client",
  "futures-util",
