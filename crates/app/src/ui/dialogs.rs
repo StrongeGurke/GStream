@@ -29,6 +29,11 @@ pub struct DialogState {
     fresh: bool,
     /// The checkbox before deleting something.
     sure: bool,
+    public: Load<bool>,
+    /// Deleted, so its page has to go.
+    left: Option<String>,
+    /// Current password, new one, and again.
+    secret: [String; 3],
 }
 
 pub enum Step {
@@ -56,6 +61,9 @@ impl DialogState {
             error: None,
             fresh: true,
             sure: false,
+            public: Load::Idle,
+            left: None,
+            secret: Default::default(),
         }
     }
 
@@ -113,6 +121,7 @@ impl DialogState {
         self.fresh = false;
         match self.action.take() {
             Some(Ok(message)) => {
+                cx.act(Action::Changed(self.left.take()));
                 return Step::Done {
                     message,
                     close: self.close_when_done,
@@ -128,6 +137,9 @@ impl DialogState {
         match &self.kind {
             Dialog::AddToPlaylist(_) => "Add to playlist",
             Dialog::AddToCollection(_) => "Add to collection",
+            Dialog::Password => "Change password",
+            Dialog::EditPlaylist(_) => "Edit playlist",
+            Dialog::DeleteCollection(_) => "Delete collection",
             Dialog::Devices(Some(_)) => "Play on…",
             Dialog::Devices(None) => "Devices",
             Dialog::SyncPlay => "Watch together",
@@ -147,6 +159,13 @@ impl DialogState {
                 self.add_to(ui, cx, "Playlist", ids);
             }
             Dialog::AddToCollection(item) => self.add_to(ui, cx, "BoxSet", vec![item.id]),
+            Dialog::Password => self.password(ui, cx),
+            Dialog::EditPlaylist(item) => self.edit_playlist(ui, cx, &item),
+            Dialog::DeleteCollection(item) => {
+                let text = "The movies and shows in it stay in your library.";
+                w::wrapped(ui, text, regular(14.0), MUTED);
+                self.delete_list(ui, cx, &item);
+            }
             Dialog::Devices(item) => self.devices(ui, cx, item.as_ref()),
             Dialog::SyncPlay => self.sync_play(ui, cx, pb, sync),
             Dialog::QuickConnect => {
@@ -280,6 +299,110 @@ impl DialogState {
         });
     }
 
+    fn password(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let width = ui.available_width();
+        let hints = ["Current password", "New password", "New password again"];
+        for (i, hint) in hints.into_iter().enumerate() {
+            let e = input(
+                ui,
+                ["pw-old", "pw-new", "pw-again"][i],
+                &mut self.secret[i],
+                hint,
+                true,
+                width,
+            );
+            if self.fresh && i == 0 {
+                e.request_focus();
+            }
+        }
+        let [old, new, again] = &self.secret;
+        let same = new == again;
+        if !again.is_empty() && !same {
+            w::wrapped(ui, "The new passwords differ.", regular(13.0), MUTED);
+        }
+        if pill(ui, icon::CHECK, "Change password", true).clicked()
+            && same
+            && !new.is_empty()
+            && !self.action.is_pending()
+        {
+            let (c, old, new) = (cx.client.clone(), old.clone(), new.clone());
+            self.error = None;
+            self.action = cx.rt.load(async move {
+                match c.set_password(&old, &new).await {
+                    Ok(()) => Ok("Password changed".into()),
+                    Err(Error::Forbidden | Error::Unauthorized) => Err(Error::Playback(
+                        "The current password is wrong, or you can't change it.".into(),
+                    )),
+                    Err(e) => Err(e),
+                }
+            });
+        }
+    }
+
+    fn edit_playlist(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
+        if self.fresh {
+            self.text.clone_from(&item.name);
+            let (c, id) = (cx.client.clone(), item.id.clone());
+            self.public = cx.rt.fetch(async move { c.playlist_public(&id).await });
+        }
+        self.public.poll();
+        input(
+            ui,
+            "list-name",
+            &mut self.text,
+            "Name",
+            false,
+            ui.available_width(),
+        );
+        match &mut self.public {
+            Load::Ready(public) => {
+                ui.horizontal(|ui| {
+                    w::toggle(ui, public, "Public");
+                    ui.label("Everybody on this server can see it");
+                });
+                let public = *public;
+                ui.add_space(4.0);
+                if pill(ui, icon::CHECK, "Save", true).clicked() && !self.text.trim().is_empty() {
+                    let (c, id) = (cx.client.clone(), item.id.clone());
+                    let name = self.text.trim().to_owned();
+                    self.error = None;
+                    self.action = cx.rt.load(async move {
+                        c.update_playlist(&id, &name, public).await?;
+                        Ok("Playlist saved".into())
+                    });
+                }
+            }
+            Load::Failed(Error::Forbidden | Error::NotFound) => {
+                let text = "Only the owner can change this playlist.";
+                w::wrapped(ui, text, regular(14.0), MUTED);
+            }
+            Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),
+            _ => {
+                ui.spinner();
+            }
+        }
+        if item.can_delete {
+            ui.separator();
+            self.delete_list(ui, cx, item);
+        }
+    }
+
+    fn delete_list(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
+        ui.horizontal(|ui| {
+            w::toggle(ui, &mut self.sure, "Delete");
+            ui.label(format!("Delete “{}” for good", item.name));
+        });
+        if self.sure && w::danger(ui, icon::TRASH, "Delete").clicked() {
+            let (c, item) = (cx.client.clone(), item.clone());
+            self.left = Some(item.id.clone());
+            self.error = None;
+            self.action = cx.rt.load(async move {
+                c.delete_list(&item).await?;
+                Ok(format!("Deleted {}", item.name))
+            });
+        }
+    }
+
     fn devices(&mut self, ui: &mut Ui, cx: &mut Cx, item: Option<&Item>) {
         if self.sessions.is_idle() {
             let c = cx.client.clone();
@@ -338,6 +461,8 @@ impl DialogState {
                                                         "PlayPause",
                                                     ),
                                                     (icon::SKIP_BACK, "Previous", "PreviousTrack"),
+                                                    (icon::SPEAKER_HIGH, "Louder", "+"),
+                                                    (icon::SPEAKER_LOW, "Quieter", "-"),
                                                 ] {
                                                     if round(ui, g, tip, 36.0, true).clicked() {
                                                         command = Some((s.id.clone(), cmd, None));
@@ -351,6 +476,26 @@ impl DialogState {
                         }
                     });
                 again = pill(ui, icon::ARROW_CLOCKWISE, "Refresh", false).clicked();
+                if item.is_none() {
+                    let width = ui.available_width();
+                    input(
+                        ui,
+                        "message",
+                        &mut self.text,
+                        "Show a message on…",
+                        false,
+                        width,
+                    );
+                    if !self.text.trim().is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            for s in list {
+                                if chip(ui, &s.device_name, false).clicked() {
+                                    command = Some((s.id.clone(), "message", None));
+                                }
+                            }
+                        });
+                    }
+                }
             }
             Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(13.0), RED),
             _ => {
@@ -363,6 +508,7 @@ impl DialogState {
         if let Some((session, cmd, item)) = command {
             let c = cx.client.clone();
             self.close_when_done = item.is_some();
+            let text = self.text.trim().to_owned();
             self.action = cx.rt.load(async move {
                 if let Some(item) = item {
                     let q = crate::resolve::queue(c.clone(), item, false).await?;
@@ -376,7 +522,15 @@ impl DialogState {
                     c.remote_play(&session, &ids, 0, q.start).await?;
                     Ok("Playing on the other device".into())
                 } else {
-                    c.remote_command(&session, cmd).await?;
+                    match cmd {
+                        "+" => c.general_command(&session, "VolumeUp", None).await?,
+                        "-" => c.general_command(&session, "VolumeDown", None).await?,
+                        "message" => {
+                            c.send_message(&session, &text).await?;
+                            return Ok("Message sent".into());
+                        }
+                        _ => c.remote_command(&session, cmd).await?,
+                    }
                     // Give the device a moment, so that a refresh shows the new state.
                     tokio::time::sleep(Duration::from_millis(300)).await;
                     Ok(String::new())
@@ -469,9 +623,23 @@ impl DialogState {
                 .load(async move { c.sync_join(&id).await.map(|()| String::new()) });
         }
         if cx.me.policy.sync_play_access != "JoinGroups" {
+            let own = format!("{}'s group", cx.me.name);
+            input(
+                ui,
+                "group",
+                &mut self.text,
+                &own,
+                false,
+                ui.available_width(),
+            );
             ui.horizontal(|ui| {
                 if pill(ui, icon::PLUS, "New group", true).clicked() {
-                    let name = format!("{}'s group", cx.me.name);
+                    let typed = self.text.trim();
+                    let name = if typed.is_empty() {
+                        own
+                    } else {
+                        typed.to_owned()
+                    };
                     self.action = cx
                         .rt
                         .load(async move { c.sync_create(&name).await.map(|()| String::new()) });
@@ -581,6 +749,8 @@ fn shortcuts(ui: &mut Ui) {
         ("S", "Skip intro or credits"),
         ("0 – 9", "Jump to 0 – 90%"),
         ("I", "Playback info"),
+        ("R", "Repeat a section"),
+        ("T", "Save the picture"),
     ];
     ui.columns(2, |c| {
         for (ui, (title, keys)) in c

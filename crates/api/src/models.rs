@@ -88,6 +88,7 @@ dto! {
     PlaybackInfo { media_sources: Vec<MediaSource>, play_session_id: String, error_code: Option<String> }
     SegmentList { items: Vec<Segment> }
     Segment { #[serde(rename = "Type")] kind: String, start_ticks: i64, end_ticks: i64 }
+    PlaylistInfo { open_access: bool }
     Lyrics { lyrics: Vec<LyricLine> }
     LyricLine { text: String, start: Option<i64> }
 
@@ -96,7 +97,9 @@ dto! {
         start_date: String, end_date: String, status: String, overview: String, episode_title: String,
     }
     TimerList { items: Vec<Timer> }
-    Filters { genres: Vec<String>, tags: Vec<String>, official_ratings: Vec<String>, years: Vec<i32> }
+    Filters { genres: Vec<String>, tags: Vec<String>, official_ratings: Vec<String>, years: Vec<i32>, audio_languages: Vec<NameValue> }
+    Languages { audio_languages: Vec<NameValue> }
+    NameValue { name: String, value: String }
 
     Session {
         id: String, user_name: String, client: String, device_name: String, device_id: String,

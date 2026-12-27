@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use gstream_api::models::{Item, Lyrics, MediaStream, Segment};
+use gstream_api::models::{Item, Kind, Lyrics, MediaStream, Segment};
 use gstream_api::models::{MediaSource, UserPolicy};
 use gstream_api::{
     Client, Conversion, Error, PlayMethod, PlaybackReport, PlaybackRequest, Stream, from_ticks,
@@ -35,6 +35,10 @@ pub struct Current {
     /// Jellyfin stream indices; `None` for subtitles means off.
     pub audio: Option<i32>,
     pub sub: Option<i32>,
+    /// Shown at the top in addition.
+    pub second_sub: Option<i32>,
+    /// Section that repeats: start, and end once it's set.
+    pub section: Option<(f64, Option<f64>)>,
     /// Full item with chapters, trickplay and all versions.
     pub detail: Load<Item>,
     pub segments: Load<Vec<Segment>>,
@@ -70,6 +74,14 @@ impl Current {
             position >= a && position < b - 1.0
         })
     }
+}
+
+/// When to stop for the night.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sleep {
+    At(Instant),
+    /// After this title.
+    End,
 }
 
 pub enum Notice {
@@ -109,6 +121,11 @@ pub struct Playback {
     pub bitrate: Option<Option<i64>>,
     pub speed: f64,
     pub hold: bool,
+    pub sleep: Option<Sleep>,
+    /// More like the last song of the queue, and for which song.
+    more: Load<Vec<Item>>,
+    more_for: String,
+    picture: Load<()>,
     /// Entry id in a SyncPlay group.
     pub playlist_item: Option<String>,
     /// Set while in a SyncPlay group: user commands then go to the group, which answers with a
@@ -146,6 +163,10 @@ impl Playback {
             bitrate: None,
             speed: 1.0,
             hold: false,
+            sleep: None,
+            more: Load::Idle,
+            more_for: String::new(),
+            picture: Load::Idle,
             playlist_item: None,
             group: None,
             decoder: None,
@@ -200,6 +221,13 @@ impl Playback {
         };
         self.report_stop(client);
         self.index = index;
+        for (name, value) in [
+            ("ab-loop-a", "no"),
+            ("ab-loop-b", "no"),
+            ("secondary-sid", "no"),
+        ] {
+            self.set_property(name, value);
+        }
         let mut c = Current {
             start,
             ..Default::default()
@@ -483,10 +511,121 @@ impl Playback {
             }
         }
         self.restarted = false;
+        self.fall_asleep();
+        self.keep_playing(client, cfg);
+        match self.picture.take() {
+            Some(Ok(())) => self
+                .notices
+                .push(Notice::Info("Saved in Pictures\\GStream".into())),
+            Some(Err(_)) => self
+                .notices
+                .push(Notice::Error("The picture couldn't be saved.".into())),
+            None => {}
+        }
         self.confirm();
         self.auto_skip(cfg);
         self.report(client);
         std::mem::take(&mut self.notices)
+    }
+
+    fn fall_asleep(&mut self) {
+        let Some(Sleep::At(at)) = self.sleep else {
+            return;
+        };
+        let now = Instant::now();
+        if self.current.is_none() {
+            self.sleep = None;
+        } else if now >= at {
+            self.sleep = None;
+            self.set_paused(true);
+            self.notices
+                .push(Notice::Info("Paused by the sleep timer".into()));
+        } else {
+            self.rt.ctx.request_repaint_after(at - now);
+        }
+    }
+
+    /// Continues with similar songs when the queue ends.
+    fn keep_playing(&mut self, client: &Client, cfg: &Config) {
+        if let Some(Ok(items)) = self.more.take() {
+            let fresh: Vec<Item> = items
+                .into_iter()
+                .filter(|i| self.queue.iter().all(|q| q.id != i.id))
+                .take(25)
+                .collect();
+            if !self.queue.is_empty() {
+                self.enqueue(fresh, false);
+            }
+        }
+        let Some(c) = self.current.as_ref().filter(|c| c.loaded) else {
+            return;
+        };
+        if !cfg.keep_playing
+            || c.item.kind != Kind::Audio
+            || self.group.is_some()
+            || self.repeat != Repeat::Off
+            || self.has_next()
+            || self.more_for == c.item.id
+        {
+            return;
+        }
+        let (c, id) = (client.clone(), c.item.id.clone());
+        self.more_for.clone_from(&id);
+        self.more = self.rt.fetch(async move { c.instant_mix(&id).await });
+    }
+
+    /// Saves what is on screen. The engine has no answer for "done", so this waits for the file.
+    pub fn take_picture(&mut self) {
+        let (Some(p), Some(dir), Some(c)) =
+            (&self.player, crate::system::pictures(), &self.current)
+        else {
+            return;
+        };
+        let dir = dir.join("GStream");
+        if std::fs::create_dir_all(&dir).is_err() {
+            self.notices
+                .push(Notice::Error("The picture couldn't be saved.".into()));
+            return;
+        }
+        let name: String = c
+            .item
+            .name
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+            .take(80)
+            .collect();
+        let time = chrono::Local::now().format("%Y-%m-%d %H-%M-%S");
+        let file = dir.join(format!("{} {time}.png", name.trim()));
+        p.screenshot(&file.to_string_lossy());
+        self.picture = self.rt.load(async move {
+            for _ in 0..50 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                if std::fs::metadata(&file).is_ok_and(|m| m.len() > 0) {
+                    return Ok(());
+                }
+            }
+            Err(Error::Timeout)
+        });
+    }
+
+    /// Sets the start, then the end, then plays on normally.
+    pub fn mark_section(&mut self) -> &'static str {
+        let now = self.state.position;
+        let Some(c) = &mut self.current else {
+            return "";
+        };
+        let (section, text) = match c.section {
+            None => (Some((now, None)), "Loop starts here"),
+            Some((a, None)) if now > a + 0.5 => (Some((a, Some(now))), "Repeating this section"),
+            _ => (None, "Loop off"),
+        };
+        c.section = section;
+        let time = |t: Option<f64>| t.map_or("no".to_owned(), |t| format!("{t:.3}"));
+        // The engine repeats once both ends are set.
+        let both = section.filter(|s| s.1.is_some());
+        self.set_property("ab-loop-a", &time(both.map(|s| s.0)));
+        self.set_property("ab-loop-b", &time(both.and_then(|s| s.1)));
+        text
     }
 
     fn on_loaded(&mut self, client: &Client) {
@@ -665,6 +804,11 @@ impl Playback {
         if self.playlist_item.is_some() {
             self.report_stop(client);
             self.notices.push(Notice::Ended);
+            return;
+        }
+        if self.sleep == Some(Sleep::End) {
+            self.sleep = None;
+            self.stop(client);
             return;
         }
         let audio = self.is_audio();
@@ -896,6 +1040,33 @@ impl Playback {
         } else {
             self.apply_tracks(client);
         }
+    }
+
+    /// Subtitles inside the file that can be shown a second time at the top.
+    pub fn second_choices(&self) -> Vec<(i32, String)> {
+        let Some(c) = &self.current else {
+            return Vec::new();
+        };
+        let direct = c.stream.method == PlayMethod::DirectPlay;
+        c.stream
+            .source
+            .streams("Subtitle")
+            .filter(|s| direct && !s.is_external && s.is_text_subtitle_stream)
+            .map(|s| (s.index, s.display_title.clone()))
+            .collect()
+    }
+
+    pub fn set_second_subtitle(&mut self, index: Option<i32>) {
+        let (Some(c), Some(p)) = (&mut self.current, &self.player) else {
+            return;
+        };
+        let streams = &c.stream.source.media_streams;
+        let track = index.and_then(|i| engine_track(streams, &p.state().tracks, "Subtitle", i));
+        c.second_sub = index.filter(|_| track.is_some());
+        p.set(
+            "secondary-sid",
+            &track.map_or("no".to_owned(), |t| t.to_string()),
+        );
     }
 
     fn apply_tracks(&mut self, client: &Client) {

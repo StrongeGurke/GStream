@@ -25,6 +25,7 @@ pub enum Route {
     Search,
     Favorites,
     History,
+    Stats,
     LiveTv,
     Settings,
     /// Settings, with the server check running.
@@ -34,8 +35,12 @@ pub enum Route {
 
 #[derive(Clone, Debug)]
 pub enum Dialog {
+    Password,
     AddToPlaylist(Vec<Item>),
     AddToCollection(Item),
+    /// Name, visibility and deletion.
+    EditPlaylist(Item),
+    DeleteCollection(Item),
     /// Remote control; with an item it can be sent to a device.
     Devices(Option<Item>),
     SyncPlay,
@@ -70,8 +75,16 @@ pub enum Action {
     Favorite(Item, bool),
     Played(Item, bool),
     Toast(String),
+    /// A photo, or everything in a folder.
+    Photos {
+        from: Item,
+        slideshow: bool,
+    },
+    Read(Item),
     Dialog(Dialog),
     OpenUrl(String),
+    /// Lists were edited; the id is of one that was deleted.
+    Changed(Option<String>),
     ApplyPlayer,
     SwitchAccount(usize),
     AddAccount,

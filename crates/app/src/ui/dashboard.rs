@@ -223,6 +223,19 @@ impl Island {
             });
         });
 
+        rise(ui, t, 2, |ui| {
+            ui.horizontal(|ui| {
+                let hours = "Hours, genres, series";
+                if tile(ui, half, icon::CHART_BAR, "Statistics", hours, false) {
+                    cx.go(Route::Stats);
+                }
+                let status = "Playback and permissions";
+                if tile(ui, half, icon::STETHOSCOPE, "Check server", status, false) {
+                    cx.go(Route::Analyzer);
+                }
+            });
+        });
+
         // --- Quick settings, unfolded on demand ---
         rise(ui, t, 3, |ui| self.quick_settings(ui, cx));
 

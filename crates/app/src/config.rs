@@ -58,8 +58,75 @@ pub struct Config {
     pub share_device_name: bool,
     /// Page of the first-run setup, `None` once it was finished or skipped.
     pub setup: Option<u8>,
+    pub reader: Reader,
+    pub home: Home,
+    /// Size of posters and cards in percent.
+    pub card_size: u32,
+    /// Similar songs follow when the queue ends.
+    pub keep_playing: bool,
+    /// Seconds per photo.
+    pub slide: u32,
     /// Chosen order per library and tab.
     pub sorting: BTreeMap<String, (SortBy, bool)>,
+}
+
+/// What the home page shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Home {
+    pub spotlight: bool,
+    pub reading: bool,
+    pub next_up: bool,
+    pub libraries: bool,
+    pub latest: bool,
+    pub recommendations: bool,
+}
+
+impl Default for Home {
+    fn default() -> Self {
+        Self {
+            spotlight: true,
+            reading: true,
+            next_up: true,
+            libraries: true,
+            latest: true,
+            recommendations: true,
+        }
+    }
+}
+
+/// How books and comics are shown.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reader {
+    pub size: f32,
+    pub paper: Paper,
+    /// Two comic pages next to each other.
+    pub spread: bool,
+    /// Manga: the next page is on the left.
+    pub right_to_left: bool,
+    /// Comic pages fill the width and scroll.
+    pub fit_width: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Paper {
+    Black,
+    Gray,
+    Sepia,
+    White,
+}
+
+impl Default for Reader {
+    fn default() -> Self {
+        Self {
+            size: 19.0,
+            paper: Paper::Black,
+            spread: false,
+            right_to_left: false,
+            fit_width: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +160,11 @@ impl Default for Config {
             show_titles: true,
             share_device_name: true,
             setup: None,
+            reader: Reader::default(),
+            home: Home::default(),
+            card_size: 100,
+            keep_playing: false,
+            slide: 6,
             sorting: BTreeMap::new(),
         }
     }

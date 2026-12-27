@@ -27,6 +27,12 @@ pub struct Detail {
     trailers: Load<Vec<Item>>,
     songs: Load<Vec<Item>>,
     version: usize,
+    /// Rows of a playlist can be dragged and removed.
+    editing: bool,
+    /// Row being dragged.
+    dragged: Option<usize>,
+    edit: Load<()>,
+    changed: Load<Vec<Item>>,
     epoch: u64,
     loaded: bool,
 }
@@ -56,9 +62,17 @@ impl Detail {
             trailers: Load::Idle,
             songs: Load::Idle,
             version: 0,
+            editing: false,
+            dragged: None,
+            edit: Load::Idle,
+            changed: Load::Idle,
             epoch: 0,
             loaded: false,
         }
+    }
+
+    pub fn id(&self) -> &str {
+        &self.seed.id
     }
 
     pub fn title(&self) -> &str {
@@ -153,6 +167,24 @@ impl Detail {
         }
     }
 
+    /// The list after it was edited; the old one stays visible until then.
+    fn reload_children(&mut self, cx: &Cx) {
+        let (c, id, kind) = (cx.client.clone(), self.seed.id.clone(), self.seed.kind);
+        self.changed = cx.rt.fetch(async move {
+            if kind == Kind::Playlist {
+                return c.playlist_items(&id).await;
+            }
+            let q = ItemQuery {
+                parent: id,
+                sort: SortBy::ReleaseDate,
+                recursive: false,
+                limit: 500,
+                ..Default::default()
+            };
+            Ok(c.items(&q).await?.items)
+        });
+    }
+
     fn load_season(&mut self, cx: &Cx, id: String) {
         let (c, series, season) = (cx.client.clone(), self.seed.id.clone(), id.clone());
         self.children = cx
@@ -164,6 +196,14 @@ impl Detail {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if !self.loaded || (self.epoch != cx.epoch && self.seed.kind == Kind::Playlist) {
             self.load(cx);
+        }
+        match self.edit.take() {
+            Some(Ok(())) => self.reload_children(cx),
+            Some(Err(e)) => {
+                cx.act(Action::Toast(e.to_string()));
+                self.reload_children(cx);
+            }
+            None => {}
         }
         self.item.poll();
         if self.seasons.poll()
@@ -181,6 +221,9 @@ impl Detail {
             if let Some(id) = pick {
                 self.load_season(cx, id);
             }
+        }
+        if let Some(Ok(list)) = self.changed.take() {
+            self.children = Load::Ready(list);
         }
         for l in [
             &mut self.children,
@@ -206,7 +249,6 @@ impl Detail {
                 match item.kind {
                     Kind::MusicAlbum | Kind::Playlist | Kind::Audio => self.album(ui, cx, &item),
                     Kind::Person | Kind::MusicArtist => self.person(ui, cx, &item),
-                    Kind::Photo => photo(ui, cx, &item),
                     _ => self.title_page(ui, cx, &item),
                 }
                 super::widgets::page_end(ui);
@@ -223,8 +265,51 @@ impl Detail {
         if item.kind == Kind::BoxSet
             && let Some(items) = self.children.ready()
         {
+            let policy = &cx.me.policy;
+            let may = policy.is_administrator || policy.enable_collection_management;
             margin(ui, |ui| {
-                grid(ui, cx, items.len(), Art::Poster, |i| items.get(i), |_| {})
+                if may && !items.is_empty() {
+                    let text = if self.editing {
+                        "Done"
+                    } else {
+                        "Edit collection"
+                    };
+                    if chip(
+                        ui,
+                        &format!("{}  {text}", icon::PENCIL_SIMPLE),
+                        self.editing,
+                    )
+                    .clicked()
+                    {
+                        self.editing = !self.editing;
+                    }
+                    ui.add_space(6.0);
+                }
+                if self.editing {
+                    for item in items {
+                        let row = |ui: &mut Ui| {
+                            let r = Row {
+                                item,
+                                number: String::new(),
+                                sub: w::labels(item).1,
+                                art: true,
+                                active: false,
+                            };
+                            if r.show(ui, cx).clicked() {
+                                w::activate(cx, item);
+                            }
+                        };
+                        if edit_row(ui, &item.id, false, row).1 {
+                            let (c, id, item) =
+                                (cx.client.clone(), self.seed.id.clone(), item.id.clone());
+                            self.edit = cx
+                                .rt
+                                .load(async move { c.remove_from_collection(&id, &item).await });
+                        }
+                    }
+                } else {
+                    grid(ui, cx, items.len(), Art::Poster, |i| items.get(i), |_| {});
+                }
             });
         }
         chapters(ui, cx, item);
@@ -276,11 +361,16 @@ impl Detail {
 
     fn hero(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
         let view = ui.clip_rect();
-        let height = (view.height() * 0.8).clamp(430.0, 820.0);
+        let art = item.backdrop().or_else(|| item.wide());
+        // Without a picture there is nothing to leave room for.
+        let height = if art.is_some() || item.poster().is_some() {
+            (view.height() * 0.8).clamp(430.0, 820.0)
+        } else {
+            340.0
+        };
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let p = ui.painter_at(rect);
         let shift = (view.top() - rect.top()).max(0.0) * 0.25;
-        let art = item.backdrop().or_else(|| item.wide());
         if art.is_some() {
             cx.images.paint(
                 &p,
@@ -424,6 +514,18 @@ impl Detail {
                 shuffle,
             }
         };
+        if item.kind == Kind::Book {
+            let text = if resume > 0.0 && !data.played {
+                "Continue reading"
+            } else {
+                "Read"
+            };
+            if pill(ui, icon::BOOK_OPEN, text, true).clicked() {
+                cx.act(Action::Read(item.clone()));
+            }
+            self.marks(ui, cx, item);
+            return;
+        }
         let text = if resume > 0.0 && !data.played {
             format!("Resume from {}", clock(resume))
         } else {
@@ -468,11 +570,18 @@ impl Detail {
         {
             cx.act(Action::OpenUrl(t.url.clone()));
         }
+        self.marks(ui, cx, item);
+    }
+
+    /// Watched, favorite and everything else.
+    fn marks(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
+        let data = cx.data_of(item);
         if item.kind != Kind::BoxSet {
-            let tip = if data.played {
-                "Mark as unwatched"
-            } else {
-                "Mark as watched"
+            let tip = match (item.kind == Kind::Book, data.played) {
+                (false, false) => "Mark as watched",
+                (false, true) => "Mark as unwatched",
+                (true, false) => "Mark as read",
+                (true, true) => "Mark as unread",
             };
             if round(ui, icon::CHECK_CIRCLE, tip, 42.0, data.played).clicked() {
                 cx.act(Action::Played(item.clone(), !data.played));
@@ -558,7 +667,6 @@ impl Detail {
 
     fn album(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
         ui.add_space(theme::TOP);
-        let mut changed = false;
         margin(ui, |ui| {
             let side = (ui.available_width() * 0.24).clamp(150.0, 260.0);
             ui.horizontal(|ui| {
@@ -651,6 +759,13 @@ impl Detail {
                         {
                             cx.act(Action::Favorite(item.clone(), !fav));
                         }
+                        if item.kind == Kind::Playlist && !tracks.is_empty() {
+                            let tip = "Reorder and remove";
+                            let glyph = icon::PENCIL_SIMPLE;
+                            if round(ui, glyph, tip, 42.0, self.editing).clicked() {
+                                self.editing = !self.editing;
+                            }
+                        }
                         motion::menu(&round(ui, icon::DOTS_THREE, "More options", 42.0, false))
                             .show(|ui| w::item_menu(ui, cx, item));
                     });
@@ -664,23 +779,20 @@ impl Detail {
                     "It's empty",
                     "Add items through their “…” menu.",
                 ),
-                Load::Ready(list) => changed = self.tracks(ui, cx, item, list),
+                Load::Ready(_) if self.editing => self.edit_list(ui, cx, &item.id),
+                Load::Ready(list) => self.tracks(ui, cx, item, list),
                 Load::Pending(..) => spinner(ui),
                 Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(14.0), MUTED),
                 Load::Idle => {}
             }
             ui.add_space(24.0);
         });
-        if changed {
-            self.loaded = false;
-        }
         if let Some(s) = self.similar.ready() {
             carousel(ui, cx, "You might also like", s, Art::Square);
         }
     }
 
-    /// Returns true when the playlist was edited.
-    fn tracks(&self, ui: &mut Ui, cx: &mut Cx, parent: &Item, list: &[Item]) -> bool {
+    fn tracks(&self, ui: &mut Ui, cx: &mut Cx, parent: &Item, list: &[Item]) {
         ui.spacing_mut().item_spacing.y = 2.0;
         let playlist = parent.kind == Kind::Playlist;
         let discs = list
@@ -728,49 +840,93 @@ impl Detail {
                         index: i,
                     });
                 }
-                if playlist && r.hovered() {
-                    // Reorder and remove from the keyboard while pointing at a track.
-                    let (del, up, down) = ui.input_mut(|k| {
-                        let alt = egui::Modifiers::ALT;
-                        (
-                            k.consume_key(egui::Modifiers::NONE, egui::Key::Delete),
-                            k.consume_key(alt, egui::Key::ArrowUp),
-                            k.consume_key(alt, egui::Key::ArrowDown),
-                        )
-                    });
-                    let (client, pl, entry) = (
-                        cx.client.clone(),
-                        parent.id.clone(),
-                        t.playlist_item_id.clone(),
-                    );
-                    let ctx = ui.ctx().clone();
-                    let done = move |ok: bool| {
-                        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("playlist-edited"), ok));
-                        ctx.request_repaint();
-                    };
-                    if del {
-                        cx.rt.spawn(async move {
-                            done(client.remove_from_playlist(&pl, &entry).await.is_ok())
-                        });
-                    } else if (up && i > 0) || (down && i + 1 < list.len()) {
-                        let to = if up { i - 1 } else { i + 1 };
-                        cx.rt.spawn(async move {
-                            done(client.move_in_playlist(&pl, &entry, to).await.is_ok())
-                        });
-                    }
-                }
             });
         }
-        if playlist {
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new("Point at an item: Delete removes it, Alt+↑/↓ moves it.")
-                    .size(12.0)
-                    .color(FAINT),
-            );
+    }
+
+    /// A playlist with handles to drag and buttons to remove.
+    fn edit_list(&mut self, ui: &mut Ui, cx: &mut Cx, playlist: &str) {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let Load::Ready(list) = &mut self.children else {
+            return;
+        };
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let (mut over, mut dropped, mut removed) = (None, false, None);
+        for (i, t) in list.iter().enumerate() {
+            let row = |ui: &mut Ui| {
+                Row {
+                    item: t,
+                    number: (i + 1).to_string(),
+                    sub: w::labels(t).1,
+                    art: true,
+                    active: false,
+                }
+                .show(ui, cx)
+                .has_focus()
+            };
+            let (handle, remove, rect) = {
+                let (handle, remove) = edit_row(ui, &t.playlist_item_id, true, row);
+                (handle, remove, ui.min_rect())
+            };
+            let Some(handle) = handle else { continue };
+            let height = 60.0;
+            let top = rect.bottom() - height;
+            if handle.drag_started() {
+                self.dragged = Some(i);
+            }
+            dropped |= handle.drag_stopped();
+            if handle.has_focus() {
+                let step = ui.input_mut(|k| {
+                    let alt = egui::Modifiers::ALT;
+                    i32::from(k.consume_key(alt, egui::Key::ArrowDown))
+                        - i32::from(k.consume_key(alt, egui::Key::ArrowUp))
+                });
+                if step != 0 {
+                    self.dragged = Some(i);
+                    over = Some(i.saturating_add_signed(step as isize));
+                    dropped = true;
+                }
+            }
+            if self.dragged.is_some()
+                && let Some(p) = pointer.filter(|_| !dropped || over.is_none())
+                && p.y >= top
+                && p.y < rect.bottom()
+            {
+                over = Some(i);
+            }
+            if remove {
+                removed = Some(i);
+            }
         }
-        ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("playlist-edited")))
-            .unwrap_or(false)
+        let Some(from) = self.dragged else {
+            if let Some(i) = removed {
+                let entry = list.remove(i).playlist_item_id;
+                let (c, id) = (cx.client.clone(), playlist.to_owned());
+                self.edit = cx
+                    .rt
+                    .load(async move { c.remove_from_playlist(&id, &entry).await });
+            }
+            return;
+        };
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        // The list rearranges while dragging, so the result is always what is on screen.
+        if let Some(to) = over.filter(|to| *to != from && *to < list.len()) {
+            let item = list.remove(from);
+            list.insert(to, item);
+            self.dragged = Some(to);
+            ui.ctx().request_repaint();
+        }
+        if dropped {
+            let to = self.dragged.take().unwrap_or(from);
+            let (c, id, entry) = (
+                cx.client.clone(),
+                playlist.to_owned(),
+                list[to].playlist_item_id.clone(),
+            );
+            self.edit = cx
+                .rt
+                .load(async move { c.move_in_playlist(&id, &entry, to).await });
+        }
     }
 
     fn person(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
@@ -1197,34 +1353,45 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
     });
 }
 
-fn photo(ui: &mut Ui, cx: &mut Cx, item: &Item) {
-    let size = ui.clip_rect().size();
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let Some(image) = item.poster() else { return };
-    let area = rect
-        .shrink2(vec2(MARGIN, 0.0))
-        .with_min_y(rect.top() + theme::TOP)
-        .with_max_y(rect.bottom() - 60.0);
-    if let Some((tex, _)) = cx.images.get(cx.client, image.path(1920)) {
-        let [tw, th] = tex.resolution();
-        let k = (area.width() / tw as f32).min(area.height() / th as f32);
-        let r = Rect::from_center_size(area.center(), vec2(tw as f32 * k, th as f32 * k));
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        ui.painter().add(crate::images::textured(
-            r,
-            egui::CornerRadius::same(10),
-            &tex,
-            uv,
-            1.0,
-        ));
-    } else {
-        w::spin(ui.painter(), rect.center(), 14.0, TEXT);
-    }
-    ui.painter().text(
-        pos2(rect.center().x, rect.bottom() - 34.0),
-        egui::Align2::CENTER_CENTER,
-        &item.name,
-        semibold(14.0),
-        MUTED,
-    );
+/// A row with a handle to drag it and a button to take it out. Returns both.
+fn edit_row<R>(
+    ui: &mut Ui,
+    id: &str,
+    movable: bool,
+    row: impl FnOnce(&mut Ui) -> R,
+) -> (Option<egui::Response>, bool) {
+    ui.push_id(("edit", id), |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let handle = movable.then(|| {
+                let (r, handle) = ui.allocate_exact_size(vec2(26.0, 58.0), Sense::click_and_drag());
+                let color = if handle.hovered() || handle.dragged() {
+                    TEXT
+                } else {
+                    FAINT
+                };
+                ui.painter().text(
+                    r.center(),
+                    egui::Align2::CENTER_CENTER,
+                    icon::DOTS_SIX_VERTICAL,
+                    regular(18.0),
+                    color,
+                );
+                focus_ring(ui.painter(), &handle, r.shrink(4.0), 6.0);
+                handle.widget_info(|| {
+                    let text = "Move, with Alt and the arrow keys";
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, text)
+                });
+                handle.on_hover_cursor(egui::CursorIcon::Grab)
+            });
+            let width = ui.available_width() - 46.0;
+            ui.allocate_ui(vec2(width, 58.0), |ui| {
+                ui.set_width(width);
+                row(ui);
+            });
+            (handle, round(ui, icon::X, "Remove", 34.0, false).clicked())
+        })
+        .inner
+    })
+    .inner
 }

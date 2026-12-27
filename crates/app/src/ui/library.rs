@@ -47,6 +47,7 @@ pub struct Library {
     total: Option<usize>,
     filters: Load<Filters>,
     simple: Load<Vec<Item>>,
+    surprise: Load<Vec<Item>>,
     music: bool,
     generation: u64,
 }
@@ -62,6 +63,15 @@ fn tab(name: &'static str, kinds: &'static str, art: Art, base: &ItemQuery) -> T
         art,
         list: false,
     }
+}
+
+/// The tree as it is on the server.
+fn folders(name: &'static str, base: &ItemQuery) -> Tab {
+    let q = ItemQuery {
+        recursive: false,
+        ..base.clone()
+    };
+    tab(name, "", Art::Wide, &q)
 }
 
 impl Library {
@@ -118,16 +128,20 @@ impl Library {
             "musicvideos" => vec![tab("Music videos", "MusicVideo", Art::Wide, &base)],
             "boxsets" => vec![tab("Collections", "BoxSet", Art::Poster, &base)],
             "playlists" => vec![tab("Playlists", "Playlist", Art::Square, &base)],
-            // Home videos, photos, books and mixed folders are browsed as folders.
-            _ => vec![tab(
-                "All",
-                "",
-                Art::Wide,
-                &ItemQuery {
-                    recursive: false,
-                    ..base.clone()
-                },
-            )],
+            "books" => vec![
+                tab("Books", "Book", Art::Poster, &base),
+                tab("Audiobooks", "AudioBook", Art::Square, &base),
+                folders("Folders", &base),
+                tab("Favorites", "Book,AudioBook", Art::Poster, &favorite),
+            ],
+            "homevideos" | "photos" => vec![
+                folders("Folders", &base),
+                tab("Photos", "Photo", Art::Square, &base),
+                tab("Videos", "Video", Art::Wide, &base),
+                tab("Favorites", "Photo,Video", Art::Square, &favorite),
+            ],
+            // Mixed folders are browsed as folders.
+            _ => vec![folders("All", &base)],
         };
         Self {
             key: view.id.clone(),
@@ -226,6 +240,7 @@ impl Library {
             total: None,
             filters: Load::Idle,
             simple: Load::Idle,
+            surprise: Load::Idle,
             music,
             generation: 0,
         }
@@ -233,6 +248,11 @@ impl Library {
 
     fn sort_key(&self) -> String {
         format!("{}/{}", self.key, self.tabs[self.tab].name)
+    }
+
+    /// Something in it was deleted.
+    pub fn refresh(&mut self) {
+        self.reset();
     }
 
     fn reset(&mut self) {
@@ -392,12 +412,20 @@ impl Library {
         };
         motion::menu(&chip(ui, &format!("{arrow}  {current}"), false)).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            for (sort, name) in SortBy::MENU {
+            let kinds = self.query.kinds;
+            for (sort, name) in SortBy::MENU.into_iter().filter(|(s, _)| s.fits(kinds)) {
                 if w::choice(ui, "", name, sort == self.query.sort) {
                     self.query.sort = sort;
                     self.query.letter = None;
                     // The useful end first: newest, best, longest.
-                    self.query.descending = !matches!(sort, SortBy::Name | SortBy::Random);
+                    self.query.descending = !matches!(
+                        sort,
+                        SortBy::Name
+                            | SortBy::Random
+                            | SortBy::Album
+                            | SortBy::Artist
+                            | SortBy::ParentalRating
+                    );
                 }
             }
             ui.separator();
@@ -420,7 +448,14 @@ impl Library {
             + usize::from(q.year.is_some())
             + usize::from(!q.rating.is_empty())
             + usize::from(q.played != base.played)
-            + usize::from(q.favorite != base.favorite);
+            + usize::from(q.favorite != base.favorite)
+            + usize::from(q.started)
+            + usize::from(!q.tag.is_empty())
+            + usize::from(!q.status.is_empty())
+            + usize::from(q.min_rating.is_some())
+            + usize::from(q.uhd)
+            + usize::from(q.subtitles)
+            + usize::from(!q.language.is_empty());
         let label = if active > 0 {
             format!("{}  Filters · {active}", icon::FUNNEL)
         } else {
@@ -464,6 +499,52 @@ impl Library {
                 ..base
             };
         }
+        // Photos start as a show, everything else can be left to chance.
+        let kinds = self.query.kinds;
+        let parent = Item {
+            id: self.query.parent.clone(),
+            name: self.title.clone(),
+            kind: Kind::PhotoAlbum,
+            ..Default::default()
+        };
+        if (self.has_photos() || kinds == "Photo")
+            && pill(ui, icon::SLIDESHOW, "Slideshow", false).clicked()
+        {
+            cx.act(Action::Photos {
+                from: parent,
+                slideshow: true,
+            });
+        }
+        if matches!(
+            kinds,
+            "Movie" | "Series" | "Movie,Series" | "MusicAlbum" | "Book"
+        ) && self.total.is_some_and(|t| t > 1)
+        {
+            let dice = w::round(ui, icon::DICE_FIVE, "Surprise me", 34.0, false);
+            if dice.clicked() {
+                let (client, q) = (
+                    cx.client.clone(),
+                    ItemQuery {
+                        sort: SortBy::Random,
+                        limit: 1,
+                        count: false,
+                        ..self.query.clone()
+                    },
+                );
+                self.surprise = cx
+                    .rt
+                    .fetch(async move { Ok(client.items(&q).await?.items) });
+            }
+        }
+        match self.surprise.take() {
+            Some(Ok(items)) => {
+                if let Some(i) = items.into_iter().next() {
+                    cx.go(Route::Detail(i));
+                }
+            }
+            Some(Err(e)) => cx.act(Action::Toast(e.to_string())),
+            None => {}
+        }
         if self.tabs[self.tab].list && pill(ui, icon::SHUFFLE, "Shuffle", false).clicked() {
             let (client, q) = (
                 cx.client.clone(),
@@ -493,13 +574,27 @@ impl Library {
         }
     }
 
+    fn has_photos(&self) -> bool {
+        let first = self.pages.get(&0).and_then(Load::ready);
+        first.is_some_and(|l| l.items.iter().any(|i| i.kind == Kind::Photo))
+    }
+
     fn filter_menu(&mut self, ui: &mut Ui) {
         let q = &mut self.query;
         let section =
             |ui: &mut Ui, text: &str| ui.label(RichText::new(text).size(12.0).color(MUTED));
         section(ui, "Status");
         ui.horizontal_wrapped(|ui| {
-            for (name, value) in [("Unwatched", Some(false)), ("Watched", Some(true))] {
+            let video = matches!(q.kinds, "Movie" | "Series" | "Episode" | "Video");
+            if q.kinds == "Movie" && chip(ui, "In progress", q.started).clicked() {
+                q.started = !q.started;
+            }
+            let names = if video {
+                ["Unwatched", "Watched"]
+            } else {
+                ["New to you", "Played"]
+            };
+            for (name, value) in names.into_iter().zip([Some(false), Some(true)]) {
                 if chip(ui, name, q.played == value).clicked() {
                     q.played = if q.played == value { None } else { value };
                 }
@@ -508,6 +603,37 @@ impl Library {
                 q.favorite = !q.favorite;
             }
         });
+        if q.kinds == "Series" {
+            section(ui, "Series");
+            ui.horizontal_wrapped(|ui| {
+                for (name, status) in [("Continuing", "Continuing"), ("Ended", "Ended")] {
+                    if chip(ui, name, q.status == status).clicked() {
+                        q.status = if q.status == status { "" } else { status };
+                    }
+                }
+            });
+        }
+        if q.kinds == "Movie" {
+            section(ui, "Media");
+            ui.horizontal_wrapped(|ui| {
+                if chip(ui, "4K", q.uhd).clicked() {
+                    q.uhd = !q.uhd;
+                }
+                if chip(ui, "Has subtitles", q.subtitles).clicked() {
+                    q.subtitles = !q.subtitles;
+                }
+            });
+        }
+        if matches!(q.kinds, "Movie" | "Series" | "Movie,Series") {
+            section(ui, "Community rating");
+            ui.horizontal_wrapped(|ui| {
+                for r in [5, 6, 7, 8, 9] {
+                    if chip(ui, &format!("{r}+"), q.min_rating == Some(r)).clicked() {
+                        q.min_rating = (q.min_rating != Some(r)).then_some(r);
+                    }
+                }
+            });
+        }
         let Some(f) = self.filters.ready() else {
             if self.filters.is_pending() {
                 ui.spinner();
@@ -529,6 +655,19 @@ impl Library {
         };
         text_filter(ui, "Genres", &f.genres, &mut q.genre);
         text_filter(ui, "Parental rating", &f.official_ratings, &mut q.rating);
+        // Some libraries have thousands of tags.
+        text_filter(ui, "Tags", &f.tags[..f.tags.len().min(60)], &mut q.tag);
+        if !f.audio_languages.is_empty() {
+            section(ui, "Audio language");
+            ui.horizontal_wrapped(|ui| {
+                for l in &f.audio_languages {
+                    let on = q.language == l.value;
+                    if chip(ui, &l.name, on).clicked() {
+                        q.language = if on { String::new() } else { l.value.clone() };
+                    }
+                }
+            });
+        }
         if !f.years.is_empty() {
             section(ui, "Year");
             ui.horizontal_wrapped(|ui| {

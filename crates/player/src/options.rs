@@ -91,12 +91,19 @@ pub struct PlayerOptions {
     /// Down-mix everything to stereo.
     pub stereo: bool,
     pub normalize: bool,
+    /// Tone controls in dB.
+    pub bass: i8,
+    pub treble: i8,
     pub cache_mb: u32,
     pub sub_scale: f32,
     /// 0 = top, 100 = bottom.
     pub sub_pos: u32,
     pub sub_color: String,
     pub sub_background: bool,
+    /// Family name, empty for the default.
+    pub sub_font: String,
+    pub sub_bold: bool,
+    pub sub_outline: f32,
     /// Apply our style to ASS subtitles as well.
     pub sub_override: bool,
 }
@@ -115,17 +122,43 @@ impl Default for PlayerOptions {
             exclusive: false,
             stereo: false,
             normalize: false,
+            bass: 0,
+            treble: 0,
             cache_mb: 256,
             sub_scale: 1.0,
             sub_pos: 100,
             sub_color: "#FFFFFF".into(),
             sub_background: false,
+            sub_font: String::new(),
+            sub_bold: false,
+            sub_outline: 1.65,
             sub_override: false,
         }
     }
 }
 
 impl PlayerOptions {
+    /// Sound that goes to a receiver untouched can't be filtered.
+    fn filters(&self) -> String {
+        if self.passthrough {
+            return String::new();
+        }
+        let mut out = Vec::new();
+        if self.bass != 0 {
+            out.push(format!("lavfi=[bass=g={}:f=110]", self.bass));
+        }
+        if self.treble != 0 {
+            out.push(format!("lavfi=[treble=g={}:f=4000]", self.treble));
+        }
+        if self.normalize {
+            out.push("lavfi=[dynaudnorm=f=250:g=15:m=6]".into());
+        } else if self.bass > 0 || self.treble > 0 {
+            // Louder frequencies must not clip.
+            out.push("lavfi=[alimiter=limit=0.97:level=false]".into());
+        }
+        out.join(",")
+    }
+
     /// Properties that can be changed at any time, also during playback.
     pub fn properties(&self) -> Vec<(&'static str, String)> {
         let yes_no = |b: bool| if b { "yes" } else { "no" }.to_owned();
@@ -163,15 +196,7 @@ impl PlayerOptions {
                 "audio-channels",
                 if self.stereo { "stereo" } else { "auto-safe" }.to_owned(),
             ),
-            (
-                "af",
-                if self.normalize && !self.passthrough {
-                    "lavfi=[dynaudnorm=f=250:g=15:m=6]"
-                } else {
-                    ""
-                }
-                .to_owned(),
-            ),
+            ("af", self.filters()),
             ("demuxer-max-bytes", format!("{}MiB", self.cache_mb)),
             (
                 "demuxer-max-back-bytes",
@@ -180,6 +205,16 @@ impl PlayerOptions {
             ("sub-scale", format!("{:.2}", self.sub_scale)),
             ("sub-pos", self.sub_pos.to_string()),
             ("sub-color", self.sub_color.clone()),
+            (
+                "sub-font",
+                if self.sub_font.is_empty() {
+                    "sans-serif".into()
+                } else {
+                    self.sub_font.clone()
+                },
+            ),
+            ("sub-bold", yes_no(self.sub_bold)),
+            ("sub-outline-size", format!("{:.2}", self.sub_outline)),
             (
                 "sub-border-style",
                 if self.sub_background {

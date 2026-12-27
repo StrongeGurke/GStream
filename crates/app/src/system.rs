@@ -158,13 +158,21 @@ pub fn windows_version() -> String {
 
 /// The user's download folder, wherever they moved it.
 pub fn downloads() -> Option<std::path::PathBuf> {
+    known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Downloads)
+}
+
+pub fn pictures() -> Option<std::path::PathBuf> {
+    known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Pictures)
+}
+
+fn known_folder(id: &windows_sys::core::GUID) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::System::Com::CoTaskMemFree;
-    use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath};
+    use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
     let mut path: *mut u16 = std::ptr::null_mut();
     // SAFETY: on success `path` is a NUL-terminated string that we copy and then free.
     unsafe {
-        let rc = SHGetKnownFolderPath(&FOLDERID_Downloads, 0, std::ptr::null_mut(), &raw mut path);
+        let rc = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &raw mut path);
         let out = (rc == 0 && !path.is_null()).then(|| {
             let len = (0..).take_while(|i| *path.add(*i) != 0).count();
             std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, len)).into()
@@ -239,4 +247,31 @@ pub fn text_scale() -> f32 {
         )
     };
     percent.clamp(100, 225) as f32 / 100.0
+}
+
+/// Lets the user pick a picture. Blocks until the dialog closes, so not for the UI thread.
+pub fn pick_picture() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
+    };
+    // Pairs of name and pattern, ended by an empty string.
+    let filter: Vec<u16> = "Pictures\0*.jpg;*.jpeg;*.png;*.webp\0\0"
+        .encode_utf16()
+        .collect();
+    let mut file = [0u16; 1024];
+    let mut o = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        lpstrFilter: filter.as_ptr(),
+        lpstrFile: file.as_mut_ptr(),
+        nMaxFile: file.len() as u32,
+        Flags: OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: all buffers outlive the call and their sizes are right.
+    if unsafe { GetOpenFileNameW(&raw mut o) } == 0 {
+        return None;
+    }
+    let len = file.iter().position(|c| *c == 0)?;
+    Some(std::ffi::OsString::from_wide(&file[..len]).into())
 }

@@ -474,6 +474,11 @@ impl Player {
         self.command_with(SUB_ADD, &["sub-add", url, "select"]);
     }
 
+    /// Saves the picture as it is on screen, with subtitles.
+    pub fn screenshot(&self, file: &str) {
+        self.command(&["screenshot-to-file", file, "subtitles"]);
+    }
+
     /// Runtime property, for delays, aspect and the like.
     pub fn set(&self, name: &str, value: &str) {
         let value = cstr(value);

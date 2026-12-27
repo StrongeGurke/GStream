@@ -31,6 +31,7 @@ use crate::ui::login::{Done, Login};
 use crate::ui::settings::auto_quality;
 use crate::ui::setup::Setup;
 use crate::ui::video::{Place, VideoUi};
+use crate::ui::viewer::Viewer;
 use crate::ui::widgets::{self as w, labels};
 use crate::{secrets, system};
 
@@ -66,6 +67,8 @@ pub struct App {
     /// The window went full screen for this video and should leave with it.
     auto_fullscreen: bool,
     dialog: Option<DialogState>,
+    /// Photos and books, in front of everything else.
+    viewer: Option<Viewer>,
     actions: Vec<Action>,
     media: Option<MediaControls>,
     media_events: Receiver<MediaControlEvent>,
@@ -157,6 +160,7 @@ impl App {
             before_pip: None,
             auto_fullscreen: false,
             dialog: None,
+            viewer: None,
             actions: Vec::new(),
             media,
             media_events,
@@ -219,6 +223,7 @@ impl App {
             self.pb.stop(&s.client);
         }
         self.dialog = None;
+        self.viewer = None;
         let mut login = Login::default();
         login.error = error;
         self.gate = Gate::Login(Box::new(login));
@@ -533,6 +538,12 @@ impl App {
                 Action::Mix(item) => session.mix(&self.rt, &item),
                 Action::Favorite(item, on) => session.mark(&self.rt, &item, Some(on), None),
                 Action::Played(item, on) => session.mark(&self.rt, &item, None, Some(on)),
+                Action::Photos { from, slideshow } => {
+                    self.viewer = Some(Viewer::photos(from, slideshow, &session.client, &self.rt));
+                }
+                Action::Read(item) => {
+                    self.viewer = Some(Viewer::book(item, &session.client, &self.rt))
+                }
                 Action::Toast(t) => self.island.toast(t, icon::CHECK_CIRCLE),
                 Action::Dialog(d) => {
                     let covered = self.pb.is_video() && self.place != Place::Mini;
@@ -550,6 +561,7 @@ impl App {
                     }
                 }
                 Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+                Action::Changed(gone) => session.changed(gone.as_deref()),
                 Action::ApplyPlayer => {
                     self.cfg.player.quality =
                         self.cfg.quality.unwrap_or_else(|| auto_quality(&self.gpus));
@@ -824,6 +836,27 @@ impl App {
 
     fn signed_in(&mut self, ui: &mut Ui, session: &mut Session) {
         let ctx = ui.ctx().clone();
+        if let Some(v) = &mut self.viewer {
+            if let Some(h) = &mut self.pb.host {
+                h.set_visible(false);
+            }
+            let mut env = Env {
+                rt: &self.rt,
+                images: &mut self.images,
+                cfg: &mut self.cfg,
+                gpus: &self.gpus,
+                actions: &mut self.actions,
+            };
+            let mut cx = session.cx(&mut env, None);
+            if !v.show(ui, &mut cx) {
+                self.viewer = None;
+                if is_fullscreen(&ctx) {
+                    self.set_fullscreen(&ctx, false);
+                }
+            }
+            self.run(&ctx, session);
+            return;
+        }
         self.keys(&ctx, session);
         self.island
             .on_scroll(ctx.input(|i| i.smooth_scroll_delta().y));
@@ -1026,6 +1059,7 @@ impl eframe::App for App {
         }
         let ctx = ui.ctx().clone();
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
+        w::set_card_size(self.cfg.card_size);
         self.images.begin_frame(ctx.input(|i| i.time));
         // Taken out so that the session and the rest of the app can be borrowed side by side.
         let mut gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));

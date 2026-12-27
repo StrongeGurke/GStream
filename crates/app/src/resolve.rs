@@ -117,7 +117,7 @@ pub async fn queue(client: Client, item: Item, from_start: bool) -> Result<Queue
     let Some(current) = q.items.get(q.index) else {
         return Err(Error::Playback("There is nothing to play here.".into()));
     };
-    if !from_start && !current.is_audio() {
+    if !from_start && (!current.is_audio() || current.kind == Kind::AudioBook) {
         q.start = current.resume();
     }
     Ok(q)

@@ -18,7 +18,7 @@ use crate::task::{Load, Rt};
 use crate::theme;
 use crate::ui::{
     detail::Detail, home::Home, island::Island, library::Library, live::Live,
-    now_playing::NowPlaying, search::Search, settings::Settings,
+    now_playing::NowPlaying, search::Search, settings::Settings, stats::Stats,
 };
 
 enum View {
@@ -28,6 +28,7 @@ enum View {
     Search(Box<Search>),
     Live(Box<Live>),
     Settings(Box<Settings>),
+    Stats(Box<Stats>),
     NowPlaying(NowPlaying),
 }
 
@@ -132,6 +133,7 @@ impl Session {
                 (&route, &p.view),
                 (Route::Search, View::Search(_))
                     | (Route::Settings, View::Settings(_))
+                    | (Route::Stats, View::Stats(_))
                     | (Route::NowPlaying, View::NowPlaying(_))
             )
         });
@@ -212,6 +214,12 @@ impl Session {
                 String::new(),
                 false,
             ),
+            Route::Stats => (
+                View::Stats(Box::default()),
+                "Statistics".into(),
+                String::new(),
+                false,
+            ),
             Route::Analyzer => (
                 View::Settings(Box::new(Settings::analyzer())),
                 "Settings".into(),
@@ -246,6 +254,22 @@ impl Session {
     pub fn back(&mut self) {
         if self.pages.len() > 1 {
             self.pages.pop();
+        }
+    }
+
+    /// Pages load again, and the page of something deleted closes.
+    pub fn changed(&mut self, gone: Option<&str>) {
+        self.epoch += 1;
+        let shows = |p: &Page| matches!(&p.view, View::Detail(d) if Some(d.id()) == gone);
+        if gone.is_some() {
+            let root = self.pages.remove(0);
+            self.pages.retain(|p| !shows(p));
+            self.pages.insert(0, root);
+            for p in &mut self.pages {
+                if let View::Library(l) = &mut p.view {
+                    l.refresh();
+                }
+            }
         }
     }
 
@@ -339,6 +363,7 @@ impl Session {
             View::Search(v) => v.show(&mut body, cx, search),
             View::Live(v) => v.show(&mut body, cx),
             View::Settings(v) => v.show(&mut body, cx, pb.decoder.as_deref()),
+            View::Stats(v) => v.show(&mut body, cx),
             View::NowPlaying(v) => v.show(&mut body, cx, pb),
         }
         self.pages.push(page);

@@ -1,6 +1,6 @@
 //! Controls on top of the video, full-size and as a mini player.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Color32, Direction, Key, Popup, Rect, RichText, Sense, Shape, Ui, UiBuilder,
@@ -13,7 +13,7 @@ use gstream_api::{PlayMethod, from_ticks};
 use super::now_playing::play_button;
 use super::widgets::{self as w, bar, choice, clock, labels, line, pill, round, shadowed};
 use crate::cx::{Action, Cx, Dialog};
-use crate::playback::Playback;
+use crate::playback::{Playback, Sleep};
 use crate::theme::{self, MARGIN, MUTED, TEXT, alpha, regular, semibold};
 
 const HIDE_AFTER: f64 = 2.8;
@@ -293,6 +293,12 @@ impl VideoUi {
         }
         if pressed(Key::B) {
             pb.previous(cx.client, cx.cfg);
+        }
+        if pressed(Key::T) {
+            pb.take_picture();
+        }
+        if pressed(Key::R) {
+            self.flash = Some((pb.mark_section().into(), icon::REPEAT));
         }
         if pressed(Key::I) {
             self.stats = !self.stats;
@@ -665,6 +671,22 @@ impl VideoUi {
                     }
                 }
             });
+        let second = pb.second_choices();
+        if selected.is_some() && second.len() > 1 {
+            let on = pb.current.as_ref().and_then(|c| c.second_sub);
+            let button = format!("{}  Second language at the top", icon::TRANSLATE);
+            egui::containers::menu::SubMenuButton::new(button).ui(ui, |ui| {
+                ui.set_width(260.0);
+                if choice(ui, "", "Off", on.is_none()) {
+                    pb.set_second_subtitle(None);
+                }
+                for (index, name) in second.iter().filter(|(i, _)| Some(*i) != selected) {
+                    if choice(ui, "", name, on == Some(*index)) {
+                        pb.set_second_subtitle(Some(*index));
+                    }
+                }
+            });
+        }
         ui.separator();
         delay_row(ui, "Delay", &mut self.sub_delay, |v| {
             pb.set_property("sub-delay", v)
@@ -793,6 +815,18 @@ impl VideoUi {
             );
         }
         ui.separator();
+        sleep_menu(ui, pb);
+        let (glyph, text, on) = match pb.current.as_ref().and_then(|c| c.section) {
+            None => (icon::REPEAT, "Repeat a section: start (R)", false),
+            Some((_, None)) => (icon::REPEAT, "Repeat a section: end (R)", true),
+            Some(_) => (icon::REPEAT, "Stop repeating (R)", true),
+        };
+        if pb.can_seek() && choice(ui, glyph, text, on) {
+            pb.mark_section();
+        }
+        if w::entry(ui, icon::CAMERA, "Save this picture (T)") {
+            pb.take_picture();
+        }
         if choice(ui, icon::CHART_BAR, "Playback info (I)", self.stats) {
             self.stats = !self.stats;
         }
@@ -922,6 +956,38 @@ impl VideoUi {
                 0.0,
                 Color32::WHITE,
             );
+        }
+    }
+}
+
+/// "Stop after this" and friends.
+pub fn sleep_menu(ui: &mut Ui, pb: &mut Playback) {
+    let text = match pb.sleep {
+        None => "Sleep timer".to_owned(),
+        Some(Sleep::End) => "Sleep timer · after this".to_owned(),
+        Some(Sleep::At(at)) => {
+            let left = at.saturating_duration_since(Instant::now()).as_secs();
+            format!("Sleep timer · {} min", left.div_ceil(60))
+        }
+    };
+    egui::containers::menu::SubMenuButton::new(format!("{}  {text}", icon::MOON)).ui(ui, |ui| {
+        ui.set_width(200.0);
+        sleep_choices(ui, pb);
+    });
+}
+
+pub fn sleep_choices(ui: &mut Ui, pb: &mut Playback) {
+    if choice(ui, "", "Off", pb.sleep.is_none()) {
+        pb.sleep = None;
+    }
+    if choice(ui, "", "After this title", pb.sleep == Some(Sleep::End)) {
+        pb.sleep = Some(Sleep::End);
+    }
+    for minutes in [15, 30, 45, 60, 90, 120] {
+        if choice(ui, "", &format!("In {minutes} minutes"), false) {
+            pb.sleep = Some(Sleep::At(
+                Instant::now() + Duration::from_secs(minutes * 60),
+            ));
         }
     }
 }

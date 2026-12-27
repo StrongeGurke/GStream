@@ -10,6 +10,7 @@ use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
 use crate::config::{Config, SkipMode};
 use crate::cx::{Action, Cx, Dialog};
+use crate::task::Load;
 use crate::theme::{self, MUTED, TEXT, regular, semibold};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -33,6 +34,9 @@ pub struct Settings {
     optimizer: Optimizer,
     analyzer: Analyzer,
     data: Data,
+    /// Name and description of the sound outputs.
+    outputs: Load<Vec<(String, String)>>,
+    profile: super::profile::Profile,
 }
 
 /// What `Quality: Automatic` means on this machine.
@@ -99,10 +103,13 @@ impl Settings {
                         self.optimizer.show(ui, cx.rt, cx.cfg);
                         video(ui, cx, decoder);
                     }
-                    Section::Audio => audio(ui, cx),
+                    Section::Audio => audio(ui, cx, &mut self.outputs),
                     Section::Subtitles => subtitles(ui, cx),
                     Section::Interface => interface(ui, cx),
-                    Section::Account => account(ui, cx),
+                    Section::Account => {
+                        self.profile.show(ui, cx);
+                        account(ui, cx);
+                    }
                     Section::Privacy => privacy::privacy(ui, cx),
                     Section::Data => self.data.show(ui, cx, decoder),
                     Section::About => about(ui, cx),
@@ -415,7 +422,47 @@ pub const SKIP_MODES: [(&str, SkipMode); 3] = [
 const PROFILE_HINT: &str =
     "Saved in your Jellyfin profile, so it also applies to your other devices.";
 
-fn audio(ui: &mut Ui, cx: &mut Cx) {
+fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
+    if outputs.is_idle() {
+        *outputs = cx.rt.fetch(async {
+            // Asks the engine every time, because headphones come and go.
+            tokio::task::spawn_blocking(|| {
+                gstream_player::Support::detect().map_or_else(Vec::new, |s| s.audio_devices)
+            })
+            .await
+            .map_err(|_| gstream_api::Error::Timeout)
+        });
+    }
+    outputs.poll();
+    let p = &mut cx.cfg.player;
+    let list = outputs.ready().map_or(&[][..], |l| l);
+    let hint = "Applies at once. If the device is unplugged, choose another one here.";
+    row(ui, "Output", hint, |ui| {
+        let name = match list.iter().find(|(id, _)| *id == p.audio_device) {
+            _ if p.audio_device == "auto" => "Windows default",
+            Some((_, name)) => name,
+            None if outputs.is_pending() => "…",
+            None => "Not connected",
+        };
+        let r = chip(ui, &format!("{name}   {}", icon::CARET_DOWN), false);
+        motion::menu(&r).width(340.0).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            if w::choice(ui, "", "Windows default", p.audio_device == "auto") {
+                p.audio_device = "auto".into();
+            }
+            for (id, name) in list.iter().filter(|(id, _)| id.starts_with("wasapi/")) {
+                if w::choice(ui, "", name, p.audio_device == *id) {
+                    p.audio_device.clone_from(id);
+                }
+            }
+        });
+    });
+    switch(
+        ui,
+        "Exclusive mode",
+        "Bypasses the Windows mixer for bit-perfect sound. Other apps are silent meanwhile.",
+        &mut p.exclusive,
+    );
     if let Some(c) = preference(
         ui,
         &cx.me.configuration,
@@ -439,6 +486,20 @@ fn audio(ui: &mut Ui, cx: &mut Cx) {
         "Even out loudness",
         "Raises quiet dialogue and tames explosions. Not available with passthrough.",
         &mut cfg.player.normalize,
+    );
+    for (name, value) in [
+        ("Bass", &mut cfg.player.bass),
+        ("Treble", &mut cfg.player.treble),
+    ] {
+        row(ui, name, "", |ui| {
+            ui.add(Slider::new(value, -10..=10).custom_formatter(|v, _| format!("{v:+.0} dB")));
+        });
+    }
+    switch(
+        ui,
+        "Keep playing similar music",
+        "Your server picks matching songs when the queue ends.",
+        &mut cfg.keep_playing,
     );
 }
 
@@ -491,6 +552,38 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
             }
         }
     });
+    let fonts = [
+        "Arial",
+        "Calibri",
+        "Consolas",
+        "Georgia",
+        "Segoe UI",
+        "Tahoma",
+        "Trebuchet MS",
+        "Verdana",
+    ];
+    row(ui, "Font", "", |ui| {
+        let name = if p.sub_font.is_empty() {
+            "Default"
+        } else {
+            &p.sub_font
+        };
+        let r = chip(ui, &format!("{name}   {}", icon::CARET_DOWN), false);
+        motion::menu(&r).show(|ui| {
+            if w::choice(ui, "", "Default", p.sub_font.is_empty()) {
+                p.sub_font.clear();
+            }
+            for f in fonts {
+                if w::choice(ui, "", f, p.sub_font == f) {
+                    p.sub_font = f.into();
+                }
+            }
+        });
+    });
+    switch(ui, "Bold", "", &mut p.sub_bold);
+    row(ui, "Outline", "", |ui| {
+        ui.add(Slider::new(&mut p.sub_outline, 0.0..=5.0).step_by(0.25));
+    });
     switch(ui, "Dark background", "", &mut p.sub_background);
     switch(
         ui,
@@ -520,6 +613,33 @@ pub fn scale(ui: &mut Ui, cfg: &mut Config) {
 
 fn interface(ui: &mut Ui, cx: &mut Cx) {
     scale(ui, cx.cfg);
+    select(
+        ui,
+        "Poster size",
+        "",
+        &mut cx.cfg.card_size,
+        &[
+            ("Small", 80),
+            ("Normal", 100),
+            ("Large", 125),
+            ("Huge", 155),
+        ],
+    );
+    let home = &mut cx.cfg.home;
+    for (name, hint, on) in [
+        (
+            "Home: spotlight",
+            "The large pictures at the top.",
+            &mut home.spotlight,
+        ),
+        ("Home: books and audiobooks", "", &mut home.reading),
+        ("Home: next up", "", &mut home.next_up),
+        ("Home: libraries", "", &mut home.libraries),
+        ("Home: latest additions", "", &mut home.latest),
+        ("Home: recommendations", "", &mut home.recommendations),
+    ] {
+        switch(ui, name, hint, on);
+    }
     switch(
         ui,
         "Reduce motion",
@@ -589,7 +709,7 @@ fn account(ui: &mut Ui, cx: &mut Cx) {
     row(
         ui,
         "Server settings",
-        "Password, profile picture and server administration open in your browser.",
+        "What only the web interface can change opens in your browser.",
         |ui| {
             if pill(ui, icon::ARROW_SQUARE_OUT, "Open", false).clicked() {
                 cx.act(Action::OpenUrl(format!(

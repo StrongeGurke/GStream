@@ -1,6 +1,7 @@
 //! Async Jellyfin API client. Endpoints were checked against the OpenAPI document of
 //! Jellyfin 12.4; older servers are untested.
 
+mod account;
 mod check;
 mod client;
 mod discovery;

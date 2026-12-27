@@ -17,10 +17,11 @@ pub struct Home {
     spotlight: Load<Vec<Item>>,
     resume: Load<Vec<Item>>,
     next_up: Load<Vec<Item>>,
+    reading: Load<Vec<Item>>,
     latest: Vec<(Item, Load<Vec<Item>>)>,
     recommended: Load<Vec<Recommendation>>,
     // Shown until the refreshed lists arrive, so rows don't flicker.
-    shown: (Vec<Item>, Vec<Item>),
+    shown: (Vec<Item>, Vec<Item>, Vec<Item>),
     epoch: Option<u64>,
     hero: usize,
     hero_since: f64,
@@ -33,6 +34,10 @@ impl Home {
         self.resume = cx.rt.fetch(async move { c.resume(24).await });
         let c = cx.client.clone();
         self.next_up = cx.rt.fetch(async move { c.next_up(None, 24).await });
+        if cx.views.iter().any(|v| v.collection_type == "books") {
+            let c = cx.client.clone();
+            self.reading = cx.rt.fetch(async move { c.resume_reading(24).await });
+        }
     }
 
     fn load(&mut self, cx: &Cx) {
@@ -78,6 +83,9 @@ impl Home {
         if let Some(Ok(v)) = self.next_up.take() {
             self.shown.1 = v;
         }
+        if let Some(Ok(v)) = self.reading.take() {
+            self.shown.2 = v;
+        }
         self.recommended.poll();
         for (_, l) in &mut self.latest {
             l.poll();
@@ -101,18 +109,25 @@ impl Home {
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
-                let hero = self.spotlight.ready().is_some_and(|s| !s.is_empty());
+                let rows = cx.cfg.home.clone();
+                let hero = rows.spotlight && self.spotlight.ready().is_some_and(|s| !s.is_empty());
                 if hero {
                     self.hero(ui, cx);
                 } else {
                     ui.add_space(theme::TOP);
                 }
                 carousel(ui, cx, "Continue watching", &self.shown.0, Art::Wide);
-                carousel(ui, cx, "Next up", &self.shown.1, Art::Wide);
-                if !cx.views.is_empty() {
+                if rows.reading {
+                    let title = "Continue reading and listening";
+                    carousel(ui, cx, title, &self.shown.2, Art::Poster);
+                }
+                if rows.next_up {
+                    carousel(ui, cx, "Next up", &self.shown.1, Art::Wide);
+                }
+                if rows.libraries && !cx.views.is_empty() {
                     carousel(ui, cx, "Libraries", cx.views, Art::Wide);
                 }
-                for (view, items) in &self.latest {
+                for (view, items) in self.latest.iter().filter(|_| rows.latest) {
                     if let Some(items) = items.ready() {
                         let art = items.first().map_or(Art::Poster, |i| {
                             if i.kind == Kind::Episode {
@@ -124,7 +139,8 @@ impl Home {
                         carousel(ui, cx, &format!("Latest in {}", view.name), items, art);
                     }
                 }
-                for r in self.recommended.ready().into_iter().flatten() {
+                let recommended = self.recommended.ready().filter(|_| rows.recommendations);
+                for r in recommended.into_iter().flatten() {
                     if let Some(title) = reason(r) {
                         carousel(ui, cx, &title, &r.items, Art::Poster);
                     }
@@ -305,7 +321,7 @@ pub fn facts(i: &Item) -> String {
     } else if let Some(y) = i.production_year {
         out.push(y.to_string());
     }
-    if i.run_time_ticks > 0 && i.kind != Kind::Series {
+    if i.run_time_ticks > 0 && !matches!(i.kind, Kind::Series | Kind::Book) {
         out.push(runtime(i.runtime()));
     }
     if !i.official_rating.is_empty() {

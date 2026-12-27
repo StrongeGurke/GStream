@@ -9,6 +9,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::Error;
 use gstream_api::models::{Item, Kind, UserData};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::motion;
 use crate::cx::{Action, Cx, Dialog, Route};
@@ -16,6 +17,13 @@ use crate::theme::{
     self, ACCENT, FAINT, HOVER, LINE, MUTED, RAISED, RED, TEXT, alpha, display, filled, regular,
     semibold,
 };
+
+static CARD_SIZE: AtomicU32 = AtomicU32::new(100);
+
+/// Follows the setting; call once per frame.
+pub fn set_card_size(percent: u32) {
+    CARD_SIZE.store(percent.clamp(60, 180), Ordering::Relaxed);
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Art {
@@ -34,11 +42,12 @@ impl Art {
     }
 
     pub fn width(self) -> f32 {
-        match self {
+        let width = match self {
             Self::Poster => 164.0,
             Self::Wide => 292.0,
             Self::Square => 176.0,
-        }
+        };
+        width * CARD_SIZE.load(Ordering::Relaxed) as f32 / 100.0
     }
 
     /// The natural shape for lists of this kind of item.
@@ -636,6 +645,10 @@ pub fn activate(cx: &mut Cx, item: &Item) {
                 shuffle: false,
             });
         }
+        Kind::Photo => cx.act(Action::Photos {
+            from: item.clone(),
+            slideshow: false,
+        }),
         Kind::CollectionFolder | Kind::UserView | Kind::Folder | Kind::PhotoAlbum => {
             match item.collection_type.as_str() {
                 "livetv" => cx.go(Route::LiveTv),
@@ -786,6 +799,17 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
         }
         ui.separator();
     }
+    if matches!(item.kind, Kind::Photo | Kind::PhotoAlbum)
+        && entry(ui, icon::SLIDESHOW, "Slideshow")
+    {
+        cx.act(Action::Photos {
+            from: item.clone(),
+            slideshow: true,
+        });
+    }
+    if item.kind == Kind::Book && entry(ui, icon::BOOK_OPEN, "Read") {
+        cx.act(Action::Read(item.clone()));
+    }
     if !item.is_audio()
         && !matches!(
             item.kind,
@@ -831,7 +855,13 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     ) {
         return;
     }
-    if item.kind != Kind::Playlist && entry(ui, icon::PLAYLIST, "Add to playlist…") {
+    if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, "Edit playlist…") {
+        cx.act(Action::Dialog(Dialog::EditPlaylist(item.clone())));
+    }
+    if playable(item.kind)
+        && item.kind != Kind::Playlist
+        && entry(ui, icon::PLAYLIST, "Add to playlist…")
+    {
         cx.act(Action::Dialog(Dialog::AddToPlaylist(vec![item.clone()])));
     }
     let policy = &cx.me.policy;
@@ -841,7 +871,11 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     {
         cx.act(Action::Dialog(Dialog::AddToCollection(item.clone())));
     }
-    if entry(ui, icon::SCREENCAST, "Play on another device…") {
+    if item.kind == Kind::BoxSet && item.can_delete && entry(ui, icon::TRASH, "Delete collection…")
+    {
+        cx.act(Action::Dialog(Dialog::DeleteCollection(item.clone())));
+    }
+    if playable(item.kind) && entry(ui, icon::SCREENCAST, "Play on another device…") {
         cx.act(Action::Dialog(Dialog::Devices(Some(item.clone()))));
     }
     let link = |kind, id: &str, name: &str| Item {

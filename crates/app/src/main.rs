@@ -3,6 +3,7 @@
 
 mod analyzer;
 mod app;
+mod book;
 mod caps;
 mod config;
 mod cx;

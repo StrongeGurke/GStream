@@ -4,7 +4,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::client::{Client, Query};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::models::*;
 
 const LIST_FIELDS: &str = "PrimaryImageAspectRatio,ChildCount";
@@ -23,10 +23,15 @@ pub enum SortBy {
     Random,
     /// Track order within an album.
     Track,
+    Album,
+    Artist,
+    /// Last new episode.
+    Updated,
+    ParentalRating,
 }
 
 impl SortBy {
-    pub const MENU: [(Self, &'static str); 9] = [
+    pub const MENU: [(Self, &'static str); 13] = [
         (Self::Name, "Name"),
         (Self::DateAdded, "Date added"),
         (Self::ReleaseDate, "Release date"),
@@ -35,8 +40,29 @@ impl SortBy {
         (Self::Runtime, "Runtime"),
         (Self::DatePlayed, "Date played"),
         (Self::PlayCount, "Play count"),
+        (Self::ParentalRating, "Parental rating"),
+        (Self::Updated, "New episodes"),
+        (Self::Album, "Album"),
+        (Self::Artist, "Artist"),
         (Self::Random, "Random"),
     ];
+
+    /// Whether this order means anything for a kind of item.
+    pub fn fits(self, kinds: &str) -> bool {
+        let music = matches!(kinds, "Audio" | "MusicAlbum");
+        match self {
+            Self::Updated => kinds == "Series",
+            Self::Artist => music,
+            Self::Album => kinds == "Audio",
+            Self::CriticRating | Self::ParentalRating => {
+                matches!(kinds, "Movie" | "Series" | "Movie,Series" | "BoxSet")
+            }
+            Self::Rating => !matches!(kinds, "Audio" | "Photo" | "Playlist"),
+            Self::Runtime => !matches!(kinds, "Photo" | "Book" | "Playlist" | ""),
+            Self::DatePlayed | Self::PlayCount => !matches!(kinds, "Photo" | ""),
+            _ => true,
+        }
+    }
 
     fn api(self) -> &'static str {
         match self {
@@ -49,6 +75,10 @@ impl SortBy {
             Self::DatePlayed => "DatePlayed,SortName",
             Self::PlayCount => "PlayCount,SortName",
             Self::Random => "Random",
+            Self::Album => "Album,ParentIndexNumber,IndexNumber,SortName",
+            Self::Artist => "AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName",
+            Self::Updated => "DateLastContentAdded,SortName",
+            Self::ParentalRating => "OfficialRating,SortName",
             Self::Track => "ParentIndexNumber,IndexNumber,SortName",
         }
     }
@@ -72,6 +102,16 @@ pub struct ItemQuery {
     pub letter: Option<char>,
     pub favorite: bool,
     pub played: Option<bool>,
+    /// Started but not finished.
+    pub started: bool,
+    pub tag: String,
+    /// `Continuing` or `Ended`.
+    pub status: &'static str,
+    pub min_rating: Option<u8>,
+    pub uhd: bool,
+    pub subtitles: bool,
+    /// Three-letter language of the sound.
+    pub language: String,
     pub person: String,
     pub studio: String,
     pub artist: String,
@@ -97,6 +137,13 @@ impl Default for ItemQuery {
             letter: None,
             favorite: false,
             played: None,
+            started: false,
+            tag: String::new(),
+            status: "",
+            min_rating: None,
+            uhd: false,
+            subtitles: false,
+            language: String::new(),
             person: String::new(),
             studio: String::new(),
             artist: String::new(),
@@ -118,6 +165,9 @@ impl ItemQuery {
         text("searchTerm", &self.search);
         text("genres", &self.genre);
         text("officialRatings", &self.rating);
+        text("tags", &self.tag);
+        text("seriesStatus", self.status);
+        text("audioLanguages", &self.language);
         text("personIds", &self.person);
         text("studioIds", &self.studio);
         text("artistIds", &self.artist);
@@ -132,6 +182,17 @@ impl ItemQuery {
         }
         if !self.count {
             q.push(("enableTotalRecordCount", "false".into()));
+        }
+        if let Some(r) = self.min_rating {
+            q.push(("minCommunityRating", r.to_string()));
+        }
+        for (key, on) in [("is4K", self.uhd), ("hasSubtitles", self.subtitles)] {
+            if on {
+                q.push((key, "true".into()));
+            }
+        }
+        if self.started {
+            q.push(("filters", "IsResumable".into()));
         }
         if self.favorite {
             q.push(("isFavorite", "true".into()));
@@ -206,6 +267,13 @@ impl Client {
     pub async fn resume(&self, limit: usize) -> Result<Vec<Item>> {
         let mut q = self.list_query(limit);
         q.push(("mediaTypes", "Video".into()));
+        Ok(self.get::<ItemList>("/UserItems/Resume", &q).await?.items)
+    }
+
+    /// Books, comics and audiobooks that were started.
+    pub async fn resume_reading(&self, limit: usize) -> Result<Vec<Item>> {
+        let mut q = self.list_query(limit);
+        q.push(("mediaTypes", "Audio,Book".into()));
         Ok(self.get::<ItemList>("/UserItems/Resume", &q).await?.items)
     }
 
@@ -351,7 +419,15 @@ impl Client {
             ("parentId", parent.to_owned()),
             ("includeItemTypes", kinds.to_owned()),
         ]);
-        self.get("/Items/Filters", &q).await
+        let mut filters: Filters = self.get("/Items/Filters", &q).await?;
+        // Newer servers also know the languages, in a query of their own that has other names for
+        // the rest. Without it there is just no language to pick.
+        if matches!(kinds, "Movie" | "Series" | "Episode")
+            && let Ok(more) = self.get::<Languages>("/Items/Filters2", &q).await
+        {
+            filters.audio_languages = more.audio_languages;
+        }
+        Ok(filters)
     }
 
     // --- User data ---
@@ -415,6 +491,27 @@ impl Client {
             None,
         )
         .await
+    }
+
+    /// Whether everybody on the server sees the playlist.
+    pub async fn playlist_public(&self, id: &str) -> Result<bool> {
+        let info: PlaylistInfo = self.get(&format!("/Playlists/{id}"), &[]).await?;
+        Ok(info.open_access)
+    }
+
+    pub async fn update_playlist(&self, id: &str, name: &str, public: bool) -> Result<()> {
+        let body = json!({ "Name": name, "IsPublic": public });
+        self.send(Method::POST, &format!("/Playlists/{id}"), &[], Some(body))
+            .await
+    }
+
+    /// Only for playlists and collections. Deleting anything else would delete media files.
+    pub async fn delete_list(&self, item: &Item) -> Result<()> {
+        if !matches!(item.kind, Kind::Playlist | Kind::BoxSet) {
+            return Err(Error::Forbidden);
+        }
+        self.send(Method::DELETE, &format!("/Items/{}", item.id), &[], None)
+            .await
     }
 
     pub async fn move_in_playlist(&self, playlist: &str, entry: &str, index: usize) -> Result<()> {

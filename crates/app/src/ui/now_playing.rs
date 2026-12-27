@@ -198,7 +198,7 @@ fn player(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
             }));
         }
         seek_bar(ui, pb, side);
-        ui.allocate_ui(vec2(250.0, 52.0), |ui| transport(ui, cx, pb, item));
+        ui.allocate_ui(vec2(296.0, 52.0), |ui| transport(ui, cx, pb, item));
     });
 }
 
@@ -263,6 +263,10 @@ pub fn transport(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
         if round(ui, glyph, tip, 38.0, pb.repeat != Repeat::Off).clicked() {
             pb.repeat = next;
         }
+        let moon = round(ui, icon::MOON, "Sleep timer", 38.0, pb.sleep.is_some());
+        super::motion::menu(&moon)
+            .width(210.0)
+            .show(|ui| super::video::sleep_choices(ui, pb));
         let fav = cx.data_of(item).is_favorite;
         if round(
             ui,

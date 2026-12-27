@@ -13,6 +13,7 @@ pub enum Error {
     Server(u16),
     Decode(String),
     NotJellyfin,
+    TooLarge,
     Playback(String),
     Refused(crate::Refusal),
 }
@@ -32,6 +33,7 @@ impl fmt::Display for Error {
             Self::Server(code) => write!(f, "The server reported an error ({code})."),
             Self::Decode(what) => write!(f, "The server sent an unexpected response ({what})."),
             Self::NotJellyfin => f.write_str("No Jellyfin server found at this address."),
+            Self::TooLarge => f.write_str("This file is too large to open here."),
             Self::Playback(why) => f.write_str(why),
             Self::Refused(why) => why.fmt(f),
         }
