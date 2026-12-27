@@ -1132,7 +1132,7 @@ impl App {
         if self.frames < SURE {
             self.frames += 1;
             if self.frames == SURE {
-                update::works();
+                update::works(self.updated == Some(true));
             }
             ctx.request_repaint();
         } else if matches!(self.gate, Gate::In(_)) {

@@ -66,7 +66,19 @@ jobs:
           public=$(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
           test "$public" = "$(tr -d '[:space:]' < assets/update.pub)" || { echo "::error::UPDATE_KEY doesn't belong to assets/update.pub"; exit 1; }
           cd release/dist
-          sha256sum --check --strict SHA256SUMS.txt
+          version="${GITHUB_REF_NAME#v}"
+          setup="GStream-${version}-setup-x64.exe"
+          portable="GStream-${version}-portable-x64.zip"
+          for asset in "$setup" "$portable"; do
+            test -f "$asset" && test ! -L "$asset" || { echo "::error::Missing or unsafe release asset: $asset"; exit 1; }
+          done
+          if [ -L SHA256SUMS.txt ] || { [ -e SHA256SUMS.txt ] && [ ! -f SHA256SUMS.txt ]; }; then
+            echo "::error::Unsafe checksum manifest"; exit 1
+          fi
+          unexpected=$(find . -mindepth 1 -maxdepth 1 ! -name "$setup" ! -name "$portable" ! -name SHA256SUMS.txt -print -quit)
+          test -z "$unexpected" || { echo "::error::Unexpected build artifact: $unexpected"; exit 1; }
+          # Ignore the manifest from the untrusted build job. Hash only these two exact release assets.
+          sha256sum -- "$setup" "$portable" > SHA256SUMS.txt
           openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
           test "$(stat -c %s SHA256SUMS.txt.sig)" = 64
       - name: Publish

@@ -564,12 +564,24 @@ pub fn settle() -> bool {
     true
 }
 
-/// Call once the window shows something after an update. Tells the helper and cleans up after it.
-pub fn works() {
+/// Writes the marker only after a successful update; otherwise the rollback backup must survive.
+fn signal_working(dir: &Path, succeeded: bool) -> bool {
+    if !succeeded || !dir.is_dir() {
+        return false;
+    }
+    fs::File::create(dir.join("works"))
+        .and_then(|mut f| f.write_all(b"1"))
+        .is_ok()
+}
+
+/// Call once the window shows something after an update. Only success permits cleanup.
+pub fn works(succeeded: bool) {
     let Some(dir) = home().map(|h| h.join(DIR)).filter(|d| d.is_dir()) else {
         return;
     };
-    let _ = fs::File::create(dir.join("works")).and_then(|mut f| f.write_all(b"1"));
+    if !signal_working(&dir, succeeded) {
+        return;
+    }
     std::thread::spawn(move || {
         for _ in 0..60 {
             std::thread::sleep(Duration::from_millis(500));
@@ -707,6 +719,26 @@ mod tests {
         assert!(swap(&home).is_err());
         assert_eq!(read(&home, "GStream.exe"), "1");
         assert!(!home.join(".update/swapping").exists());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn failed_update_keeps_rollback_backup() {
+        let home = folder("failed-update");
+        let dir = home.join(DIR);
+        write(
+            &home,
+            &[
+                (".update/old/GStream.exe", "old"),
+                (".update/new/GStream.exe", "new"),
+                (".update/swapping", ""),
+            ],
+        );
+
+        assert!(!signal_working(&dir, false));
+        assert!(!dir.join("works").exists());
+        assert_eq!(read(&dir, "old/GStream.exe"), "old");
+        assert!(dir.join("swapping").is_file());
         fs::remove_dir_all(home).unwrap();
     }
 
