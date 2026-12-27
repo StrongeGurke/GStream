@@ -346,8 +346,11 @@ impl Live {
                             side.left_center() + vec2(28.0, 0.0),
                             vec2(38.0, 38.0),
                         );
-                        cx.images
-                            .paint(&p, cx.client, logo, ch.poster().as_ref(), 8.0);
+                        let art = ch.poster();
+                        if !cx.images.paint(&p, cx.client, logo, art.as_ref(), 8.0) {
+                            let glyph = w::glyph_of(ch.kind);
+                            symbol::paint(&p, logo.center(), glyph, regular(18.0), FAINT);
+                        }
                         line(
                             &p,
                             side.min + vec2(56.0, 10.0),

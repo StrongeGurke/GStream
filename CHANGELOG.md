@@ -9,6 +9,10 @@
 - Interlaced broadcasts are deinterlaced to their full frame rate
 - Live TV says when a tuner delivers no picture, and a failure no longer hides in the mini player
 
+**Tor and Discord**
+- Tor mode: everything GStream loads goes through the Tor network, including films, pictures and redirects. With a kill switch, a check that Tor really works, and no changes to Windows or other programs
+- Discord status for movies, series, music and live TV, with own texts, templates, covers, links and a preview. Off by default, needs your own application ID. Titles, details and whole libraries can stay private
+
 **New**
 - German, French and Spanish interface. New installations follow Windows
 - PDF books and CBR comics
@@ -17,6 +21,9 @@
 - Playback progress on the taskbar button
 
 **Fixed**
+- Every symbol is centered by its real shape, at any scale
+- A second subtitle track that fails no longer takes the main one with it
+- The server analysis checks whether you can seek in repackaged files
 - The player stayed open after the last title of a watch-together group
 - Creating a watch-together group emptied the queue, so there was nothing to share
 

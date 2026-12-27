@@ -8,6 +8,7 @@ use gstream_api::{Conversion, DeviceInfo, SortBy};
 use gstream_player::{PlayerOptions, Quality};
 use serde::{Deserialize, Serialize};
 
+use crate::presence::Discord;
 use crate::ui::equalizer::Preset;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -39,7 +40,7 @@ pub struct Config {
     /// Index into `accounts` to sign in with on start.
     pub active: Option<usize>,
     pub tor: crate::tor::TorMode,
-    pub discord: crate::presence::Discord,
+    pub discord: Discord,
     pub player: PlayerOptions,
     /// Equalizer presets of the user.
     pub presets: Vec<Preset>,
@@ -302,7 +303,7 @@ impl Config {
         let _ = std::fs::remove_dir(dir("LOCALAPPDATA"));
     }
 
-    /// Everything but accounts, language and own presets goes back to its default.
+    /// Everything but accounts, language and what the user made goes back to its default.
     pub fn reset_choices(&mut self) {
         *self = Self {
             device_id: std::mem::take(&mut self.device_id),
@@ -312,6 +313,12 @@ impl Config {
             language: self.language,
             // Must never go online directly just because of this.
             tor: self.tor.clone(),
+            // Off like at the start, but with the own templates and everything that was private.
+            discord: Discord {
+                enabled: false,
+                template: Discord::default().template,
+                ..std::mem::take(&mut self.discord)
+            },
             ..Self::default()
         };
     }
@@ -387,8 +394,11 @@ mod tests {
         );
         assert!(!Config::parse(b"{\"volume\": tr").tor.enabled);
         c.volume = 3.0;
+        c.discord.enabled = true;
+        c.discord.privacy.libraries.insert("private".into());
         c.reset_choices();
         assert!(c.tor.enabled && c.volume == 100.0);
+        assert!(!c.discord.enabled && c.discord.privacy.libraries.len() == 1);
     }
 
     #[test]

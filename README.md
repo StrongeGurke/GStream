@@ -61,6 +61,10 @@ download with `SHA256SUMS.txt` in the release.
 - English, German, French and Spanish
 - Several servers and accounts
 
+**Private if you want**
+- **Tor mode** sends everything GStream loads through the Tor network, films included. A kill switch keeps it offline while Tor doesn't work. Other programs aren't touched
+- **Discord status** with your own texts, templates and covers. Off by default, never with your server's address
+
 **Light on your PC**
 - No drawing while nothing moves, no background service
 - Artwork leaves memory when the window is hidden, the player when nothing plays
@@ -95,7 +99,8 @@ not been tested yet, and neither have HDR displays. Live TV was tested with an e
 ## Privacy
 
 GStream talks to your Jellyfin server and, if update checks are on, to the GitHub releases API. There is no
-telemetry. Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
+telemetry. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
+handed to the Discord app on your PC, if you turn it on. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
 are not stored.
 
 Settings are in `%APPDATA%\GStream`, image cache and log in `%LOCALAPPDATA%\GStream`.
@@ -106,7 +111,7 @@ see it before you share it.
 
 ## Build
 
-You need [Rust](https://rustup.rs) 1.95 or later.
+You need [Rust](https://rustup.rs) 1.96 or later and a C compiler, which the Visual Studio build tools include.
 
 ```powershell
 ./scripts/fetch-mpv.ps1        # pinned libmpv, checksum verified

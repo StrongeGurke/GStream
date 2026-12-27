@@ -151,6 +151,21 @@ impl Data {
                 }
             },
         );
+        if used.is_some_and(|u| u.tor > 0) {
+            row(
+                ui,
+                &tr_with("Tor  ·  {size}", &[("size", &(size(|u| u.tor)))]),
+                tr("Its list of relays, so it starts faster. Nothing about you or your server."),
+                |ui| {
+                    // In use otherwise.
+                    let off = crate::tor::status() == gstream_tor::Status::Off;
+                    if off && pill(ui, icon::TRASH, tr("Clear"), false).clicked() {
+                        let _ = std::fs::remove_dir_all(crate::config::tor_dir());
+                        self.usage = Load::Idle;
+                    }
+                },
+            );
+        }
         row(
             ui,
             &tr_with("Settings  ·  {size}", &[("size", &(size(|u| u.settings)))]),
