@@ -133,7 +133,8 @@ impl Home {
             self.hero_since = now;
         }
         let visible = ui.is_rect_visible(rect);
-        if visible && items.len() > 1 && !cx.cfg.reduce_motion && cx.playing.is_none() {
+        let focused = ui.input(|i| i.focused);
+        if visible && focused && items.len() > 1 && !cx.cfg.reduce_motion && cx.playing.is_none() {
             // Don't switch while the user reads or aims at a button.
             if area.contains_pointer() {
                 self.hero_since = self.hero_since.max(now - ROTATE + 3.0);

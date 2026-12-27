@@ -461,7 +461,8 @@ pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
         .collect();
     p.circle_stroke(center, radius, Stroke::new(2.6, alpha(color, 0.12)));
     p.add(Shape::line(points, Stroke::new(2.6, color)));
-    p.ctx().request_repaint();
+    p.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(16));
 }
 
 pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
@@ -1138,6 +1139,8 @@ impl Row<'_> {
 
 /// Little animated bars: "this is playing".
 pub fn equalizer(p: &Painter, center: Pos2, color: Color32, moving: bool) {
+    // Not worth a single frame while the user looks at another window.
+    let moving = moving && p.ctx().input(|i| i.focused);
     let time = p.ctx().input(|i| i.time) as f32;
     for i in 0..4 {
         let phase = i as f32 * 1.7;
@@ -1156,7 +1159,7 @@ pub fn equalizer(p: &Painter, center: Pos2, color: Color32, moving: bool) {
     }
     if moving {
         p.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+            .request_repaint_after(std::time::Duration::from_millis(66));
     }
 }
 

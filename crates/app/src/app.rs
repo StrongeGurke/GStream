@@ -69,6 +69,10 @@ pub struct App {
     media_shown: (String, bool, i64),
     update: Load<Option<(String, String)>>,
     update_asked: bool,
+    /// Since when nobody can see the window.
+    hidden_since: Option<Instant>,
+    /// Hidden for long enough that memory was given back.
+    asleep: bool,
     #[cfg(debug_assertions)]
     driver: crate::drive::Driver,
 }
@@ -146,6 +150,8 @@ impl App {
             media_shown: Default::default(),
             update,
             update_asked: false,
+            hidden_since: None,
+            asleep: false,
             #[cfg(debug_assertions)]
             driver: crate::drive::Driver::new(&ctx),
         };
@@ -722,7 +728,38 @@ impl App {
         self.run(&ctx, session);
     }
 
+    /// Gives back what isn't needed right now. Uses real time, egui's clock stops while hidden.
+    fn save_resources(&mut self, ctx: &egui::Context) {
+        const SLEEP_AFTER: Duration = Duration::from_secs(8);
+        let mut again: Option<Duration> = self.pb.rest();
+        if ctx.input(|i| i.viewport().visible()) == Some(false) {
+            let since = self.hidden_since.get_or_insert_with(Instant::now).elapsed();
+            if !self.asleep && since >= SLEEP_AFTER {
+                self.asleep = true;
+                self.images.release();
+                // Textures are freed by painting, so paint one last, empty frame.
+                ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+            } else if !self.asleep {
+                let left = SLEEP_AFTER - since;
+                again = Some(again.map_or(left, |a| a.min(left)));
+            }
+            system::efficiency(self.asleep && self.pb.current.is_none());
+        } else {
+            self.hidden_since = None;
+            self.asleep = false;
+            system::efficiency(false);
+            if let Some(s) = self.images.trim(ctx.input(|i| i.time)) {
+                let s = Duration::from_secs_f64(s);
+                again = Some(again.map_or(s, |a| a.min(s)));
+            }
+        }
+        if let Some(d) = again {
+            ctx.request_repaint_after(d + Duration::from_millis(50));
+        }
+    }
+
     fn housekeeping(&mut self, ctx: &egui::Context) {
+        self.save_resources(ctx);
         if let Some(r) = self.update.take() {
             let asked = std::mem::take(&mut self.update_asked);
             match r {
@@ -789,7 +826,12 @@ impl eframe::App for App {
     }
 
     #[cfg(debug_assertions)]
-    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if log::log_enabled!(log::Level::Trace) {
+            for c in ctx.repaint_causes() {
+                log::trace!("repaint {c}");
+            }
+        }
         self.driver.feed(input);
     }
 
@@ -804,6 +846,10 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        if self.asleep {
+            ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+            return;
+        }
         let ctx = ui.ctx().clone();
         self.images.begin_frame(ctx.input(|i| i.time));
         // Taken out so that the session and the rest of the app can be borrowed side by side.

@@ -610,7 +610,7 @@ impl Island {
             )));
         transport(&mut controls, cx, pb, &item);
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(250));
+            .request_repaint_after(std::time::Duration::from_millis(500));
     }
 
     fn search_field(&mut self, ui: &mut Ui, cx: &mut Cx) {

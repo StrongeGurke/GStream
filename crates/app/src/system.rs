@@ -38,3 +38,40 @@ pub fn black_frame(hwnd: *mut c_void) {
         unsafe { DwmSetWindowAttribute(hwnd, attribute, (&raw const value).cast(), 4) };
     }
 }
+
+/// Asks Windows to run the process at its most efficient, slower clock speed ("EcoQoS").
+pub fn efficiency(on: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+        ProcessPowerThrottling, SetProcessInformation,
+    };
+    static CURRENT: AtomicBool = AtomicBool::new(false);
+    if CURRENT.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        // Control mask 0 hands the decision back to Windows.
+        ControlMask: if on {
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
+        StateMask: if on {
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
+    };
+    // SAFETY: the struct matches the information class and its size.
+    unsafe {
+        SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            (&raw const state).cast(),
+            size_of_val(&state) as u32,
+        )
+    };
+}

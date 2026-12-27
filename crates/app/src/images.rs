@@ -17,7 +17,10 @@ use tokio::sync::Semaphore;
 use crate::task::Rt;
 use crate::theme;
 
-const MEMORY_BUDGET: usize = 220 << 20;
+const MEMORY_BUDGET: usize = 160 << 20;
+/// What stays when artwork has not been on screen for a while.
+const MEMORY_REST: usize = 48 << 20;
+const STALE: f64 = 30.0;
 const DISK_BUDGET: u64 = 400 << 20;
 const WIDTHS: [u32; 7] = [120, 240, 360, 540, 800, 1280, 1920];
 
@@ -81,7 +84,29 @@ impl Images {
         }
     }
 
+    /// Releases artwork that hasn't been shown for a while. Returns when to look again.
+    pub fn trim(&mut self, now: f64) -> Option<f64> {
+        self.now = now;
+        let total = self.shrink(MEMORY_REST, STALE);
+        (total > MEMORY_REST).then_some(STALE)
+    }
+
+    /// Releases everything, for a window nobody sees.
+    pub fn release(&mut self) {
+        self.entries
+            .retain(|_, e| matches!(e.slot, Slot::Loading | Slot::Failed { .. }));
+        self.blurs.clear();
+    }
+
     fn evict(&mut self) {
+        self.shrink(MEMORY_BUDGET, 2.0);
+        if self.blurs.len() > 400 {
+            self.blurs.clear();
+        }
+    }
+
+    /// Drops the longest unused textures until `budget` fits, sparing recently used ones.
+    fn shrink(&mut self, budget: usize, unused_for: f64) -> usize {
         let size = |e: &Entry| {
             if let Slot::Ready { tex, .. } = &e.slot {
                 tex.byte_size()
@@ -90,27 +115,25 @@ impl Images {
             }
         };
         let mut total: usize = self.entries.values().map(size).sum();
-        if total <= MEMORY_BUDGET {
-            return;
+        if total <= budget {
+            return total;
         }
         let mut old: Vec<_> = self
             .entries
             .iter()
-            .filter(|(_, e)| e.used < self.now - 2.0)
+            .filter(|(_, e)| e.used < self.now - unused_for)
             .map(|(k, e)| (e.used, k.clone()))
             .collect();
         old.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, key) in old {
-            if total <= MEMORY_BUDGET * 3 / 4 {
+            if total <= budget * 3 / 4 {
                 break;
             }
             if let Some(e) = self.entries.remove(&key) {
                 total -= size(&e);
             }
         }
-        if self.blurs.len() > 2000 {
-            self.blurs.clear();
-        }
+        total
     }
 
     pub fn clear_disk(&self) {

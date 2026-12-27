@@ -18,6 +18,7 @@ mod theme;
 mod ui;
 
 use eframe::egui;
+use eframe::egui_wgpu::{self, wgpu};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub const MIN_SIZE: [f32; 2] = [760.0, 520.0];
@@ -51,6 +52,17 @@ fn main() -> eframe::Result {
     };
     // The UI is composited above the native video surface, see docs/decisions/0001-stack.md.
     options.wgpu_options.present_above_child_windows = true;
+    if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        // The other backends would only load more drivers.
+        setup.instance_descriptor.backends = wgpu::Backends::DX12;
+        // On laptops that is the GPU the display hangs on; drawing the UI is no work for it.
+        setup.power_preference = wgpu::PowerPreference::LowPower;
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |a| wgpu::DeviceDescriptor {
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..base(a)
+        });
+    }
     let result = eframe::run_native(
         "GStream",
         options,

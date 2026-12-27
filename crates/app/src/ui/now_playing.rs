@@ -43,7 +43,7 @@ impl NowPlaying {
             ));
         }
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(250));
+            .request_repaint_after(std::time::Duration::from_millis(500));
 
         let wide = rect.width() > 900.0;
         let body = rect

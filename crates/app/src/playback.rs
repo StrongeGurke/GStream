@@ -89,6 +89,8 @@ pub struct Playback {
     /// schedule for everybody, us included.
     pub group: Option<Client>,
     last_report: Instant,
+    /// The engine is kept for a moment, then its memory is worth more.
+    idle_since: Option<Instant>,
     last_paused: bool,
     notices: Vec<Notice>,
 }
@@ -113,6 +115,7 @@ impl Playback {
             playlist_item: None,
             group: None,
             last_report: Instant::now(),
+            idle_since: None,
             last_paused: false,
             notices: Vec::new(),
         }
@@ -299,6 +302,22 @@ impl Playback {
     }
 
     // --- Per frame ---
+
+    /// Shuts the engine down after a while without playback. Returns when to look again.
+    pub fn rest(&mut self) -> Option<Duration> {
+        const KEEP: Duration = Duration::from_secs(30);
+        if self.player.is_none() || self.current.is_some() {
+            self.idle_since = None;
+            return None;
+        }
+        let left = KEEP.checked_sub(self.idle_since.get_or_insert_with(Instant::now).elapsed());
+        if left.is_none() {
+            self.player = None;
+            self.host = None;
+            self.idle_since = None;
+        }
+        left
+    }
 
     pub fn tick(&mut self, client: &Client, cfg: &mut Config) -> Vec<Notice> {
         match self.opening.take() {

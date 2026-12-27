@@ -4,12 +4,16 @@
 //! `click X Y`, `move X Y`, `down X Y`, `up X Y`, `right X Y`, `wheel DY`, `type TEXT`,
 //! `key [ctrl+|alt+|shift+]NAME`. Coordinates are UI points.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use eframe::egui::{
     Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, RawInput, TouchPhase, pos2, vec2,
 };
+
+/// Drawn frames, written to the file `frames` for `scripts/perf.ps1`.
+static FRAMES: AtomicU64 = AtomicU64::new(0);
 
 pub struct Driver(Option<Receiver<Vec<Event>>>);
 
@@ -27,7 +31,9 @@ impl Driver {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let mut done = 0;
+            let frames = std::path::Path::new(&path).with_file_name("frames");
             loop {
+                let _ = std::fs::write(&frames, FRAMES.load(Ordering::Relaxed).to_string());
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
                 for line in text.lines().skip(done) {
                     done += 1;
@@ -47,6 +53,7 @@ impl Driver {
 
     /// One step per frame, like real input.
     pub fn feed(&self, input: &mut RawInput) {
+        FRAMES.fetch_add(1, Ordering::Relaxed);
         if let Some(events) = self.0.as_ref().and_then(|rx| rx.try_recv().ok()) {
             input.focused = true;
             input.events.extend(events);

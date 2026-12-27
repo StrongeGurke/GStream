@@ -173,7 +173,7 @@ impl VideoUi {
         ));
         if awake {
             // Visible: keep the clock moving and wake up in time to hide.
-            ui.ctx().request_repaint_after(Duration::from_millis(200));
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
         } else {
             if surface.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
