@@ -10,6 +10,7 @@ use gstream_api::Error;
 use gstream_api::models::{Item, Kind, UserData};
 use std::sync::Arc;
 
+use super::motion;
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::theme::{
     self, ACCENT, FAINT, HOVER, LINE, MUTED, RAISED, RED, TEXT, alpha, display, filled, regular,
@@ -366,11 +367,6 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Drop-down below a button.
-pub fn menu(button: &Response) -> egui::Popup<'_> {
-    egui::Popup::menu(button).width(250.0).gap(6.0)
-}
-
 /// Menu entry with an icon.
 pub fn entry(ui: &mut Ui, glyph: &str, text: &str) -> bool {
     choice(ui, glyph, text, false)
@@ -525,7 +521,11 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
     let (title, sub) = labels(item);
     let still = Rect::from_min_size(rect.min, image_size);
     let hover = r.hovered() || r.has_focus();
-    let t = theme::ease_out(ui.ctx().animate_bool_with_time(r.id, hover, 0.18));
+    let t = theme::ease_out(ui.ctx().animate_bool_with_time(
+        r.id,
+        hover,
+        crate::ui::motion::secs(0.18),
+    ));
     let image_rect = still.expand(t * width * 0.018);
     let round = item.kind == Kind::MusicArtist || item.kind == Kind::Person;
     let radius = if round {
@@ -622,7 +622,7 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
     } else if r.clicked() {
         activate(cx, item);
     }
-    r.context_menu(|ui| item_menu(ui, cx, item));
+    motion::context_menu(&r).show(|ui| item_menu(ui, cx, item));
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -1161,7 +1161,7 @@ impl Row<'_> {
         }
         focus_ring(&p, &r, rect.shrink(3.0), 10.0);
         info(&r, &format!("{} {}", self.item.name, self.sub));
-        r.context_menu(|ui| item_menu(ui, cx, self.item));
+        motion::context_menu(&r).show(|ui| item_menu(ui, cx, self.item));
         r.on_hover_cursor(CursorIcon::PointingHand)
     }
 }

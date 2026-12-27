@@ -171,7 +171,7 @@ impl VideoUi {
         let t = theme::ease_out(ui.ctx().animate_bool_with_time(
             ui.scope_id().with("controls"),
             awake,
-            0.22,
+            crate::ui::motion::secs(0.22),
         ));
         if awake {
             // Visible: keep the clock moving and wake up in time to hide.
@@ -570,18 +570,18 @@ impl VideoUi {
                     40.0,
                     true,
                 );
-                self.menu_open |= crate::ui::widgets::menu(&r)
+                self.menu_open |= super::motion::menu(&r)
                     .width(280.0)
                     .show(|ui| self.settings_menu(ui, cx, pb))
                     .is_some();
                 let r = round(ui, icon::WAVEFORM, "Audio (A)", 40.0, true);
-                self.menu_open |= crate::ui::widgets::menu(&r)
+                self.menu_open |= super::motion::menu(&r)
                     .width(280.0)
                     .show(|ui| self.audio_menu(ui, cx, pb))
                     .is_some();
                 let on = pb.current.as_ref().is_some_and(|c| c.sub.is_some());
                 let r = round(ui, icon::SUBTITLES, "Subtitles (C)", 40.0, on);
-                self.menu_open |= crate::ui::widgets::menu(&r)
+                self.menu_open |= super::motion::menu(&r)
                     .width(280.0)
                     .show(|ui| self.sub_menu(ui, cx, pb))
                     .is_some();

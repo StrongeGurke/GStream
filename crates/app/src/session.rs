@@ -55,6 +55,8 @@ pub struct Session {
     pages: Vec<Page>,
     next_id: u64,
     shown_since: f64,
+    shown_from: eframe::egui::Vec2,
+    depth: usize,
     shown: u64,
     data: HashMap<String, UserData>,
     epoch: u64,
@@ -96,6 +98,8 @@ impl Session {
             pages: Vec::new(),
             next_id: 0,
             shown_since: 0.0,
+            shown_from: eframe::egui::Vec2::ZERO,
+            depth: 0,
             shown: 0,
             data: HashMap::new(),
             epoch: 0,
@@ -296,6 +300,14 @@ impl Session {
         let now = ui.input(|i| i.time);
         if self.shown != page.id {
             self.shown = page.id;
+            // Deeper pages come from the right, going back reveals the previous one from the left.
+            let depth = self.pages.len();
+            self.shown_from = match depth.cmp(&self.depth) {
+                std::cmp::Ordering::Greater => vec2(34.0, 0.0),
+                std::cmp::Ordering::Less => vec2(-34.0, 0.0),
+                std::cmp::Ordering::Equal => vec2(0.0, 18.0),
+            };
+            self.depth = depth;
             self.shown_since = now;
             // Text fields and buttons of the previous page must not keep the keyboard.
             if !matches!(page.view, View::Search(_)) {
@@ -314,8 +326,8 @@ impl Session {
         if t < 1.0 {
             ui.ctx().request_repaint();
         }
-        // New pages rise into place while fading in.
-        let rect = ui.max_rect().translate(vec2(0.0, (1.0 - t) * 18.0));
+        // New pages float into place while fading in.
+        let rect = ui.max_rect().translate(self.shown_from * (1.0 - t));
         let mut body = ui.new_child(UiBuilder::new().id_salt(("page", page.id)).max_rect(rect));
         body.set_opacity(t);
         let playing = pb.current.as_ref().map(|c| c.item.id.clone());

@@ -9,6 +9,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::models::{Filters, Item, ItemList, Kind};
 use gstream_api::{ItemQuery, SortBy};
 
+use super::motion;
 use super::widgets::{self as w, Art, Row, chip, empty, failed, grid, page_title, pill, spinner};
 use crate::cx::{Action, Cx, Route};
 use crate::task::Load;
@@ -314,28 +315,31 @@ impl Library {
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     self.header(ui, cx, paged);
                     ui.add_space(12.0);
-                    if let Some(e) = &error {
-                        if failed(ui, e) {
-                            self.reset();
-                        }
-                    } else if paged {
-                        self.paged(ui, cx);
-                    } else if let Some(items) = self.simple.ready() {
-                        if items.is_empty() {
-                            empty(
-                                ui,
-                                icon::TRAY,
-                                "Nothing here yet",
-                                "New content shows up automatically.",
-                            );
-                        } else if source == Source::Genres {
-                            genres(ui, cx, items, &self.query.parent, self.music);
+                    let key = (&self.title.clone(), self.tab, self.generation);
+                    motion::fresh(ui, "library", key, vec2(0.0, 16.0), |ui| {
+                        if let Some(e) = &error {
+                            if failed(ui, e) {
+                                self.reset();
+                            }
+                        } else if paged {
+                            self.paged(ui, cx);
+                        } else if let Some(items) = self.simple.ready() {
+                            if items.is_empty() {
+                                empty(
+                                    ui,
+                                    icon::TRAY,
+                                    "Nothing here yet",
+                                    "New content shows up automatically.",
+                                );
+                            } else if source == Source::Genres {
+                                genres(ui, cx, items, &self.query.parent, self.music);
+                            } else {
+                                grid(ui, cx, items.len(), Art::Wide, |i| items.get(i), |_| {});
+                            }
                         } else {
-                            grid(ui, cx, items.len(), Art::Wide, |i| items.get(i), |_| {});
+                            spinner(ui);
                         }
-                    } else {
-                        spinner(ui);
-                    }
+                    });
                 });
                 super::widgets::page_end(ui);
             });
@@ -358,13 +362,14 @@ impl Library {
         });
         ui.horizontal_wrapped(|ui| {
             if self.tabs.len() > 1 {
-                for i in 0..self.tabs.len() {
-                    if chip(ui, self.tabs[i].name, i == self.tab).clicked() && i != self.tab {
-                        self.tab = i;
-                        self.query = self.tabs[i].query.clone();
-                        self.filters = Load::Idle;
-                        self.reset();
-                    }
+                let names: Vec<(usize, &str)> =
+                    self.tabs.iter().map(|t| t.name).enumerate().collect();
+                let mut tab = self.tab;
+                if motion::tabs_in_row(ui, ("library", &self.title), &mut tab, &names) {
+                    self.tab = tab;
+                    self.query = self.tabs[tab].query.clone();
+                    self.filters = Load::Idle;
+                    self.reset();
                 }
                 ui.add_space(14.0);
             }
@@ -385,7 +390,7 @@ impl Library {
         } else {
             icon::SORT_ASCENDING
         };
-        crate::ui::widgets::menu(&chip(ui, &format!("{arrow}  {current}"), false)).show(|ui| {
+        motion::menu(&chip(ui, &format!("{arrow}  {current}"), false)).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (sort, name) in SortBy::MENU {
                 if w::choice(ui, "", name, sort == self.query.sort) {
@@ -433,7 +438,7 @@ impl Library {
                 .fetch(async move { client.filters(&parent, kinds).await });
         }
         self.filters.poll();
-        crate::ui::widgets::menu(&button)
+        motion::menu(&button)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .width(420.0)
             .show(|ui| {

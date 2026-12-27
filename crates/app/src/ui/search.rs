@@ -84,7 +84,11 @@ impl Search {
                     let items = &self.groups[n];
                     // Rows fade in as they arrive.
                     let id = Id::unique(("search-row", *title));
-                    let k = ui.ctx().animate_bool_with_time(id, !items.is_empty(), 0.18);
+                    let k = ui.ctx().animate_bool_with_time(
+                        id,
+                        !items.is_empty(),
+                        crate::ui::motion::secs(0.18),
+                    );
                     if !items.is_empty() {
                         ui.scope(|ui| {
                             ui.multiply_opacity(k.max(0.05));

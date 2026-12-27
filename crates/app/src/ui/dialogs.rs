@@ -1,20 +1,22 @@
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, Key, RichText, ScrollArea, Ui};
+use eframe::egui::{self, Key, RichText, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, RemoteSubtitle, Session, SyncGroup};
 use gstream_api::{Error, ItemQuery};
 
+use super::motion::Sheet;
 use super::privacy;
 use super::widgets::{self as w, chip, entry, input, labels, pill, round};
 use crate::cx::{Action, Cx, Dialog};
 use crate::playback::Playback;
 use crate::sync::Sync;
 use crate::task::Load;
-use crate::theme::{self, MUTED, RED, TEXT, display, regular, semibold};
+use crate::theme::{MUTED, RED, TEXT, display, regular, semibold};
 
 pub struct DialogState {
     kind: Dialog,
+    sheet: Sheet,
     text: String,
     lists: Load<Vec<Item>>,
     sessions: Load<Vec<Session>>,
@@ -43,6 +45,7 @@ impl DialogState {
     pub fn new(kind: Dialog) -> Self {
         Self {
             kind,
+            sheet: Sheet::default(),
             text: String::new(),
             lists: Load::Idle,
             sessions: Load::Idle,
@@ -63,36 +66,42 @@ impl DialogState {
         pb: &mut Playback,
         sync: &Sync,
     ) -> Step {
-        let frame = egui::Frame::NONE
-            .fill(theme::SURFACE)
-            .corner_radius(28.0)
-            .stroke(egui::Stroke::new(1.0, theme::LINE))
-            .inner_margin(egui::Margin::same(26));
         let mut close = false;
-        let modal = egui::Modal::new(egui::Id::unique("dialog"))
-            .frame(frame)
-            .backdrop_color(Color32::from_black_alpha(170))
-            .show(ctx, |ui| {
-                let wide = matches!(
-                    self.kind,
-                    Dialog::Overview(..) | Dialog::Shortcuts | Dialog::Report(_)
-                );
-                ui.set_width(
-                    if wide { 600.0_f32 } else { 430.0 }.min(ctx.content_rect().width() - 90.0),
-                );
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(self.title()).font(display(21.0)));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        close = round(ui, icon::X, "Close (Esc)", 34.0, false).clicked();
-                    });
+        let mut sheet = std::mem::take(&mut self.sheet);
+        let shown = sheet.show(ctx, "dialog", |ui| {
+            let wide = matches!(
+                self.kind,
+                Dialog::Overview(..) | Dialog::Shortcuts | Dialog::Report(_)
+            );
+            ui.set_width(
+                if wide { 600.0_f32 } else { 430.0 }.min(ctx.content_rect().width() - 90.0),
+            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(self.title()).font(display(21.0)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    close = round(ui, icon::X, "Close (Esc)", 34.0, false).clicked();
                 });
-                ui.add_space(6.0);
-                self.content(ui, cx, pb, sync)
             });
-        if matches!(modal.inner, Step::Open) && (close || modal.should_close()) {
+            ui.add_space(6.0);
+            self.content(ui, cx, pb, sync)
+        });
+        self.sheet = sheet;
+        if shown.gone {
             return Step::Close;
         }
-        modal.inner
+        if close || shown.dismissed {
+            self.close();
+        }
+        shown.inner
+    }
+
+    /// Shrinks away; `show` reports the end.
+    pub fn close(&mut self) {
+        self.sheet.closing = true;
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.sheet.closing
     }
 
     /// Everything below the title.

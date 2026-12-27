@@ -301,9 +301,11 @@ impl Island {
 
     fn quick_settings(&mut self, ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing.y = 8.0;
-        let open = ui
-            .ctx()
-            .animate_bool_with_time(egui::Id::unique("quick-open"), self.quick, 0.2);
+        let open = ui.ctx().animate_bool_with_time(
+            egui::Id::unique("quick-open"),
+            self.quick,
+            crate::ui::motion::secs(0.2),
+        );
         if row_button(ui, 42.0, "Quick settings", |p, r, _| {
             for (x, glyph) in [
                 (r.left() + 27.0, icon::SLIDERS_HORIZONTAL),
@@ -515,9 +517,11 @@ impl Island {
             });
         });
         if self.queue {
-            let open =
-                ui.ctx()
-                    .animate_bool_with_time(egui::Id::unique("queue-open"), self.queue, 0.25);
+            let open = ui.ctx().animate_bool_with_time(
+                egui::Id::unique("queue-open"),
+                self.queue,
+                crate::ui::motion::secs(0.25),
+            );
             ui.add_space(6.0);
             let room = (ui.ctx().content_rect().height() - 330.0).clamp(120.0, 300.0);
             let room = room.min(pb.queue.len() as f32 * 60.0 + 40.0);
@@ -531,8 +535,11 @@ impl Island {
             list.multiply_opacity(open);
             queue(&mut list, cx, pb);
         } else {
-            ui.ctx()
-                .animate_bool_with_time(egui::Id::unique("queue-open"), false, 0.0);
+            ui.ctx().animate_bool_with_time(
+                egui::Id::unique("queue-open"),
+                false,
+                crate::ui::motion::secs(0.0),
+            );
         }
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(500));

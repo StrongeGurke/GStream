@@ -6,6 +6,7 @@ use gstream_api::models::{Item, Kind, MediaSource};
 use gstream_api::{ItemQuery, SortBy, from_ticks};
 
 use super::home::{facts, scrim};
+use super::motion;
 use super::widgets::{
     self as w, Art, Row, card, carousel, chip, clock, empty, failed, focus_ring, grid, heading,
     layout, line, pill, round, runtime, shadowed, shelf, spinner,
@@ -453,15 +454,13 @@ impl Detail {
                 .media_sources
                 .get(self.version)
                 .map_or("Version", |s| s.name.as_str());
-            crate::ui::widgets::menu(&chip(ui, &format!("{}  {name}", icon::STACK), false)).show(
-                |ui| {
-                    for (i, s) in item.media_sources.iter().enumerate() {
-                        if w::choice(ui, "", &s.name, i == self.version) {
-                            self.version = i;
-                        }
+            motion::menu(&chip(ui, &format!("{}  {name}", icon::STACK), false)).show(|ui| {
+                for (i, s) in item.media_sources.iter().enumerate() {
+                    if w::choice(ui, "", &s.name, i == self.version) {
+                        self.version = i;
                     }
-                },
-            );
+                }
+            });
         }
         if let Some(t) = item.remote_trailers.first()
             && self.trailers.ready().is_none_or(Vec::is_empty)
@@ -488,7 +487,7 @@ impl Detail {
             cx.act(Action::Favorite(item.clone(), !data.is_favorite));
         }
         let more = round(ui, icon::DOTS_THREE, "More options", 42.0, false);
-        crate::ui::widgets::menu(&more).show(|ui| {
+        motion::menu(&more).show(|ui| {
             w::item_menu(ui, cx, item);
             let p = &cx.me.policy;
             if (p.is_administrator || p.enable_subtitle_management)
@@ -509,13 +508,19 @@ impl Detail {
         let mut pick = None;
         margin(ui, |ui| {
             if let Some(seasons) = self.seasons.ready() {
-                ui.horizontal_wrapped(|ui| {
-                    for s in seasons {
-                        if chip(ui, &s.name, self.season.as_ref() == Some(&s.id)).clicked() {
-                            pick = Some(s.id.clone());
-                        }
-                    }
-                });
+                let names: Vec<(Option<String>, &str)> = seasons
+                    .iter()
+                    .map(|s| (Some(s.id.clone()), s.name.as_str()))
+                    .collect();
+                let mut season = self.season.clone();
+                if motion::tabs(
+                    ui,
+                    ("seasons", names.first().and_then(|n| n.0.clone())),
+                    &mut season,
+                    &names,
+                ) {
+                    pick = season;
+                }
                 ui.add_space(6.0);
             }
             match &self.children {
@@ -528,9 +533,11 @@ impl Detail {
                     );
                 }
                 Load::Ready(list) => {
-                    for e in list {
-                        episode_row(ui, cx, e);
-                    }
+                    motion::fresh(ui, "episodes", &self.season, vec2(0.0, 16.0), |ui| {
+                        for e in list {
+                            episode_row(ui, cx, e);
+                        }
+                    });
                 }
                 Load::Failed(e) => w::wrapped(ui, &e.to_string(), regular(14.0), MUTED),
                 _ => {
@@ -644,14 +651,8 @@ impl Detail {
                         {
                             cx.act(Action::Favorite(item.clone(), !fav));
                         }
-                        crate::ui::widgets::menu(&round(
-                            ui,
-                            icon::DOTS_THREE,
-                            "More options",
-                            42.0,
-                            false,
-                        ))
-                        .show(|ui| w::item_menu(ui, cx, item));
+                        motion::menu(&round(ui, icon::DOTS_THREE, "More options", 42.0, false))
+                            .show(|ui| w::item_menu(ui, cx, item));
                     });
                 });
             });
@@ -994,7 +995,7 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
             shuffle: false,
         });
     }
-    r.context_menu(|ui| w::item_menu(ui, cx, e));
+    motion::context_menu(&r).show(|ui| w::item_menu(ui, cx, e));
 }
 
 fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {

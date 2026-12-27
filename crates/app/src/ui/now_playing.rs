@@ -5,7 +5,8 @@ use egui_phosphor::regular as icon;
 use gstream_api::from_ticks;
 use gstream_api::models::{Item, Kind};
 
-use super::widgets::{self as w, Row, bar, chip, clock, empty, layout, round};
+use super::motion;
+use super::widgets::{self as w, Row, bar, clock, empty, layout, round};
 use crate::cx::{Action, Cx, Route};
 use crate::playback::{Playback, Repeat};
 use crate::theme::{self, BG, FAINT, MARGIN, MUTED, TEXT, alpha, display, semibold};
@@ -73,11 +74,11 @@ impl NowPlaying {
             .and_then(|c| c.lyrics.ready())
             .is_some_and(|l| !l.lyrics.is_empty());
         r.horizontal(|ui| {
-            if chip(ui, "Up next", !self.lyrics || !has_lyrics).clicked() {
-                self.lyrics = false;
-            }
-            if has_lyrics && chip(ui, "Lyrics", self.lyrics).clicked() {
-                self.lyrics = true;
+            let mut lyrics = self.lyrics && has_lyrics;
+            let tabs = [(false, "Up next"), (true, "Lyrics")];
+            let tabs = &tabs[..if has_lyrics { 2 } else { 1 }];
+            if motion::tabs_in_row(ui, "now playing", &mut lyrics, tabs) {
+                self.lyrics = lyrics;
                 self.line = usize::MAX;
             }
         });
@@ -116,7 +117,7 @@ impl NowPlaying {
                     let t = ui.ctx().animate_bool_with_time(
                         ui.scope_id().with(("ly", i)),
                         i == active || !synced,
-                        0.25,
+                        crate::ui::motion::secs(0.25),
                     );
                     let color = FAINT.lerp_to_gamma(Color32::WHITE, t);
                     let g = layout(
@@ -161,7 +162,7 @@ fn player(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
         let t = theme::ease_out(ui.ctx().animate_bool_with_time(
             ui.scope_id().with("cover"),
             !pb.state.paused,
-            0.3,
+            crate::ui::motion::secs(0.3),
         ));
         let (slot, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
         let art = Rect::from_center_size(slot.center(), vec2(side, side) * (0.92 + 0.08 * t));

@@ -214,7 +214,9 @@ impl Setup {
             let x = rect.right() - 22.0 - (STEPS.len() - 1 - i) as f32 * 14.0;
             let done = i <= usize::from(step);
             let id = ui.scope_id().with(("dot", i));
-            let k = ui.ctx().animate_bool_with_time(id, done, 0.25);
+            let k = ui
+                .ctx()
+                .animate_bool_with_time(id, done, crate::ui::motion::secs(0.25));
             let color = Color32::from_white_alpha(50).lerp_to_gamma(Color32::WHITE, k);
             clip.circle_filled(pos2(x, rect.center().y), 2.5 + k, color);
         }

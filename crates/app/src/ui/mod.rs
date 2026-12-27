@@ -8,6 +8,7 @@ pub mod island;
 pub mod library;
 pub mod live;
 pub mod login;
+pub mod motion;
 pub mod now_playing;
 pub mod privacy;
 pub mod recovery;

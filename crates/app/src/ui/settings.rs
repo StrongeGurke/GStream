@@ -4,6 +4,7 @@ use gstream_player::{HwDecoder, Quality, Upscaler};
 
 use super::analyzer::Analyzer;
 use super::hardware::Optimizer;
+use super::motion;
 use super::privacy::{self, Data};
 use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
@@ -58,40 +59,55 @@ impl Settings {
         w::page(ui, "settings", |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
             page_title(ui, "Settings");
-            ui.horizontal_wrapped(|ui| {
-                for (s, name) in [
-                    (Section::Playback, "Playback"),
-                    (Section::Server, "Server"),
-                    (Section::Video, "Video & GPU"),
-                    (Section::Audio, "Audio"),
-                    (Section::Subtitles, "Subtitles"),
-                    (Section::Interface, "Interface"),
-                    (Section::Account, "Account"),
-                    (Section::Privacy, "Privacy"),
-                    (Section::Data, "Data"),
-                    (Section::About, "About"),
-                ] {
-                    if chip(ui, name, self.section == s).clicked() {
-                        self.section = s;
-                    }
+            let before = self.section;
+            let tabs = [
+                (Section::Playback, "Playback"),
+                (Section::Server, "Server"),
+                (Section::Video, "Video & GPU"),
+                (Section::Audio, "Audio"),
+                (Section::Subtitles, "Subtitles"),
+                (Section::Interface, "Interface"),
+                (Section::Account, "Account"),
+                (Section::Privacy, "Privacy"),
+                (Section::Data, "Data"),
+                (Section::About, "About"),
+            ];
+            motion::tabs(ui, "settings", &mut self.section, &tabs);
+            // New content comes from the side its tab is on.
+            let side = if self.section as u8 >= before as u8 {
+                1.0
+            } else {
+                -1.0
+            };
+            let shift: f32 = ui.data_mut(|d| {
+                let shift = d.get_temp_mut_or(egui::Id::unique("settings-side"), side);
+                if self.section != before {
+                    *shift = side;
                 }
+                *shift
             });
             ui.add_space(14.0);
-            match self.section {
-                Section::Playback => playback(ui, cx),
-                Section::Server => self.analyzer.show(ui, cx),
-                Section::Video => {
-                    self.optimizer.show(ui, cx.rt, cx.cfg);
-                    video(ui, cx, decoder);
-                }
-                Section::Audio => audio(ui, cx),
-                Section::Subtitles => subtitles(ui, cx),
-                Section::Interface => interface(ui, cx),
-                Section::Account => account(ui, cx),
-                Section::Privacy => privacy::privacy(ui, cx),
-                Section::Data => self.data.show(ui, cx, decoder),
-                Section::About => about(ui, cx),
-            }
+            motion::fresh(
+                ui,
+                "settings",
+                self.section as u8,
+                egui::vec2(shift * 26.0, 0.0),
+                |ui| match self.section {
+                    Section::Playback => playback(ui, cx),
+                    Section::Server => self.analyzer.show(ui, cx),
+                    Section::Video => {
+                        self.optimizer.show(ui, cx.rt, cx.cfg);
+                        video(ui, cx, decoder);
+                    }
+                    Section::Audio => audio(ui, cx),
+                    Section::Subtitles => subtitles(ui, cx),
+                    Section::Interface => interface(ui, cx),
+                    Section::Account => account(ui, cx),
+                    Section::Privacy => privacy::privacy(ui, cx),
+                    Section::Data => self.data.show(ui, cx, decoder),
+                    Section::About => about(ui, cx),
+                },
+            );
         });
         if *cx.cfg != before {
             cx.act(Action::ApplyPlayer);
@@ -154,7 +170,7 @@ pub fn select<T: PartialEq + Copy>(
             .find(|(_, v)| v == value)
             .map_or("Custom", |(n, _)| n);
         let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
-        crate::ui::widgets::menu(&r).show(|ui| {
+        super::motion::menu(&r).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (name, v) in options {
                 if w::choice(ui, "", name, v == value) {
@@ -305,7 +321,7 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
                     &cfg.player.adapter
                 };
                 let r = chip(ui, &format!("{current}   {}", icon::CARET_DOWN), false);
-                crate::ui::widgets::menu(&r).show(|ui| {
+                super::motion::menu(&r).show(|ui| {
                     if w::choice(ui, "", "System default", cfg.player.adapter.is_empty()) {
                         cfg.player.adapter.clear();
                     }

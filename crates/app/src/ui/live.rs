@@ -7,6 +7,7 @@ use eframe::egui::{self, Color32, Rect, RichText, ScrollArea, Sense, Ui, pos2, v
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, Timer};
 
+use super::motion;
 use super::widgets::{
     self as w, Art, chip, empty, failed, grid, layout, line, page_title, pill, round, spinner,
 };
@@ -97,18 +98,13 @@ impl Live {
         }
         w::page(ui, "live", |ui| {
             page_title(ui, "Live TV");
-            ui.horizontal(|ui| {
-                for (t, name) in [
-                    (Tab::Channels, "Channels"),
-                    (Tab::Guide, "Guide"),
-                    (Tab::Recordings, "Recordings"),
-                    (Tab::Scheduled, "Scheduled"),
-                ] {
-                    if chip(ui, name, self.tab == t).clicked() {
-                        self.tab = t;
-                    }
-                }
-            });
+            let tabs = [
+                (Tab::Channels, "Channels"),
+                (Tab::Guide, "Guide"),
+                (Tab::Recordings, "Recordings"),
+                (Tab::Scheduled, "Scheduled"),
+            ];
+            motion::tabs(ui, "live", &mut self.tab, &tabs);
             ui.add_space(12.0);
             if let Load::Failed(e) = &self.channels {
                 if failed(ui, &e.clone()) {
@@ -439,7 +435,7 @@ impl Live {
                                     format!("{}, {}", pr.name, hm(a)),
                                 )
                             });
-                            crate::ui::widgets::menu(&r).width(360.0).show(|ui| {
+                            motion::menu(&r).width(360.0).show(|ui| {
                                 egui::Frame::new().inner_margin(10.0).show(ui, |ui| {
                                     ui.set_width(340.0);
                                     ui.label(RichText::new(&pr.name).font(semibold(16.0)));

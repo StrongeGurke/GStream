@@ -659,7 +659,9 @@ impl App {
     }
 
     fn keys(&mut self, ctx: &egui::Context, session: &Session) {
-        if self.dialog.is_some() || (self.pb.is_video() && self.place != Place::Mini) {
+        if self.dialog.as_ref().is_some_and(|d| !d.is_closing())
+            || (self.pb.is_video() && self.place != Place::Mini)
+        {
             return;
         }
         let typing = ctx.egui_wants_keyboard_input();
@@ -890,7 +892,7 @@ impl App {
                         self.island.toast(message, icon::CHECK_CIRCLE);
                     }
                     if close {
-                        self.dialog = None;
+                        d.close();
                     }
                 }
             }
@@ -1023,6 +1025,7 @@ impl eframe::App for App {
             return;
         }
         let ctx = ui.ctx().clone();
+        crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         self.images.begin_frame(ctx.input(|i| i.time));
         // Taken out so that the session and the rest of the app can be borrowed side by side.
         let mut gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));

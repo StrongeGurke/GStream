@@ -550,7 +550,9 @@ impl Island {
                 Color32::WHITE,
             );
         }
-        let t = ui.ctx().animate_bool_with_time(r.id.with("on"), on, 0.18);
+        let t = ui
+            .ctx()
+            .animate_bool_with_time(r.id.with("on"), on, crate::ui::motion::secs(0.18));
         let hover = ui.ctx().animate_bool(r.id, r.hovered());
         let color = MUTED
             .lerp_to_gamma(Color32::WHITE, hover)
