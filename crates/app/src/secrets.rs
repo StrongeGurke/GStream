@@ -77,4 +77,16 @@ mod tests {
         super::delete(&name);
         assert_eq!(super::load(&name), None);
     }
+
+    /// An entry without content, and one Windows refuses because it is too large.
+    #[test]
+    fn edge_sizes() {
+        let name = format!("test-edge-{}", std::process::id());
+        assert!(super::store(&name, ""));
+        assert_eq!(super::load(&name), None);
+        assert!(!super::store(&name, &"x".repeat(4096)));
+        assert!(super::store(&name, &"x".repeat(2560)));
+        assert_eq!(super::load(&name).map(|s| s.len()), Some(2560));
+        super::delete(&name);
+    }
 }
