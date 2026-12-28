@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0
+
+The first stable release.
+
+- **Easier to install**: one download button, or one line in PowerShell that downloads, checks and installs
+- **Smoother**: menu entries, rows, text fields, the Live TV guide, the letter bar and the home page fade instead of jumping
+- **Safer**: links from your server's metadata only open if they are web addresses
+- Release builds use pinned build tools, and vulnerabilities can be reported privately
+
 ## 0.5.0
 
 **Watch together**

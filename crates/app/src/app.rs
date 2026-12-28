@@ -600,7 +600,11 @@ impl App {
                         self.island.host(d, false);
                     }
                 }
-                Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+                // Links come from server metadata, and anything but the web could start a program.
+                Action::OpenUrl(url) if web_address(&url) => {
+                    ctx.open_url(egui::OpenUrl::new_tab(url))
+                }
+                Action::OpenUrl(_) => {}
                 Action::Changed(gone) => session.changed(gone.as_deref()),
                 Action::ApplyPlayer => {
                     self.cfg.player.quality =
@@ -1293,5 +1297,30 @@ impl eframe::App for App {
             self.pb.shutdown(&s.client);
         }
         self.media = None;
+    }
+}
+
+fn web_address(url: &str) -> bool {
+    ["http://", "https://"].iter().any(|s| {
+        url.get(..s.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(s))
+    })
+}
+
+#[cfg(test)]
+mod link_tests {
+    #[test]
+    fn only_web_addresses_are_opened() {
+        assert!(super::web_address("HTTPS://example.org/a"));
+        for url in [
+            "file:///C:/a.exe",
+            "C:\\a.exe",
+            "ms-msdt:x",
+            "\\\\host\\a",
+            "http:",
+            "",
+        ] {
+            assert!(!super::web_address(url), "{url}");
+        }
     }
 }

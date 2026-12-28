@@ -61,7 +61,8 @@ fn layer(center: Pos2, radius: f32, scale: f32) -> Vec<Pos2> {
             let x: f32 = c.iter().zip(k).map(|(p, k)| p.0 * k).sum();
             let y: f32 = c.iter().zip(k).map(|(p, k)| p.1 * k).sum();
             // Layers share their base, like in a cut onion.
-            half.push(vec2(x, (y - 0.7) * scale + 0.7) * vec2(scale, 1.0) * radius);
+            // The outline reaches from -1.08 to 0.88, so it moves down by the difference.
+            half.push(vec2(x * scale, (y - 0.7) * scale + 0.8) * radius);
         }
     }
     let left = half.iter().rev().skip(1).map(|v| center + vec2(-v.x, v.y));

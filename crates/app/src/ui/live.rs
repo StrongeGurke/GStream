@@ -349,9 +349,8 @@ impl Live {
                             .interact(side, ui.scope_id().with(&ch.id), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         let p = ui.painter().clone();
-                        if r.hovered() {
-                            p.rect_filled(side, 12.0, RAISED);
-                        }
+                        let lit = ui.ctx().animate_bool(r.id, r.hovered());
+                        p.rect_filled(side, 12.0, RAISED.gamma_multiply(lit));
                         let logo = Rect::from_center_size(
                             side.left_center() + vec2(28.0, 0.0),
                             vec2(38.0, 38.0),
@@ -411,15 +410,9 @@ impl Live {
                                 .interact(cell, ui.scope_id().with(&pr.id), Sense::click())
                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
                             let fill = if on_air { theme::HOVER } else { RAISED };
-                            p.rect_filled(
-                                cell,
-                                12.0,
-                                if r.hovered() {
-                                    Color32::from_gray(58)
-                                } else {
-                                    fill
-                                },
-                            );
+                            let lit = ui.ctx().animate_bool(r.id, r.hovered());
+                            let lit = fill.lerp_to_gamma(Color32::from_gray(58), lit);
+                            p.rect_filled(cell, 12.0, lit);
                             let clip = p.with_clip_rect(cell.shrink2(vec2(10.0, 0.0)));
                             let recording =
                                 !pr.timer_id.is_empty() || !pr.series_timer_id.is_empty();
