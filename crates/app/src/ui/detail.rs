@@ -1206,11 +1206,12 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                     FAINT,
                 );
             }
-            if r.hovered() {
+            let lit = ui.ctx().animate_bool(r.id, r.hovered());
+            if lit > 0.0 {
                 p.rect_stroke(
                     image,
                     12.0,
-                    egui::Stroke::new(1.5, Color32::from_white_alpha(150)),
+                    egui::Stroke::new(1.5, Color32::from_white_alpha(150).gamma_multiply(lit)),
                     egui::StrokeKind::Inside,
                 );
             }

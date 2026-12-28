@@ -45,3 +45,6 @@ a new one: publish a new key in a new release and ask users to run its installer
 Set the version in `Cargo.toml`, add its section to `CHANGELOG.md`, merge into `main`, push the tag
 `vX.Y.Z`. The workflow builds without any secret, then waits for your approval (**Actions → the run → Review
 deployments**) before signing and publishing.
+
+Besides the versioned setup, a release carries it as `GStream-setup-x64.exe`: the README links to that name and
+`install.ps1` downloads it.

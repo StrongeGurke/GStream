@@ -385,9 +385,8 @@ pub fn choice(ui: &mut Ui, glyph: &str, text: &str, on: bool) -> bool {
     let w = ui.available_width().max(210.0);
     let (rect, r) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
     let p = ui.painter();
-    if r.hovered() || r.has_focus() {
-        p.rect_filled(rect, 10.0, HOVER);
-    }
+    let lit = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
+    p.rect_filled(rect, 10.0, alpha(HOVER, lit));
     let glyph = if on { icon::CHECK } else { glyph };
     symbol::paint(
         p,
@@ -429,18 +428,12 @@ pub fn input(
     let (rect, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
     let id = Id::unique(id);
     let focused = ui.memory(|m| m.has_focus(id));
+    let lit = ui.ctx().animate_bool(id.with("focus"), focused);
     ui.painter().rect(
         rect,
         15.0,
         RAISED,
-        Stroke::new(
-            1.0,
-            if focused {
-                Color32::from_white_alpha(130)
-            } else {
-                LINE
-            },
-        ),
+        Stroke::new(1.0, LINE.lerp_to_gamma(Color32::from_white_alpha(130), lit)),
         StrokeKind::Inside,
     );
     let edit = egui::TextEdit::singleline(text)
@@ -1131,9 +1124,9 @@ impl Row<'_> {
             return r;
         }
         let p = ui.painter().clone();
-        if r.hovered() || r.has_focus() {
-            p.rect_filled(rect, 12.0, theme::SURFACE.lerp_to_gamma(RAISED, 0.7));
-        }
+        let lit = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
+        let fill = theme::SURFACE.lerp_to_gamma(RAISED, 0.7);
+        p.rect_filled(rect, 12.0, alpha(fill, lit));
         let color = if self.active { theme::GREEN } else { TEXT };
         let mut x = rect.left() + 14.0;
         let y = rect.center().y;

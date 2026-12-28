@@ -6,6 +6,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::Error;
 use gstream_api::models::{Item, Kind, Recommendation, SyncGroup};
 
+use super::motion;
 use super::widgets::{Art, carousel, failed, layout, pill, runtime, shadowed, spinner};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::task::Load;
@@ -108,60 +109,65 @@ impl Home {
             }
             return;
         }
-        if self.spotlight.is_pending() {
-            spinner(ui);
-            return;
-        }
-        ScrollArea::vertical()
-            .id_salt("home")
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
-                let rows = cx.cfg.home.clone();
-                let hero = rows.spotlight && self.spotlight.ready().is_some_and(|s| !s.is_empty());
-                if hero {
-                    self.hero(ui, cx);
-                } else {
-                    ui.add_space(theme::TOP);
-                }
-                self.together(ui, cx);
-                carousel(ui, cx, tr("Continue watching"), &self.shown.0, Art::Wide);
-                if rows.reading {
-                    let title = tr("Continue reading and listening");
-                    carousel(ui, cx, title, &self.shown.2, Art::Poster);
-                }
-                if rows.next_up {
-                    carousel(ui, cx, tr("Next up"), &self.shown.1, Art::Wide);
-                }
-                if rows.libraries && !cx.views.is_empty() {
-                    carousel(ui, cx, tr("Libraries"), cx.views, Art::Wide);
-                }
-                for (view, items) in self.latest.iter().filter(|_| rows.latest) {
-                    if let Some(items) = items.ready() {
-                        let art = items.first().map_or(Art::Poster, |i| {
-                            if i.kind == Kind::Episode {
-                                Art::Poster
-                            } else {
-                                Art::of(i.kind)
-                            }
-                        });
-                        carousel(
-                            ui,
-                            cx,
-                            &tr_with("Latest in {name}", &[("name", &view.name)]),
-                            items,
-                            art,
-                        );
+        // What arrives after waiting floats in like a new page.
+        let waiting = self.spotlight.is_pending();
+        motion::fresh(ui, "home", waiting, vec2(0.0, 16.0), |ui| {
+            if waiting {
+                spinner(ui);
+                return;
+            }
+            ScrollArea::vertical()
+                .id_salt("home")
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    let rows = cx.cfg.home.clone();
+                    let hero =
+                        rows.spotlight && self.spotlight.ready().is_some_and(|s| !s.is_empty());
+                    if hero {
+                        self.hero(ui, cx);
+                    } else {
+                        ui.add_space(theme::TOP);
                     }
-                }
-                let recommended = self.recommended.ready().filter(|_| rows.recommendations);
-                for r in recommended.into_iter().flatten() {
-                    if let Some(title) = reason(r) {
-                        carousel(ui, cx, &title, &r.items, Art::Poster);
+                    self.together(ui, cx);
+                    carousel(ui, cx, tr("Continue watching"), &self.shown.0, Art::Wide);
+                    if rows.reading {
+                        let title = tr("Continue reading and listening");
+                        carousel(ui, cx, title, &self.shown.2, Art::Poster);
                     }
-                }
-                super::widgets::page_end(ui);
-            });
+                    if rows.next_up {
+                        carousel(ui, cx, tr("Next up"), &self.shown.1, Art::Wide);
+                    }
+                    if rows.libraries && !cx.views.is_empty() {
+                        carousel(ui, cx, tr("Libraries"), cx.views, Art::Wide);
+                    }
+                    for (view, items) in self.latest.iter().filter(|_| rows.latest) {
+                        if let Some(items) = items.ready() {
+                            let art = items.first().map_or(Art::Poster, |i| {
+                                if i.kind == Kind::Episode {
+                                    Art::Poster
+                                } else {
+                                    Art::of(i.kind)
+                                }
+                            });
+                            carousel(
+                                ui,
+                                cx,
+                                &tr_with("Latest in {name}", &[("name", &view.name)]),
+                                items,
+                                art,
+                            );
+                        }
+                    }
+                    let recommended = self.recommended.ready().filter(|_| rows.recommendations);
+                    for r in recommended.into_iter().flatten() {
+                        if let Some(title) = reason(r) {
+                            carousel(ui, cx, &title, &r.items, Art::Poster);
+                        }
+                    }
+                    super::widgets::page_end(ui);
+                });
+        });
     }
 
     /// Says that others are watching together, where nobody has to look for it.

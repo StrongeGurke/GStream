@@ -21,12 +21,19 @@ the screen. True black for OLED displays, with a navigation island that grows, s
 
 ## Install
 
-1. Download `GStream-…-setup-x64.exe` from the [latest release](https://github.com/StrongeGurke/GStream/releases/latest) and run it. No administrator rights needed.
-2. The setup inside the app connects to your Jellyfin server, checks your graphics card and suggests settings. You can skip it.
+**[⬇ Download GStream for Windows](https://github.com/StrongeGurke/GStream/releases/latest/download/GStream-setup-x64.exe)**,
+then run it. No administrator rights needed.
 
-There is also a portable zip: unpack it and start `GStream.exe`.
+Or paste this into PowerShell. It downloads the newest release, checks it, installs and starts it:
 
-Versions after 0.4.0 update themselves under **Settings → Updates**. 0.4.0 and older need the installer once more.
+```powershell
+irm https://raw.githubusercontent.com/StrongeGurke/GStream/main/install.ps1 | iex
+```
+
+On first start GStream connects to your Jellyfin server, checks your graphics card and suggests settings.
+It updates itself under **Settings → Updates** (0.4.0 and older need the installer once more).
+There is also a portable zip in the [latest release](https://github.com/StrongeGurke/GStream/releases/latest):
+unpack it and start `GStream.exe`.
 
 The files are not code-signed yet, so Windows SmartScreen may warn on first start. You can compare the
 download with `SHA256SUMS.txt` in the release.

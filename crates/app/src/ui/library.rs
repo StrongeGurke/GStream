@@ -779,11 +779,8 @@ impl Library {
                 Sense::click(),
             );
             let on = self.query.letter == Some(l);
-            let color = if on || r.hovered() {
-                theme::TEXT
-            } else {
-                theme::FAINT
-            };
+            let lit = ui.ctx().animate_bool(r.id, on || r.hovered());
+            let color = theme::FAINT.lerp_to_gamma(theme::TEXT, lit);
             let font = if on {
                 theme::semibold(12.5)
             } else {
