@@ -30,7 +30,7 @@
 - `scripts/perf.sh [label]` measures CPU, GPU, memory and frames in fixed situations. Compare before and after changes to rendering.
 - Look at the real app: `scripts/drive.sh start|do …|stop` (debug builds, separate profile in `target/`). `scripts/mock_server.py` adds subtitles, segments and Live TV to the public demo server.
 - `scripts/test_server.py` runs a real Jellyfin with generated media on port 8098 (users `full`, `direct` without conversion, `limited`; `--many` for search). Then `cargo test --workspace -- --ignored`. It also emulates an HDHomeRun tuner with a guide.
-- `scripts/test_plugins.py [--direct]` is the same server with TorBoxfin and Protonfin, for `relayed_media_plays`. Tests of the relay through the Tor gateway are in the same group.
+- `scripts/test_plugins.py [--direct]` is the same server with TorBoxfin and Protonfin, for `relayed_media_plays`. Tests of the relay through the Tor gateway are in the same group. `scripts/test_plugins_paths.py` checks that its requests stay inside their folder.
 - Waiting times: `test_server.py --speed`, `scripts/latency.py`, then the ignored test `waiting_times`. It measures and checks nothing.
 - `scripts/test_update.py` stands in for GitHub Releases, `scripts/test_trakt.py` is a real Jellyfin with the Trakt plugin and a stand-in for trakt.tv.
 - Start the playback tests a few seconds apart if they run side by side: the server fails when two streams create its transcode folder at once.

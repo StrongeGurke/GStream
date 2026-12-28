@@ -57,6 +57,9 @@ def film(name):
 
 def inside(rel):
     """A path below DRIVE. Requests name files, so they must not lead anywhere else."""
+    # Before resolving anything: resolving \\host\share would already connect to that host.
+    if os.path.splitdrive(rel)[0] or rel.startswith(("/", "\\")):
+        raise ValueError("outside of the drive")
     base = os.path.realpath(DRIVE)
     path = os.path.realpath(os.path.join(base, rel))
     if path != base and not path.startswith(base + os.sep):
