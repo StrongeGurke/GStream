@@ -117,14 +117,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aead"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"
+dependencies = [
+ "crypto-common",
+ "inout",
+]
+
+[[package]]
 name = "aes"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
 dependencies = [
- "cipher 0.5.3",
+ "cipher",
  "cpubits",
- "cpufeatures 0.3.2",
+ "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
+name = "aes-gcm"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
+dependencies = [
+ "aead",
+ "aes",
+ "cipher",
+ "ctr",
+ "ctutils",
+ "ghash",
  "zeroize",
 ]
 
@@ -260,8 +285,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 [[package]]
 name = "arti-client"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47b3624d7bee91f821b04fe5412f561671e5500677781d3f070a2fa101a128b0"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "async-trait",
  "cfg-if",
@@ -277,7 +301,7 @@ dependencies = [
  "libc",
  "once_cell",
  "postage",
- "rand 0.10.5",
+ "rand",
  "safelog",
  "serde",
  "thiserror 2.0.24",
@@ -619,9 +643,9 @@ dependencies = [
 
 [[package]]
 name = "base16ct"
-version = "0.2.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c7f02d4ea65f2c1853089ffd8d2787bdbc63de2f0d29dedbcf8ccdfa0ccd4cf"
+checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
 
 [[package]]
 name = "base64"
@@ -679,18 +703,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "bitvec"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddcec3d12c579d40898fe0a9a358a803c23e9c52ca3c425707f81c9436211837"
-dependencies = [
- "funty",
- "radium",
- "tap",
- "wyz",
-]
-
-[[package]]
 name = "blanket"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -706,15 +718,6 @@ name = "block"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a"
-
-[[package]]
-name = "block-buffer"
-version = "0.10.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
-dependencies = [
- "generic-array",
-]
 
 [[package]]
 name = "block-buffer"
@@ -880,8 +883,7 @@ dependencies = [
 [[package]]
 name = "caret"
 version = "0.11.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3f1a1c7fa296eb2367469e6226783ed07cb778d75d13f7b6ee3f1de593ba7f4"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 
 [[package]]
 name = "cc"
@@ -914,8 +916,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.2",
+ "cipher",
+ "cpufeatures",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -933,23 +937,13 @@ dependencies = [
 
 [[package]]
 name = "cipher"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
-dependencies = [
- "crypto-common 0.1.7",
- "inout 0.1.4",
-]
-
-[[package]]
-name = "cipher"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "45b4c992923b8e9b6bbf40cbc26a6e531c07c128d8baf2ec9ff67fddbfaf88b5"
 dependencies = [
- "block-buffer 0.12.3",
- "crypto-common 0.2.2",
- "inout 0.2.6",
+ "block-buffer",
+ "crypto-common",
+ "inout",
  "zeroize",
 ]
 
@@ -1034,12 +1028,6 @@ checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
 ]
-
-[[package]]
-name = "const-oid"
-version = "0.9.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
 name = "const-oid"
@@ -1162,15 +1150,6 @@ checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
 
 [[package]]
 name = "cpufeatures"
-version = "0.2.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
@@ -1210,24 +1189,17 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "crypto-bigint"
-version = "0.5.5"
+version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0dc92fb57ca44df6db8059111ab3af99a63d5d0f8375d9972e319a379c6bab76"
+checksum = "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd"
 dependencies = [
- "generic-array",
- "rand_core 0.6.4",
- "subtle",
+ "cpubits",
+ "ctutils",
+ "getrandom 0.4.4",
+ "num-traits",
+ "rand_core 0.10.1",
+ "serdect",
  "zeroize",
-]
-
-[[package]]
-name = "crypto-common"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
-dependencies = [
- "generic-array",
- "typenum",
 ]
 
 [[package]]
@@ -1236,7 +1208,18 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
+ "getrandom 0.4.4",
  "hybrid-array",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "crypto-primes"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3633a51a39c69ebbaa4feaa694bd83d241e4093901c84a0963b19d9bb3f0cf8f"
+dependencies = [
+ "crypto-bigint",
  "rand_core 0.10.1",
 ]
 
@@ -1246,7 +1229,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21"
 dependencies = [
- "cipher 0.5.3",
+ "cipher",
 ]
 
 [[package]]
@@ -1271,9 +1254,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c9d0676e79dd3ef3a892be92b0f85c903a7a26b8ddd51f6af3eee884bfcdb57"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.2",
+ "cpufeatures",
  "curve25519-dalek-derive",
- "digest 0.11.3",
+ "digest",
  "fiat-crypto",
  "rand_core 0.10.1",
  "rustc_version",
@@ -1403,22 +1386,12 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "der"
-version = "0.7.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
-dependencies = [
- "const-oid 0.9.6",
- "pem-rfc7468",
- "zeroize",
-]
-
-[[package]]
-name = "der"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
 dependencies = [
- "const-oid 0.10.3",
+ "const-oid",
+ "pem-rfc7468",
  "zeroize",
 ]
 
@@ -1447,9 +1420,9 @@ dependencies = [
 
 [[package]]
 name = "derive-deftly"
-version = "1.14.0"
+version = "1.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "724949bdda5310709ca2f97bf69c2b01e3362f44fef1fb47913445db4c1debb5"
+checksum = "f5aff1f0186c59926b5e4200b54134f866e60357cc81a4d75b2123076ce1cbaf"
 dependencies = [
  "derive-deftly-macros",
  "heck",
@@ -1457,9 +1430,9 @@ dependencies = [
 
 [[package]]
 name = "derive-deftly-macros"
-version = "1.14.0"
+version = "1.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17933e749f2502cfcd1c27519292fbbea22e8fc64ce680e863f855e8cd8cce23"
+checksum = "8a55ae0ea66831b3b723247bb90ec652458772f4fbe79dd329dd58678f41d78e"
 dependencies = [
  "heck",
  "indexmap 2.15.0",
@@ -1529,15 +1502,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "digest"
-version = "0.10.7"
+name = "des"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
+checksum = "916a94e407b54f9034d71dd748234cd1e516ced6284009906ae246f177eafe5a"
 dependencies = [
- "block-buffer 0.10.4",
- "const-oid 0.9.6",
- "crypto-common 0.1.7",
- "subtle",
+ "cipher",
 ]
 
 [[package]]
@@ -1546,10 +1516,11 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
- "block-buffer 0.12.3",
- "const-oid 0.10.3",
- "crypto-common 0.2.2",
+ "block-buffer",
+ "const-oid",
+ "crypto-common",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -1667,20 +1638,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
-name = "ecdsa"
-version = "0.16.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee27f32b5c5292967d2d4a9d7f1e0b0aed2c15daded5a60300e4abb9d8020bca"
-dependencies = [
- "der 0.7.10",
- "digest 0.10.7",
- "elliptic-curve",
- "rfc6979",
- "signature 2.2.0",
- "spki 0.7.3",
-]
-
-[[package]]
 name = "ecolor"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1696,8 +1653,8 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
 dependencies = [
- "pkcs8 0.11.0",
- "signature 3.0.0",
+ "pkcs8",
+ "signature",
 ]
 
 [[package]]
@@ -1711,8 +1668,8 @@ dependencies = [
  "keccak",
  "rand_core 0.10.1",
  "serde",
- "sha2 0.11.3",
- "signature 3.0.0",
+ "sha2",
+ "signature",
  "strobe-rs",
  "subtle",
  "zeroize",
@@ -1720,14 +1677,14 @@ dependencies = [
 
 [[package]]
 name = "educe"
-version = "0.4.23"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f0042ff8246a363dbe77d2ceedb073339e85a804b9a47636c6e016a9a32c05f"
+checksum = "a00371d2607edea062396ef1ce6ade65c8e915ac7a1277daa198208420f682c6"
 dependencies = [
  "enum-ordinalize",
  "proc-macro2",
  "quote",
- "syn 1.0.109",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1861,25 +1818,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
-name = "elliptic-curve"
-version = "0.13.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5e6043086bf7973472e0c7dff2142ea0b680d30e18d9cc40f267efbf222bd47"
-dependencies = [
- "base16ct",
- "crypto-bigint",
- "digest 0.10.7",
- "ff",
- "generic-array",
- "group",
- "pkcs8 0.10.2",
- "rand_core 0.6.4",
- "sec1",
- "subtle",
- "zeroize",
-]
-
-[[package]]
 name = "emath"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1910,15 +1848,22 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "enum-ordinalize"
-version = "3.1.15"
+version = "4.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bf1fa3f06bbff1ea5b1a9c7b14aa992a39657db60a2759457328d7e058f49ee"
+checksum = "89dd01549b09589510cf0647475075d12071456586d70f5c75c98ae2a5537677"
 dependencies = [
- "num-bigint",
- "num-traits",
+ "enum-ordinalize-derive",
+]
+
+[[package]]
+name = "enum-ordinalize-derive"
+version = "4.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a65863d15a4ce2888bd2f0f543cc963d3879c3a022c8ee43f6141d479a3ac815"
+dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2134,16 +2079,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ff"
-version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0b50bfb653653f9ca9095b427bed08ab8d75a137839d9ad64eb11810d5b6393"
-dependencies = [
- "rand_core 0.6.4",
- "subtle",
-]
-
-[[package]]
 name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2164,9 +2099,9 @@ dependencies = [
 
 [[package]]
 name = "filetime"
-version = "0.2.30"
+version = "0.2.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+checksum = "5c287a33c7f0a620c38e641e7f60827713987b3c0f26e8ddc9462cc69cf75759"
 dependencies = [
  "cfg-if",
  "libc",
@@ -2298,8 +2233,7 @@ dependencies = [
 [[package]]
 name = "fs-mistrust"
 version = "0.16.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1628799db8c034e020e48ee393c271f423aa749fde1c3195bd3bbc8bb5cfcbe8"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive_builder_fork_arti",
  "dirs 7.0.0",
@@ -2315,19 +2249,12 @@ dependencies = [
 [[package]]
 name = "fslock-guard"
 version = "0.9.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba455a614874a0b1814cf3e30f8a6d4c8858e2bc38569bd293e3ff8cbad49032"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "libc",
  "thiserror 2.0.24",
  "windows-sys 0.61.2",
 ]
-
-[[package]]
-name = "funty"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
 name = "futures"
@@ -2442,17 +2369,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "generic-array"
-version = "0.14.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
-dependencies = [
- "typenum",
- "version_check",
- "zeroize",
-]
-
-[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2515,6 +2431,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghash"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
+dependencies = [
+ "polyval",
+ "zeroize",
+]
+
+[[package]]
 name = "glifo"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2551,17 +2477,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "group"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0f9ef7462f7c099f518d754361858f86d8a07af53ba9af0fe635bbccb151a63"
-dependencies = [
- "ff",
- "rand_core 0.6.4",
- "subtle",
-]
-
-[[package]]
 name = "gstream"
 version = "1.0.0"
 dependencies = [
@@ -2580,7 +2495,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
- "sha2 0.11.3",
+ "sha2",
  "skrifa",
  "souvlaki",
  "tokio",
@@ -2755,16 +2670,7 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
 dependencies = [
- "hmac 0.13.0",
-]
-
-[[package]]
-name = "hmac"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
-dependencies = [
- "digest 0.10.7",
+ "hmac",
 ]
 
 [[package]]
@@ -2773,7 +2679,7 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
- "digest 0.11.3",
+ "digest",
 ]
 
 [[package]]
@@ -2849,6 +2755,7 @@ version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
 dependencies = [
+ "ctutils",
  "typenum",
  "zeroize",
 ]
@@ -3146,15 +3053,6 @@ dependencies = [
 
 [[package]]
 name = "inout"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01"
-dependencies = [
- "generic-array",
-]
-
-[[package]]
-name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
@@ -3391,7 +3289,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28996985e93b439ec41d932c04b414f8cdfacc0d6b7e98814eee1fe68f1eceb8"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.2",
+ "cpufeatures",
 ]
 
 [[package]]
@@ -3424,15 +3322,6 @@ dependencies = [
  "euclid",
  "polycool",
  "smallvec",
-]
-
-[[package]]
-name = "lazy_static"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
-dependencies = [
- "spin",
 ]
 
 [[package]]
@@ -3633,6 +3522,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "ml-dsa"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38e28827319205698f363692c269e81a627ed8a4817b0e2e94e26a062c39614f"
+dependencies = [
+ "crypto-common",
+ "ctutils",
+ "hybrid-array",
+ "module-lattice",
+ "pkcs8",
+ "shake",
+ "signature",
+ "zeroize",
+]
+
+[[package]]
+name = "module-lattice"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c396ab437b035a3a853cb605424c527a62400ce0388cdd6391c2167b3e1e54b4"
+dependencies = [
+ "ctutils",
+ "hybrid-array",
+ "num-traits",
+ "zeroize",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3802,55 +3719,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "num-bigint"
-version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
-dependencies = [
- "num-integer",
- "num-traits",
-]
-
-[[package]]
-name = "num-bigint-dig"
-version = "0.8.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e661dda6640fad38e827a6d4a310ff4763082116fe217f279885c97f511bb0b7"
-dependencies = [
- "lazy_static",
- "libm",
- "num-integer",
- "num-iter",
- "num-traits",
- "rand 0.8.8",
- "smallvec",
- "zeroize",
-]
-
-[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
-
-[[package]]
-name = "num-integer"
-version = "0.1.47"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "num-iter"
-version = "0.1.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c92800bd69a1eac91786bcfe9da64a897eb72911b8dc3095decbd07429e8048b"
-dependencies = [
- "num-integer",
- "num-traits",
-]
 
 [[package]]
 name = "num-traits"
@@ -4206,8 +4078,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "oneshot-fused-workaround"
 version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f851210432a7498257e0f1675c25b95131308f157b87821b70df756b01aa1dbc"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "futures",
 ]
@@ -4309,44 +4180,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "p256"
-version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9863ad85fa8f4460f9c48cb909d38a0d689dba1f6f6988a5e3e0d31071bcd4b"
-dependencies = [
- "ecdsa",
- "elliptic-curve",
- "primeorder",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "p384"
-version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe42f1670a52a47d448f14b6a5c61dd78fce51856e68edaa38f7ae3a46b8d6b6"
-dependencies = [
- "ecdsa",
- "elliptic-curve",
- "primeorder",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "p521"
-version = "0.13.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fc9e2161f1f215afdfce23677034ae137bbd45016a880c2eb3ba8eb95f085b2"
-dependencies = [
- "base16ct",
- "ecdsa",
- "elliptic-curve",
- "primeorder",
- "rand_core 0.6.4",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4389,9 +4222,9 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pem-rfc7468"
-version = "0.7.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88b39c9bfcfc231068454382784bb460aae594343fb030d46e9f50a645418412"
+checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
 dependencies = [
  "base64ct",
 ]
@@ -4497,23 +4330,12 @@ dependencies = [
 
 [[package]]
 name = "pkcs1"
-version = "0.7.5"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8ffb9f10fa047879315e6625af03c164b16962a5368d724ed16323b68ace47f"
+checksum = "6250dd7321adbe93d12b750aee0ced159fd13e77f625edcdf1cb6f83cd99f650"
 dependencies = [
- "der 0.7.10",
- "pkcs8 0.10.2",
- "spki 0.7.3",
-]
-
-[[package]]
-name = "pkcs8"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f950b2377845cebe5cf8b5165cb3cc1a5e0fa5cfa3e1f7f55707d8fd82e0a7b7"
-dependencies = [
- "der 0.7.10",
- "spki 0.7.3",
+ "der",
+ "spki",
 ]
 
 [[package]]
@@ -4522,8 +4344,8 @@ version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
 dependencies = [
- "der 0.8.3",
- "spki 0.8.1",
+ "der",
+ "spki",
 ]
 
 [[package]]
@@ -4582,6 +4404,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
 
 [[package]]
+name = "poly1305"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c"
+dependencies = [
+ "cpufeatures",
+ "universal-hash",
+ "zeroize",
+]
+
+[[package]]
 name = "polycool"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4597,8 +4430,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd"
 dependencies = [
  "cpubits",
- "cpufeatures 0.3.2",
+ "cpufeatures",
  "universal-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -4660,15 +4494,6 @@ name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
-
-[[package]]
-name = "primeorder"
-version = "0.13.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "353e1ca18966c16d9deb1c69278edbc5f194139612772bd9537af60ac231e1e6"
-dependencies = [
- "elliptic-curve",
-]
 
 [[package]]
 name = "proc-macro-crate"
@@ -4755,22 +4580,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
-name = "radium"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09"
-
-[[package]]
-name = "rand"
-version = "0.8.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
-dependencies = [
- "rand_chacha 0.3.1",
- "rand_core 0.6.4",
-]
-
-[[package]]
 name = "rand"
 version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4779,16 +4588,6 @@ dependencies = [
  "chacha20",
  "getrandom 0.4.4",
  "rand_core 0.10.1",
-]
-
-[[package]]
-name = "rand_chacha"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88"
-dependencies = [
- "ppv-lite86",
- "rand_core 0.6.4",
 ]
 
 [[package]]
@@ -4806,9 +4605,6 @@ name = "rand_core"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
-dependencies = [
- "getrandom 0.2.17",
-]
 
 [[package]]
 name = "rand_core"
@@ -5031,21 +4827,10 @@ dependencies = [
 [[package]]
 name = "retry-error"
 version = "0.14.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67f26b5caa81adf9b23ab230ce975acbf46aec461bc357f9fb51cfd4f2bfaebf"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "humantime",
  "web-time",
-]
-
-[[package]]
-name = "rfc6979"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dd2a808d456c4a54e300a23e9f5a67e122c3024119acbfd73e3bf664491cb2"
-dependencies = [
- "hmac 0.12.1",
- "subtle",
 ]
 
 [[package]]
@@ -5073,22 +4858,22 @@ dependencies = [
 
 [[package]]
 name = "rsa"
-version = "0.9.10"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8573f03f5883dcaebdfcf4725caa1ecb9c15b2ef50c43a07b816e06799bb12d"
+checksum = "23e77fd77e0dea28b3011fd62d15445b7de7959333b0276d930e03be0f755699"
 dependencies = [
- "const-oid 0.9.6",
- "digest 0.10.7",
- "num-bigint-dig",
- "num-integer",
- "num-traits",
+ "const-oid",
+ "crypto-bigint",
+ "crypto-common",
+ "crypto-primes",
+ "digest",
+ "hmac",
  "pkcs1",
- "pkcs8 0.10.2",
- "rand_core 0.6.4",
- "sha2 0.10.9",
- "signature 2.2.0",
- "spki 0.7.3",
- "subtle",
+ "pkcs8",
+ "rand_core 0.10.1",
+ "sha2",
+ "signature",
+ "spki",
  "zeroize",
 ]
 
@@ -5263,8 +5048,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 [[package]]
 name = "safelog"
 version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c090399e87e5eaec9515d6b859fdb7ec417c269c2e7564c169a8963df75a2ce"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive_more",
  "educe",
@@ -5294,8 +5078,7 @@ dependencies = [
 [[package]]
 name = "saturating-time"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f950f7f265dc6fc082387eccf710b1adbf22d75f17c4ee0db4648c9b6959b50d"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "web-time-compat",
 ]
@@ -5344,16 +5127,12 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sec1"
-version = "0.7.3"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3e97a565f76233a6003f9f5c54be1d9c5bdfa3eccfb189469f11ec4901c47dc"
+checksum = "d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d"
 dependencies = [
  "base16ct",
- "der 0.7.10",
- "generic-array",
- "pkcs8 0.10.2",
- "subtle",
- "zeroize",
+ "hybrid-array",
 ]
 
 [[package]]
@@ -5536,25 +5315,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "serdect"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
+dependencies = [
+ "base16ct",
+ "serde",
+]
+
+[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.2",
- "digest 0.11.3",
-]
-
-[[package]]
-name = "sha2"
-version = "0.10.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
-dependencies = [
- "cfg-if",
- "cpufeatures 0.2.17",
- "digest 0.10.7",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -5564,8 +5342,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.2",
- "digest 0.11.3",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -5574,7 +5352,7 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759"
 dependencies = [
- "digest 0.11.3",
+ "digest",
  "keccak",
  "sponge-cursor",
 ]
@@ -5585,7 +5363,7 @@ version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a"
 dependencies = [
- "digest 0.11.3",
+ "digest",
  "keccak",
  "sponge-cursor",
 ]
@@ -5619,20 +5397,11 @@ dependencies = [
 
 [[package]]
 name = "signature"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de"
-dependencies = [
- "digest 0.10.7",
- "rand_core 0.6.4",
-]
-
-[[package]]
-name = "signature"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 dependencies = [
+ "digest",
  "rand_core 0.10.1",
 ]
 
@@ -5695,8 +5464,7 @@ dependencies = [
 [[package]]
 name = "slotmap-careful"
 version = "0.9.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e13aa7333b92ad3a6d3136abaa7fb5d8c19cc121441fcb435f6947d6ef2f8f7"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "paste",
  "serde",
@@ -5808,29 +5576,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "spin"
-version = "0.9.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
-
-[[package]]
-name = "spki"
-version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
-dependencies = [
- "base64ct",
- "der 0.7.10",
-]
-
-[[package]]
 name = "spki"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
 dependencies = [
  "base64ct",
- "der 0.8.3",
+ "der",
 ]
 
 [[package]]
@@ -5838,6 +5590,9 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "sqlite-wasm-rs"
@@ -5850,44 +5605,63 @@ dependencies = [
 ]
 
 [[package]]
-name = "ssh-cipher-fork-arti"
-version = "0.2.0"
+name = "ssh-cipher"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "125c5795103fc93fced42d123c8044180afc55469caa1ab56487c3c5543c898d"
+checksum = "42f7ada35b05fb4161cf275217828f28a54a3969e6b9abcac53a7d2c3c2a3e19"
 dependencies = [
- "cipher 0.4.4",
- "ssh-encoding-fork-arti",
+ "aead",
+ "aes",
+ "aes-gcm",
+ "chacha20",
+ "cipher",
+ "des",
+ "poly1305",
+ "ssh-encoding",
+ "zeroize",
 ]
 
 [[package]]
-name = "ssh-encoding-fork-arti"
-version = "0.2.0"
+name = "ssh-derive"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0cf03c3a7ea88451ff83a129a79451fd9891d44fc76c25e916a11848b81814c"
+checksum = "1f3ee6c86c2c0ca12fb0d6e0ab534b17fb477ea4a9c80444b5c029f801b925fe"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "ssh-encoding"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb8f66132fd504638c9d9ac637c076e8bf1f2a7f08b5a4391e420cf032f607b0"
 dependencies = [
  "base64ct",
+ "crypto-bigint",
+ "ctutils",
+ "digest",
  "pem-rfc7468",
- "sha2 0.10.9",
+ "ssh-derive",
+ "zeroize",
 ]
 
 [[package]]
-name = "ssh-key-fork-arti"
-version = "0.6.7"
+name = "ssh-key"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "433782176b73ea7907763dc314c4a17438a231864d4aa683ba47c07c1cf0a388"
+checksum = "4d3568b7d177c15e3bfe93292648d8178e02069367a4a59721a921e98b993260"
 dependencies = [
- "num-bigint-dig",
- "p256",
- "p384",
- "p521",
- "rand_core 0.6.4",
+ "ctutils",
+ "ml-dsa",
+ "rand_core 0.10.1",
  "rsa",
  "sec1",
- "sha2 0.10.9",
- "signature 2.2.0",
- "ssh-cipher-fork-arti",
- "ssh-encoding-fork-arti",
- "subtle",
+ "sha2",
+ "signature",
+ "ssh-cipher",
+ "ssh-encoding",
  "zeroize",
 ]
 
@@ -6041,12 +5815,6 @@ dependencies = [
  "objc2-io-kit",
  "windows",
 ]
-
-[[package]]
-name = "tap"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "tempfile"
@@ -6337,8 +6105,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 [[package]]
 name = "tor-async-utils"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ea51881be51a4dff308071d7cf6489445fd658e821a8bf35c47a4830effd1ab"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "cfg-if",
  "derive-deftly",
@@ -6363,8 +6130,7 @@ dependencies = [
 [[package]]
 name = "tor-basic-utils"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "235993fcf72e09e597e6b609d52b4cfc2f28bfa8ca827ed304127889639d5776"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive-deftly",
  "derive_more",
@@ -6375,8 +6141,8 @@ dependencies = [
  "itertools",
  "libc",
  "paste",
- "rand 0.10.5",
- "rand_chacha 0.10.1",
+ "rand",
+ "rand_chacha",
  "serde",
  "slab",
  "smallvec",
@@ -6389,12 +6155,11 @@ dependencies = [
 [[package]]
 name = "tor-bytes"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "feb3c0504ae2bca19b92e55c869fe58f68688505737ce2ddae85b60b9806ed4c"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "bytes",
  "derive-deftly",
- "digest 0.11.3",
+ "digest",
  "educe",
  "getrandom 0.4.4",
  "safelog",
@@ -6407,8 +6172,7 @@ dependencies = [
 [[package]]
 name = "tor-cell"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a6a814400b9bd2a8d07ee89057db816eed53b2b2719066f77630698f0bd2cb0"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "amplify",
  "bitflags 2.13.2",
@@ -6419,7 +6183,7 @@ dependencies = [
  "educe",
  "itertools",
  "paste",
- "rand 0.10.5",
+ "rand",
  "smallvec",
  "thiserror 2.0.24",
  "tor-basic-utils",
@@ -6438,13 +6202,12 @@ dependencies = [
 [[package]]
 name = "tor-cert"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68df0747b5d218cfb2c481b2a267bbdbf89dda2849911630e966eed3dc630f7b"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "caret",
  "derive_builder_fork_arti",
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "thiserror 2.0.24",
  "tor-bytes",
  "tor-checkable",
@@ -6456,8 +6219,7 @@ dependencies = [
 [[package]]
 name = "tor-chanmgr"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66b5dec2bf27e75dd65bfe9289f24eee230c49ac4a65f85f0ead3b3b3c19f51d"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "async-trait",
  "base64ct",
@@ -6471,7 +6233,7 @@ dependencies = [
  "oneshot-fused-workaround",
  "percent-encoding",
  "postage",
- "rand 0.10.5",
+ "rand",
  "safelog",
  "serde",
  "serde_with",
@@ -6499,12 +6261,11 @@ dependencies = [
 [[package]]
 name = "tor-checkable"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bee5237cfbec5e4e7860b6579932072e2dd3dfa91a950a3d2c4c8c253f405c4a"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "humantime",
  "itertools",
- "signature 3.0.0",
+ "signature",
  "thiserror 2.0.24",
  "tor-llcrypto",
  "web-time-compat",
@@ -6513,8 +6274,7 @@ dependencies = [
 [[package]]
 name = "tor-circmgr"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bead875b0e3876110dbfa584ea65af47ed44ebc7ffebb32c460723837aa4843"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "amplify",
  "async-trait",
@@ -6531,7 +6291,7 @@ dependencies = [
  "once_cell",
  "oneshot-fused-workaround",
  "pin-project",
- "rand 0.10.5",
+ "rand",
  "retry-error",
  "safelog",
  "serde",
@@ -6563,8 +6323,7 @@ dependencies = [
 [[package]]
 name = "tor-config"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9788a9af2a0303e4c05a9bdbf08efbba485c4e92978f140713bc5e201f14580"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "amplify",
  "cfg-if",
@@ -6598,8 +6357,7 @@ dependencies = [
 [[package]]
 name = "tor-config-path"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83d165d5b36b7518e8cf0a51a9ed831019cf9d02afd88b408f2ca8d922710565"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "directories",
  "serde",
@@ -6612,11 +6370,10 @@ dependencies = [
 [[package]]
 name = "tor-consdiff"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "543cd2e0796c7959fe89a2c264ea09ebbb0d1bb70ce4870a2b394ee8d099bbea"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "hex",
  "imara-diff",
  "static_assertions",
@@ -6629,8 +6386,7 @@ dependencies = [
 [[package]]
 name = "tor-dirclient"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d683861c37ff8c0c522c5cdfed94a8f43d8c07fc9ae6ce3622ca29ec1b76db2"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "async-compression",
  "base64ct",
@@ -6657,8 +6413,7 @@ dependencies = [
 [[package]]
 name = "tor-dircommon"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c9d4239fe25e4797edc7cf7b6efb4935bcec4552d7fe1ed1b61a30b165736b6"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "base64ct",
  "derive-deftly",
@@ -6678,14 +6433,14 @@ dependencies = [
 [[package]]
 name = "tor-dirmgr"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ceed9e6665621160a7065f3bb56f7bbc77b85aff362f0950415dd882e8c22af9"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "async-trait",
  "base64ct",
+ "derive-deftly",
  "derive_builder_fork_arti",
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "educe",
  "event-listener",
  "fs-mistrust",
@@ -6699,14 +6454,14 @@ dependencies = [
  "oneshot-fused-workaround",
  "paste",
  "postage",
- "rand 0.10.5",
+ "rand",
  "rusqlite",
  "safelog",
  "saturating-time",
  "scopeguard",
  "serde",
  "serde_json",
- "signature 3.0.0",
+ "signature",
  "static_assertions",
  "strum",
  "thiserror 2.0.24",
@@ -6736,8 +6491,7 @@ dependencies = [
 [[package]]
 name = "tor-error"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1caef18eb269eab70a6244cbfc003e92c8a28c4017fa5f7cb17be718787f151c"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive_more",
  "futures",
@@ -6754,8 +6508,7 @@ dependencies = [
 [[package]]
 name = "tor-general-addr"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09068bc76af4da4bbf0f17be95693c02253b12ed0aa2b4979bee786a1c7f24b5"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive_more",
  "thiserror 2.0.24",
@@ -6765,8 +6518,7 @@ dependencies = [
 [[package]]
 name = "tor-guardmgr"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d430b1785b1e8f6569043b2ae2ca6c340ff5327f39ba3a19b7cfa9c99ad9a1d"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "amplify",
  "base64ct",
@@ -6783,7 +6535,7 @@ dependencies = [
  "oneshot-fused-workaround",
  "pin-project",
  "postage",
- "rand 0.10.5",
+ "rand",
  "safelog",
  "saturating-time",
  "serde",
@@ -6810,8 +6562,7 @@ dependencies = [
 [[package]]
 name = "tor-hsclient"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa940dbbff0c4c9323623acb4a49ac40fa227a6a3a07236918f4723db6ab7f9c"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "async-trait",
  "cfg-if",
@@ -6823,7 +6574,7 @@ dependencies = [
  "itertools",
  "oneshot-fused-workaround",
  "postage",
- "rand 0.10.5",
+ "rand",
  "retry-error",
  "safelog",
  "slotmap-careful",
@@ -6856,21 +6607,20 @@ dependencies = [
 [[package]]
 name = "tor-hscrypto"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a262916c319c77cd6dacb3c2aa1e1cdae1d2bf40dae18b1138cf9d544b927dc2"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "data-encoding",
  "derive-deftly",
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "hex",
  "humantime",
  "itertools",
  "paste",
- "rand 0.10.5",
+ "rand",
  "safelog",
  "serde",
- "signature 3.0.0",
+ "signature",
  "subtle",
  "thiserror 2.0.24",
  "tor-basic-utils",
@@ -6887,30 +6637,29 @@ dependencies = [
 [[package]]
 name = "tor-key-forge"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2788d37b8b723a83da9c3f22ee44530ffef4bf0fb13588bd88f44c90cdaa9bae"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive-deftly",
  "derive_more",
  "downcast-rs 2.0.2",
  "paste",
- "rand 0.10.5",
+ "rand",
  "rsa",
- "signature 3.0.0",
- "ssh-key-fork-arti",
+ "signature",
+ "ssh-key",
  "thiserror 2.0.24",
  "tor-bytes",
  "tor-cert",
  "tor-checkable",
  "tor-error",
  "tor-llcrypto",
+ "zeroize",
 ]
 
 [[package]]
 name = "tor-keymgr"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "119f0f26e6b2a11cd0868374a2287c786e97f22330cd8a8ff69cee96b08670cb"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "amplify",
  "cfg-if",
@@ -6925,11 +6674,11 @@ dependencies = [
  "humantime",
  "inventory",
  "itertools",
- "rand 0.10.5",
+ "rand",
  "safelog",
  "serde",
- "signature 3.0.0",
- "ssh-key-fork-arti",
+ "signature",
+ "ssh-key",
  "thiserror 2.0.24",
  "tor-basic-utils",
  "tor-bytes",
@@ -6950,8 +6699,7 @@ dependencies = [
 [[package]]
 name = "tor-linkspec"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bb55ea69084a82b1f69709059ecfcfb3097adaad6d522dff99d8c52735cb899"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "base64ct",
  "by_address",
@@ -6977,8 +6725,7 @@ dependencies = [
 [[package]]
 name = "tor-llcrypto"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1f114c13c14b0b2668304e2c9f102534ef95a2a004d1294ede969211c9bc60d"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "aes",
  "base64ct",
@@ -6987,15 +6734,15 @@ dependencies = [
  "der-parser",
  "derive-deftly",
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "ed25519-dalek",
  "educe",
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "getrandom 0.4.4",
  "hex",
- "rand 0.10.5",
- "rand_chacha 0.10.1",
+ "rand",
+ "rand_chacha",
  "rand_core 0.10.1",
  "rand_core 0.6.4",
  "rand_jitter",
@@ -7005,10 +6752,10 @@ dependencies = [
  "safelog",
  "serde",
  "sha1",
- "sha2 0.11.3",
+ "sha2",
  "sha3",
  "shake",
- "signature 3.0.0",
+ "signature",
  "subtle",
  "thiserror 2.0.24",
  "tor-error",
@@ -7021,8 +6768,7 @@ dependencies = [
 [[package]]
 name = "tor-log-ratelim"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eea1296076775d399e0b750117c2e1cfba7fe9463add26f056b7c1397c9a3357"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "futures",
  "humantime",
@@ -7037,8 +6783,7 @@ dependencies = [
 [[package]]
 name = "tor-memquota"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "075e39b9ac84cd15c8249df1499c642e2fbea2a02cc7f146f19df31d771be0dc"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "cfg-if",
  "derive-deftly",
@@ -7048,6 +6793,7 @@ dependencies = [
  "extend",
  "futures",
  "itertools",
+ "libc",
  "paste",
  "pin-project",
  "serde",
@@ -7069,8 +6815,7 @@ dependencies = [
 [[package]]
 name = "tor-memquota-cost"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c7fc75adc50ee789c2ef1633f95647aefc10942bb8a9e6294343dfb574c616c"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive-deftly",
  "itertools",
@@ -7081,19 +6826,18 @@ dependencies = [
 [[package]]
 name = "tor-netdir"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27eb00ecbb05d92471bf7ca386ac929ebca28e1034893045679645293bbddbd0"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "futures",
  "hex",
  "humantime",
  "itertools",
  "num_enum",
- "rand 0.10.5",
+ "rand",
  "serde",
  "strum",
  "thiserror 2.0.24",
@@ -7114,16 +6858,15 @@ dependencies = [
 [[package]]
 name = "tor-netdoc"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4f3fdfb2e47f82c6a15c11fb9bfac8bd4ec9e4bbff786fc23a8f8438436f040"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "amplify",
  "base64ct",
- "cipher 0.5.3",
+ "cipher",
  "derive-deftly",
  "derive_builder_fork_arti",
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "educe",
  "enumset",
  "extend",
@@ -7136,12 +6879,12 @@ dependencies = [
  "memchr",
  "paste",
  "phf",
- "rand 0.10.5",
+ "rand",
  "rangemap",
  "saturating-time",
  "serde",
  "serde_with",
- "signature 3.0.0",
+ "signature",
  "smallvec",
  "strum",
  "subtle",
@@ -7167,8 +6910,7 @@ dependencies = [
 [[package]]
 name = "tor-persist"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48567a8e69f69edc6cfc3a7bfcd83e9ffb8c16617e81b6a4fbe11c391bd6356f"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive-deftly",
  "derive_more",
@@ -7195,30 +6937,28 @@ dependencies = [
 [[package]]
 name = "tor-proto"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05ee0a62b16f6bde3e1dee30a20e6c6755c5cd912e781c01b96c9d451886848d"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "aes",
  "amplify",
  "async-trait",
  "asynchronous-codec",
- "bitvec",
  "bytes",
  "caret",
  "cfg-if",
- "cipher 0.5.3",
+ "cipher",
  "coarsetime",
  "ctr",
  "derive-deftly",
  "derive_builder_fork_arti",
  "derive_more",
- "digest 0.11.3",
+ "digest",
  "educe",
  "enum_dispatch",
  "futures",
  "futures-util",
  "hkdf",
- "hmac 0.13.0",
+ "hmac",
  "itertools",
  "metrics",
  "nonany",
@@ -7226,7 +6966,7 @@ dependencies = [
  "pin-project",
  "polyval",
  "postage",
- "rand 0.10.5",
+ "rand",
  "rand_core 0.10.1",
  "safelog",
  "slotmap-careful",
@@ -7264,8 +7004,7 @@ dependencies = [
 [[package]]
 name = "tor-protover"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac0c7d7cc07222e72cc77231839d23259e4a1fdbbb02345c6c85d8ba142ad352"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "caret",
  "derive-deftly",
@@ -7281,10 +7020,9 @@ dependencies = [
 [[package]]
 name = "tor-relay-selection"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91947cd895147e04a4600103608a3e935541d399e1a0b1b400788ceb7583b6c5"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
- "rand 0.10.5",
+ "rand",
  "serde",
  "tor-basic-utils",
  "tor-linkspec",
@@ -7295,8 +7033,7 @@ dependencies = [
 [[package]]
 name = "tor-rtcompat"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ecbaf82921338764c80b302abf5a75671400cc26d1daf3ee91826c653d5b9fc"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "amplify",
  "async-trait",
@@ -7304,6 +7041,7 @@ dependencies = [
  "asynchronous-codec",
  "cfg-if",
  "coarsetime",
+ "derive-deftly",
  "derive_builder_fork_arti",
  "derive_more",
  "dyn-clone",
@@ -7321,6 +7059,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "tokio-util",
+ "tor-basic-utils",
  "tor-error",
  "tor-general-addr",
  "tracing",
@@ -7332,8 +7071,7 @@ dependencies = [
 [[package]]
 name = "tor-socksproto"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "040951b4e279a0ac1b315a4845b69557f7d1ea1376fa911d482333b0693225a6"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "caret",
  "derive-deftly",
@@ -7348,8 +7086,7 @@ dependencies = [
 [[package]]
 name = "tor-units"
 version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "475566f8ee463e219980befbdc7b46397c1db5a8f54bd6ac75c41563712c5903"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "derive-deftly",
  "derive_more",
@@ -7455,7 +7192,7 @@ dependencies = [
  "httparse",
  "log",
  "native-tls",
- "rand 0.10.5",
+ "rand",
  "rustls",
  "rustls-pki-types",
  "sha1",
@@ -7561,7 +7298,7 @@ version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
 dependencies = [
- "crypto-common 0.2.2",
+ "crypto-common",
  "ctutils",
 ]
 
@@ -7941,8 +7678,7 @@ dependencies = [
 [[package]]
 name = "web-time-compat"
 version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f854754465eaf0d17b96236f75c6ddfaebf5907dc31c24ecdc265ffe609756c5"
+source = "git+https://gitlab.torproject.org/tpo/core/arti.git?rev=02a2bccb71457d19ddcc9c973badcac5598fd492#02a2bccb71457d19ddcc9c973badcac5598fd492"
 dependencies = [
  "web-time",
 ]
@@ -8460,15 +8196,6 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
-
-[[package]]
-name = "wyz"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
-dependencies = [
- "tap",
-]
 
 [[package]]
 name = "x11-dl"
