@@ -1,4 +1,4 @@
-[workspace]
+﻿[workspace]
 resolver = "3"
 members = ["crates/api", "crates/player", "crates/tor", "crates/app"]
 
@@ -35,3 +35,44 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# Pin the complete Arti dependency family to one official Tor Project commit.
+# This revision migrates tor-llcrypto and tor-key-forge from rsa 0.9.10 to rsa 0.10.0.
+# Replace these pins once matching, compatible Arti crates are published on crates.io.
+[patch.crates-io]
+arti-client = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-async-utils = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-basic-utils = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-bytes = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-cell = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-cert = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-chanmgr = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-checkable = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-circmgr = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-config = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-config-path = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-consdiff = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-dirclient = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-dircommon = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-dirmgr = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-error = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-general-addr = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-guardmgr = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-hsclient = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-hscrypto = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-key-forge = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-keymgr = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-linkspec = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-llcrypto = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-log-ratelim = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-memquota = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-memquota-cost = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-netdir = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-netdoc = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-persist = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-proto = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-protover = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-relay-selection = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-rtcompat = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-socksproto = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
+tor-units = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = "02a2bccb71457d19ddcc9c973badcac5598fd492" }
