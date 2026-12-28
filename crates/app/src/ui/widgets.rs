@@ -431,7 +431,7 @@ pub fn input(
     id: &str,
     text: &mut String,
     hint: &str,
-    password: bool,
+    masked: bool,
     width: f32,
 ) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
@@ -451,7 +451,7 @@ pub fn input(
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .hint_text(RichText::new(hint).color(theme::faint()))
-        .password(password)
+        .password(masked)
         .frame(egui::Frame::NONE)
         .font(regular(15.0))
         .align(eframe::egui::Align2::LEFT_CENTER);

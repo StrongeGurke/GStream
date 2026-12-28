@@ -315,8 +315,8 @@ mod tests {
             .libraries
             .insert("hidden-library".into());
         let text = exported_settings(&cfg);
-        for secret in ["sk-secret", "ask.exe", "1234567890", "hidden-library"] {
-            assert!(!text.contains(secret), "{secret}");
+        for private in ["sk-secret", "ask.exe", "1234567890", "hidden-library"] {
+            assert!(!text.contains(private), "{private}");
         }
         assert!(text.contains("\"theme\""));
         assert!(!text.contains("example") && !text.contains("Mia"));
