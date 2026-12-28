@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.0
+
+**Nekora**
+- A second theme next to AMOLED: plum black with pink and lavender, under Settings › Interface. AMOLED stays the default and looks as before
+
+**A cat**
+- A small black and white companion, with its own look in Nekora. It blinks, walks a little, naps, dances to music and reacts when you pet it
+- Its menu (click it, or Ctrl+P) has shortcuts, status and a hint about the open page
+- Name, coat, eyes, accessory, size, place and behaviour are yours to change, and it can be sent away. Stands still with "Reduce motion"
+- Optionally it answers questions through a model on your PC, an OpenAI-compatible service or a program you name. Off by default
+
+**Updates**
+- A new version shows a notification with an Update button: download, signature check, installation and restart in one click
+
+**Problems and privacy**
+- **Report a problem** builds a message with optional, cleaned diagnostics, shows all of it and opens GitHub, Telegram, Signal or mail when you say so
+- Settings can be exported, without accounts, keys or tokens
+
+**Security**
+- Releases carry a build provenance attestation from GitHub, besides the signature
+- Dependencies are checked for known vulnerabilities on every change and weekly
+- Updated zbus (RUSTSEC-2026-0724, only part of non-Windows builds)
+
 ## 1.0.0
 
 The first stable release.

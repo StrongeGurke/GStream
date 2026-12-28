@@ -20,7 +20,7 @@ use crate::config::{Account, Config};
 use crate::hardware::Profile;
 use crate::secrets;
 use crate::task::{Load, Rt};
-use crate::theme::{self, FAINT, GREEN, MUTED, Spring, TEXT, display, regular, semibold};
+use crate::theme::{self, Spring, display, regular, semibold};
 
 const STEPS: [&str; 7] = [
     mark("Welcome"),
@@ -162,7 +162,7 @@ impl Setup {
                     if ready {
                         ui.add_space(12.0);
                     }
-                    let skip = RichText::new(tr("Skip setup")).color(MUTED);
+                    let skip = RichText::new(tr("Skip setup")).color(theme::muted());
                     if ui
                         .link(skip)
                         .on_hover_text(tr("You can run it again from the settings."))
@@ -188,7 +188,7 @@ impl Setup {
     fn progress(&mut self, ui: &mut Ui, cfg: &Config, step: u8) {
         let p = ui.painter().clone();
         let title = tr(STEPS[usize::from(step)]);
-        let g = w::layout(&p, title, semibold(13.5), TEXT, 200.0, 1);
+        let g = w::layout(&p, title, semibold(13.5), theme::text(), 200.0, 1);
         let target = g.size().x + 62.0 + STEPS.len() as f32 * 12.0 + 14.0;
         if cfg.reduce_motion {
             self.width = Spring::at(target);
@@ -212,7 +212,7 @@ impl Setup {
         );
         let clip = p.with_clip_rect(rect);
         let text = pos2(rect.left() + 22.0, rect.center().y - g.size().y / 2.0);
-        clip.galley(text, g, TEXT);
+        clip.galley(text, g, theme::text());
         for i in 0..STEPS.len() {
             let x = rect.right() - 22.0 - (STEPS.len() - 1 - i) as f32 * 14.0;
             let done = i <= usize::from(step);
@@ -220,7 +220,7 @@ impl Setup {
             let k = ui
                 .ctx()
                 .animate_bool_with_time(id, done, crate::ui::motion::secs(0.25));
-            let color = Color32::from_white_alpha(50).lerp_to_gamma(Color32::WHITE, k);
+            let color = Color32::from_white_alpha(50).lerp_to_gamma(theme::accent(), k);
             clip.circle_filled(pos2(x, rect.center().y), 2.5 + k, color);
         }
         let label = tr_with(
@@ -248,7 +248,7 @@ impl Setup {
         let intro = |ui: &mut Ui, title: &str, text: &str| {
             rise(ui, t, 0, |ui| {
                 ui.label(RichText::new(title).font(display(30.0)));
-                w::wrapped(ui, text, regular(14.5), MUTED);
+                w::wrapped(ui, text, regular(14.5), theme::muted());
                 ui.add_space(8.0);
             });
         };
@@ -415,7 +415,7 @@ impl Setup {
             self.saving = rt.load(async move { client.set_configuration(&c).await });
         }
         if let Load::Failed(e) = &self.saving {
-            w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::RED);
+            w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red());
         }
     }
 }
@@ -439,7 +439,7 @@ fn welcome(ui: &mut Ui, logo: &egui::TextureHandle, t: f32) {
             ui.label(
                 RichText::new(tr("Your Jellyfin library, as it should feel on Windows."))
                     .size(15.5)
-                    .color(MUTED),
+                    .color(theme::muted()),
             );
         });
         ui.add_space(18.0);
@@ -447,7 +447,7 @@ fn welcome(ui: &mut Ui, logo: &egui::TextureHandle, t: f32) {
             ui.label(
                 RichText::new(tr("Connect  ·  Optimize for this PC  ·  Make it yours"))
                     .size(13.5)
-                    .color(FAINT),
+                    .color(theme::faint()),
             );
         });
     });
@@ -456,11 +456,11 @@ fn welcome(ui: &mut Ui, logo: &egui::TextureHandle, t: f32) {
 fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
     rise(ui, t, 0, |ui| {
         ui.horizontal(|ui| {
-            symbol::alone(ui, icon::CHECK_CIRCLE, theme::filled(30.0), GREEN);
+            symbol::alone(ui, icon::CHECK_CIRCLE, theme::filled(30.0), theme::green());
             ui.label(RichText::new(tr("All set")).font(display(30.0)));
         });
         let text = tr("This is what you chose. The setup stays available in the settings.");
-        w::wrapped(ui, text, regular(14.5), MUTED);
+        w::wrapped(ui, text, regular(14.5), theme::muted());
         ui.add_space(8.0);
     });
     let account = cfg.active.and_then(|i| cfg.accounts.get(i)).map_or_else(

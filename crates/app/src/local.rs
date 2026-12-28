@@ -144,14 +144,35 @@ pub fn clear_log() {
 
 // --- Diagnostics ---
 
+/// Takes out of the settings what identifies somebody or may hold a secret: accounts, ids, the
+/// assistant's address, program and arguments, and the own Discord texts.
+fn scrub(settings: &mut serde_json::Value) {
+    let Some(s) = settings.as_object_mut() else {
+        return;
+    };
+    for private in ["device_id", "accounts", "active", "sorting"] {
+        s.remove(private);
+    }
+    if let Some(ai) = s.get_mut("ai").and_then(|a| a.as_object_mut()) {
+        ai.retain(|k, _| matches!(k.as_str(), "enabled" | "kind" | "share_context"));
+    }
+    if let Some(discord) = s.get_mut("discord").and_then(|d| d.as_object_mut()) {
+        for private in ["app", "template", "templates"] {
+            discord.remove(private);
+        }
+        if let Some(privacy) = discord.get_mut("privacy").and_then(|p| p.as_object_mut()) {
+            privacy.remove("libraries");
+        }
+    }
+}
+
 /// A report for bug reports. Contains no names, addresses, ids or tokens.
 pub fn report(cfg: &Config, decoder: Option<&str>) -> String {
     let hw = crate::hardware::detect();
     let mut settings = serde_json::to_value(cfg).unwrap_or_default();
-    if let Some(s) = settings.as_object_mut() {
-        for private in ["device_id", "accounts", "active", "sorting"] {
-            s.remove(private);
-        }
+    scrub(&mut settings);
+    if let Some(pet) = settings.get_mut("pet").and_then(|p| p.as_object_mut()) {
+        pet.remove("name");
     }
     let mut out = format!(
         "GStream {}\nWindows: {}\nCopy: {}\nAccounts: {}\nLast decoder: {}\n\nHardware\n{hw:#?}\n\nSettings\n{settings:#}\n\nLog\n",
@@ -245,11 +266,27 @@ fn redact_word(word: &str) -> String {
         .collect()
 }
 
+/// The user's choices as a file of their own. No accounts, no device id; keys and tokens are
+/// never part of the settings.
+pub fn exported_settings(cfg: &Config) -> String {
+    let mut out = serde_json::to_value(cfg).unwrap_or_default();
+    scrub(&mut out);
+    format!("{out:#}\n")
+}
+
+pub fn save_settings(cfg: &Config) -> io::Result<PathBuf> {
+    save("settings", "json", &exported_settings(cfg))
+}
+
 /// Writes the report to the user's download folder and shows it in Explorer.
 pub fn save_report(text: &str) -> io::Result<PathBuf> {
+    save("report", "txt", text)
+}
+
+fn save(what: &str, extension: &str, text: &str) -> io::Result<PathBuf> {
     let dir = crate::system::downloads().ok_or_else(|| io::Error::other("no download folder"))?;
     let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
-    let path = dir.join(format!("GStream-report-{stamp}.txt"));
+    let path = dir.join(format!("GStream-{what}-{stamp}.{extension}"));
     std::fs::File::create_new(&path)?.write_all(text.as_bytes())?;
     let _ = Command::new("explorer.exe")
         .raw_arg(format!("/select,\"{}\"", path.display()))
@@ -261,6 +298,30 @@ pub fn save_report(text: &str) -> io::Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::config::Account;
+
+    #[test]
+    fn exported_settings_leave_accounts_out() {
+        let mut cfg = Config::default();
+        cfg.accounts.push(Account {
+            server: "https://media.example.org".into(),
+            user_name: "Mia".into(),
+            ..Default::default()
+        });
+        cfg.ai.arguments = "--api-key=sk-secret".into();
+        cfg.ai.program = r"C:\Users\Mia\ask.exe".into();
+        cfg.discord.app = "123456789012345678".into();
+        cfg.discord
+            .privacy
+            .libraries
+            .insert("hidden-library".into());
+        let text = exported_settings(&cfg);
+        for private in ["sk-secret", "ask.exe", "1234567890", "hidden-library"] {
+            assert!(!text.contains(private), "{private}");
+        }
+        assert!(text.contains("\"theme\""));
+        assert!(!text.contains("example") && !text.contains("Mia"));
+        assert!(!text.contains("device_id") && !text.contains("accounts"));
+    }
 
     #[test]
     fn reports_hide_everything_personal() {

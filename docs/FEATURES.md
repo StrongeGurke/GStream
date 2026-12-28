@@ -25,6 +25,17 @@ State of the current code, compared with the official Jellyfin web client and th
 **Not planned:** offline downloads ([why](decisions/0002-no-offline-downloads.md)) · server administration ·
 plugins that change the web interface, which no native client can run · deleting media files, which is too easy to regret.
 
+## Themes, pet and reporting
+
+- **Themes:** AMOLED (default) and Nekora. Colors come from one palette in `theme.rs`.
+- **Pet:** drawn by the app, no images. Customization, naps, dancing to music, reactions, shortcuts and status, all without
+  network. Draws a few frames every few seconds while awake and none while asleep or with reduced motion.
+- **Assistant (optional, off):** a server with the OpenAI chat protocol (`/chat/completions`), on this PC or online over
+  HTTPS, or an `.exe` that reads the question and prints the answer. One question at a time, no history, no control of the app.
+  Keys are in the Windows Credential Manager, bound to the address. Tested with a stand-in model, not with a real service.
+- **Report a problem:** category, text and optional cleaned diagnostics, all shown first. Opens a GitHub issue form,
+  Telegram, Signal or a mail; GStream sends nothing itself.
+
 ## Watch together and Stupid Mode
 - What a group plays is only visible before joining to administrators and accounts that may control other users' sessions: the server tells nobody else.
 - Joining, films, episodes, pause, seek and leaving playback are tested with two accounts against a real server on one PC, not over a slow network.

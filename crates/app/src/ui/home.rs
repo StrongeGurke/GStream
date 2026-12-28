@@ -10,7 +10,7 @@ use super::motion;
 use super::widgets::{Art, carousel, failed, layout, pill, runtime, shadowed, spinner};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::task::Load;
-use crate::theme::{self, BG, MARGIN, MUTED, TEXT, alpha, display, regular, semibold};
+use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
 const ROTATE: f64 = 10.0;
 
@@ -263,13 +263,13 @@ impl Home {
             &p,
             &item.overview,
             regular(15.0),
-            alpha(TEXT, 0.86),
+            alpha(theme::text(), 0.86),
             width,
             3,
         );
         y -= overview.size().y;
-        shadowed(&p, pos2(left, y), overview, alpha(TEXT, 0.86));
-        let facts = layout(&p, &facts(item), semibold(13.5), MUTED, width, 1);
+        shadowed(&p, pos2(left, y), overview, alpha(theme::text(), 0.86));
+        let facts = layout(&p, &facts(item), semibold(13.5), theme::muted(), width, 1);
         y -= facts.size().y + 10.0;
         shadowed(&p, pos2(left, y), facts, Color32::from_gray(205));
         y -= 14.0;
@@ -279,8 +279,8 @@ impl Home {
             .logo()
             .is_some_and(|l| cx.images.paint_fit(&p, cx.client, logo, &l))
         {
-            let g = layout(&p, &item.name, display(46.0), TEXT, width, 2);
-            shadowed(&p, pos2(left, y - g.size().y), g, TEXT);
+            let g = layout(&p, &item.name, display(46.0), theme::text(), width, 2);
+            shadowed(&p, pos2(left, y - g.size().y), g, theme::text());
         }
         // Page dots.
         if items.len() > 1 {
@@ -327,7 +327,7 @@ pub fn scrim(p: &eframe::egui::Painter, rect: Rect) {
     p.add(Shape::gradient_rect(
         bottom,
         Direction::TopDown,
-        [Color32::TRANSPARENT, BG],
+        [Color32::TRANSPARENT, theme::bg()],
     ));
     let left = Rect::from_min_max(
         rect.min,

@@ -15,7 +15,7 @@ use super::widgets::{
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_count, tr_with};
 use crate::task::Load;
-use crate::theme::{self, FAINT, MARGIN, MUTED, RED, TEXT, alpha, display, regular, semibold};
+use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
 pub struct Detail {
     /// What we were opened with, shown until the full item arrives.
@@ -287,7 +287,7 @@ impl Detail {
                 ui.add_space(6.0);
                 if items.is_empty() {
                     let text = tr("This collection is empty.");
-                    w::wrapped(ui, text, regular(14.0), MUTED);
+                    w::wrapped(ui, text, regular(14.0), theme::muted());
                 }
                 if self.editing {
                     for item in items {
@@ -345,7 +345,7 @@ impl Detail {
                         pos2(r.rect.left() + 1.0, r.rect.top() + W + 27.0),
                         role,
                         regular(12.0),
-                        MUTED,
+                        theme::muted(),
                         W,
                     );
                 });
@@ -422,11 +422,11 @@ impl Detail {
             });
             y -= 38.0;
         }
-        let overview = layout(&p, &item.overview, regular(15.0), TEXT, width, 4);
+        let overview = layout(&p, &item.overview, regular(15.0), theme::text(), width, 4);
         let more = overview.elided;
         y -= overview.size().y;
         let text_rect = Rect::from_min_size(pos2(left, y), overview.size());
-        shadowed(&p, text_rect.min, overview, alpha(TEXT, 0.88));
+        shadowed(&p, text_rect.min, overview, alpha(theme::text(), 0.88));
         if more {
             let r = ui
                 .interact(text_rect, ui.scope_id().with("overview"), Sense::click())
@@ -474,15 +474,22 @@ impl Detail {
                 } else {
                     44.0
                 }),
-                TEXT,
+                theme::text(),
                 width,
                 2,
             );
             y -= g.size().y;
-            shadowed(&p, pos2(left, y), g, TEXT);
+            shadowed(&p, pos2(left, y), g, theme::text());
         }
         if item.kind == Kind::Episode && !item.series_name.is_empty() {
-            let g = layout(&p, &item.series_name, semibold(16.0), TEXT, width, 1);
+            let g = layout(
+                &p,
+                &item.series_name,
+                semibold(16.0),
+                theme::text(),
+                width,
+                1,
+            );
             let r = Rect::from_min_size(pos2(left, y - g.size().y - 4.0), g.size());
             shadowed(&p, r.min, g, Color32::from_gray(215));
             let resp = ui
@@ -656,12 +663,14 @@ impl Detail {
                         }
                     });
                 }
-                Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(14.0), MUTED),
+                Load::Failed(e) => {
+                    w::wrapped(ui, &crate::i18n::error(e), regular(14.0), theme::muted())
+                }
                 _ => {
                     ui.add_space(20.0);
                     let (r, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::hover());
-                    w::spin(ui.painter(), r.center(), 12.0, TEXT);
+                    w::spin(ui.painter(), r.center(), 12.0, theme::text());
                 }
             }
         });
@@ -684,7 +693,13 @@ impl Detail {
                     .images
                     .paint(&p, cx.client, r, item.poster().as_ref(), 18.0)
                 {
-                    symbol::paint(&p, r.center(), w::glyph_of(item.kind), regular(64.0), FAINT);
+                    symbol::paint(
+                        &p,
+                        r.center(),
+                        w::glyph_of(item.kind),
+                        regular(64.0),
+                        theme::faint(),
+                    );
                 }
                 ui.add_space(22.0);
                 ui.vertical(|ui| {
@@ -694,11 +709,19 @@ impl Detail {
                         Kind::Audio => tr("Song"),
                         _ => tr("Album"),
                     };
-                    ui.label(RichText::new(kind).font(semibold(12.5)).color(MUTED));
-                    w::wrapped(ui, &item.name, display(38.0), TEXT);
+                    ui.label(
+                        RichText::new(kind)
+                            .font(semibold(12.5))
+                            .color(theme::muted()),
+                    );
+                    w::wrapped(ui, &item.name, display(38.0), theme::text());
                     if let Some(a) = item.album_artists.first()
                         && ui
-                            .link(RichText::new(&a.name).font(semibold(15.0)).color(TEXT))
+                            .link(
+                                RichText::new(&a.name)
+                                    .font(semibold(15.0))
+                                    .color(theme::text()),
+                            )
                             .clicked()
                     {
                         let artist = Item {
@@ -722,7 +745,7 @@ impl Detail {
                     }
                     meta.push(item.genres.join(", "));
                     meta.retain(|m| !m.is_empty());
-                    ui.label(RichText::new(meta.join("  ·  ")).color(MUTED));
+                    ui.label(RichText::new(meta.join("  ·  ")).color(theme::muted()));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         if pill(ui, icon::PLAY, tr("Play"), true).clicked() {
@@ -786,7 +809,9 @@ impl Detail {
                 Load::Ready(_) if self.editing => self.edit_list(ui, cx, &item.id),
                 Load::Ready(list) => self.tracks(ui, cx, item, list),
                 Load::Pending(..) => spinner(ui),
-                Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(14.0), MUTED),
+                Load::Failed(e) => {
+                    w::wrapped(ui, &crate::i18n::error(e), regular(14.0), theme::muted())
+                }
                 Load::Idle => {}
             }
             ui.add_space(24.0);
@@ -814,7 +839,7 @@ impl Detail {
                 ui.label(
                     RichText::new(tr_with("Disc {n}", &[("n", &(disc.unwrap_or(1)))]))
                         .font(semibold(13.0))
-                        .color(MUTED),
+                        .color(theme::muted()),
                 );
             }
             ui.push_id(i, |ui| {
@@ -943,18 +968,24 @@ impl Detail {
                     .images
                     .paint(&p, cx.client, r, item.poster().as_ref(), 90.0)
                 {
-                    symbol::paint(&p, r.center(), icon::USER, regular(64.0), FAINT);
+                    symbol::paint(&p, r.center(), icon::USER, regular(64.0), theme::faint());
                 }
                 ui.add_space(22.0);
                 ui.vertical(|ui| {
                     ui.add_space(20.0);
-                    w::wrapped(ui, &item.name, display(38.0), TEXT);
+                    w::wrapped(ui, &item.name, display(38.0), theme::text());
                     if !item.overview.is_empty() {
                         let width = ui.available_width().min(720.0);
-                        let g =
-                            layout(ui.painter(), &item.overview, regular(14.0), MUTED, width, 3);
+                        let g = layout(
+                            ui.painter(),
+                            &item.overview,
+                            regular(14.0),
+                            theme::muted(),
+                            width,
+                            3,
+                        );
                         let (r, resp) = ui.allocate_exact_size(g.size(), Sense::click());
-                        ui.painter().galley(r.min, g, MUTED);
+                        ui.painter().galley(r.min, g, theme::muted());
                         if resp
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .clicked()
@@ -1053,7 +1084,7 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
     }
     let p = ui.painter().clone();
     let t = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
-    p.rect_filled(rect, 18.0, alpha(theme::RAISED, t * 0.8));
+    p.rect_filled(rect, 18.0, alpha(theme::raised(), t * 0.8));
     let still = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(185.0, 104.0));
     cx.images
         .paint(&p, cx.client, still, e.wide().as_ref(), 12.0);
@@ -1097,9 +1128,9 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
         None => e.name.clone(),
     };
     let color = if cx.playing == Some(e.id.as_str()) {
-        theme::GREEN
+        theme::green()
     } else {
-        TEXT
+        theme::text()
     };
     line(
         &p,
@@ -1119,18 +1150,25 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
         pos2(x, rect.top() + 35.0),
         &meta.join("  ·  "),
         regular(12.5),
-        MUTED,
+        theme::muted(),
         width,
     );
-    let g = layout(&p, &e.overview, regular(13.5), alpha(TEXT, 0.75), width, 3);
-    p.galley(pos2(x, rect.top() + 56.0), g, TEXT);
+    let g = layout(
+        &p,
+        &e.overview,
+        regular(13.5),
+        alpha(theme::text(), 0.75),
+        width,
+        3,
+    );
+    p.galley(pos2(x, rect.top() + 56.0), g, theme::text());
     if data.is_favorite {
         symbol::paint(
             &p,
             pos2(rect.right() - 28.0, rect.top() + 24.0),
             icon::HEART,
             theme::filled(15.0),
-            RED,
+            theme::red(),
         );
     }
     focus_ring(&p, &r, rect.shrink(3.0), 15.0);
@@ -1181,7 +1219,7 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                 .inner;
             let image = Rect::from_min_size(rect.min, still);
             let p = ui.painter().clone();
-            p.rect_filled(image, 12.0, theme::RAISED);
+            p.rect_filled(image, 12.0, theme::raised());
             if let Some(tag) = &c.image_tag {
                 let path = format!(
                     "/Items/{id}/Images/Chapter/{i}?maxWidth=420&quality=85&tag={tag}",
@@ -1203,7 +1241,7 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                     image.center(),
                     icon::BOOKMARK_SIMPLE,
                     regular(26.0),
-                    FAINT,
+                    theme::faint(),
                 );
             }
             let lit = ui.ctx().animate_bool(r.id, r.hovered());
@@ -1226,7 +1264,7 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                 image.left_bottom() + vec2(1.0, 8.0),
                 &name,
                 semibold(13.0),
-                TEXT,
+                theme::text(),
                 W,
             );
             line(
@@ -1234,7 +1272,7 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
                 image.left_bottom() + vec2(1.0, 26.0),
                 &clock(from_ticks(c.start_position_ticks)),
                 regular(12.0),
-                MUTED,
+                theme::muted(),
                 W,
             );
             r.widget_info(|| {
@@ -1260,7 +1298,7 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, item: &Item) {
 fn badge(ui: &mut Ui, text: &str) {
     let g = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), semibold(11.5), TEXT);
+        .layout_no_wrap(text.to_owned(), semibold(11.5), theme::text());
     let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 16.0, 24.0), Sense::hover());
     ui.painter().rect(
         r,
@@ -1269,7 +1307,8 @@ fn badge(ui: &mut Ui, text: &str) {
         egui::Stroke::new(1.0, Color32::from_white_alpha(60)),
         egui::StrokeKind::Inside,
     );
-    ui.painter().galley(r.center() - g.size() / 2.0, g, TEXT);
+    ui.painter()
+        .galley(r.center() - g.size() / 2.0, g, theme::text());
 }
 
 fn media_badges(s: &MediaSource) -> Vec<String> {
@@ -1349,7 +1388,7 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
             facts.push(format!("{:.1} Mbps", b as f64 / 1e6));
         }
         facts.retain(|f| !f.is_empty());
-        ui.label(RichText::new(facts.join("  ·  ")).color(MUTED));
+        ui.label(RichText::new(facts.join("  ·  ")).color(theme::muted()));
         for (kind, name) in [
             ("Video", tr("Video")),
             ("Audio", tr("Audio")),
@@ -1360,9 +1399,9 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui(vec2(90.0, 18.0), |ui| {
                         ui.set_width(90.0);
-                        ui.label(RichText::new(name).color(FAINT));
+                        ui.label(RichText::new(name).color(theme::faint()));
                     });
-                    w::wrapped(ui, &streams.join("\n"), regular(13.5), MUTED);
+                    w::wrapped(ui, &streams.join("\n"), regular(13.5), theme::muted());
                 });
             }
         }
@@ -1385,9 +1424,9 @@ fn edit_row<R>(
                 let own = egui::Id::unique(("edit-handle", id));
                 let handle = ui.interact(r, own, Sense::click_and_drag());
                 let color = if handle.hovered() || handle.dragged() {
-                    TEXT
+                    theme::text()
                 } else {
-                    FAINT
+                    theme::faint()
                 };
                 symbol::paint(
                     ui.painter(),

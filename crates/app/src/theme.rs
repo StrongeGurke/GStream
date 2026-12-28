@@ -1,23 +1,126 @@
-//! Colors, fonts and motion. AMOLED: the background is true black, everything else is light.
+//! Colors, fonts and motion. Two looks: AMOLED (true black, the default) and Nekora.
 
 use eframe::egui::{
     self, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke,
     Visuals,
 };
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
-pub const BG: Color32 = Color32::BLACK;
-pub const SURFACE: Color32 = Color32::from_rgb(12, 12, 14);
-pub const RAISED: Color32 = Color32::from_rgb(24, 24, 27);
-pub const HOVER: Color32 = Color32::from_rgb(38, 38, 43);
-pub const LINE: Color32 = Color32::from_rgb(34, 34, 38);
-pub const TEXT: Color32 = Color32::from_rgb(245, 245, 247);
-pub const MUTED: Color32 = Color32::from_rgb(163, 163, 170);
-pub const FAINT: Color32 = Color32::from_rgb(112, 112, 120);
-pub const ACCENT: Color32 = Color32::WHITE;
-pub const RED: Color32 = Color32::from_rgb(255, 82, 97);
-pub const AMBER: Color32 = Color32::from_rgb(255, 190, 92);
-pub const GREEN: Color32 = Color32::from_rgb(76, 217, 130);
+/// The looks GStream comes with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Theme {
+    /// True black and white, the default.
+    #[default]
+    Amoled,
+    /// Plum black with pink and lavender.
+    Nekora,
+}
+
+#[derive(Debug)]
+struct Palette {
+    bg: Color32,
+    surface: Color32,
+    raised: Color32,
+    hover: Color32,
+    line: Color32,
+    text: Color32,
+    muted: Color32,
+    faint: Color32,
+    accent: Color32,
+    /// Text and symbols on top of `accent`.
+    on_accent: Color32,
+    /// The two ends of the main button.
+    primary: [Color32; 2],
+    /// A second, quieter highlight.
+    lilac: Color32,
+    red: Color32,
+    amber: Color32,
+    green: Color32,
+    /// Added to the corner radius of controls.
+    round: u8,
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+const AMOLED: Palette = Palette {
+    bg: Color32::BLACK,
+    surface: rgb(12, 12, 14),
+    raised: rgb(24, 24, 27),
+    hover: rgb(38, 38, 43),
+    line: rgb(34, 34, 38),
+    text: rgb(245, 245, 247),
+    muted: rgb(163, 163, 170),
+    faint: rgb(112, 112, 120),
+    accent: Color32::WHITE,
+    on_accent: Color32::BLACK,
+    primary: [Color32::WHITE, Color32::from_gray(210)],
+    lilac: Color32::WHITE,
+    red: rgb(255, 82, 97),
+    amber: rgb(255, 190, 92),
+    green: rgb(76, 217, 130),
+    round: 0,
+};
+
+const NEKORA: Palette = Palette {
+    bg: rgb(14, 8, 16),
+    surface: rgb(25, 15, 29),
+    raised: rgb(40, 24, 46),
+    hover: rgb(60, 36, 68),
+    line: rgb(66, 41, 76),
+    text: rgb(255, 237, 247),
+    muted: rgb(208, 178, 212),
+    faint: rgb(154, 123, 162),
+    accent: rgb(255, 147, 201),
+    on_accent: rgb(48, 8, 33),
+    primary: [rgb(255, 158, 208), rgb(196, 170, 255)],
+    lilac: rgb(196, 170, 255),
+    red: rgb(255, 102, 128),
+    amber: rgb(255, 205, 150),
+    green: rgb(160, 232, 200),
+    round: 4,
+};
+
+static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+fn palette() -> &'static Palette {
+    match current() {
+        Theme::Amoled => &AMOLED,
+        Theme::Nekora => &NEKORA,
+    }
+}
+
+pub fn current() -> Theme {
+    match CURRENT.load(Ordering::Relaxed) {
+        1 => Theme::Nekora,
+        _ => Theme::Amoled,
+    }
+}
+
+/// Switches the look. Takes effect with the next frame.
+pub fn apply(ctx: &Context, theme: Theme) {
+    CURRENT.store(theme as u8, Ordering::Relaxed);
+    ctx.global_style_mut(|s| s.visuals = visuals());
+    ctx.request_repaint();
+}
+
+macro_rules! colors {
+    ($($name:ident),*) => {$(
+        pub fn $name() -> Color32 {
+            palette().$name
+        }
+    )*};
+}
+colors!(
+    bg, surface, raised, hover, line, text, muted, faint, accent, on_accent, lilac, red, amber,
+    green
+);
+
+pub fn primary() -> [Color32; 2] {
+    palette().primary
+}
 
 /// Height reserved for the island at the top of pages without a hero.
 pub const TOP: f32 = 92.0;
@@ -118,16 +221,22 @@ pub fn install(ctx: &Context) {
 
 fn visuals() -> Visuals {
     let mut v = Visuals::dark();
-    v.panel_fill = BG;
-    v.window_fill = SURFACE;
-    v.window_stroke = Stroke::new(1.0, LINE);
-    v.window_corner_radius = CornerRadius::same(24);
-    v.menu_corner_radius = CornerRadius::same(16);
-    v.extreme_bg_color = RAISED;
-    v.faint_bg_color = SURFACE;
-    v.selection.bg_fill = Color32::from_white_alpha(56);
-    v.selection.stroke = Stroke::new(1.0, TEXT);
-    v.hyperlink_color = TEXT;
+    v.panel_fill = bg();
+    v.window_fill = surface();
+    v.window_stroke = Stroke::new(1.0, line());
+    v.window_corner_radius = CornerRadius::same(24 + palette().round);
+    v.menu_corner_radius = CornerRadius::same(16 + palette().round);
+    v.extreme_bg_color = raised();
+    v.faint_bg_color = surface();
+    v.selection.bg_fill = match current() {
+        Theme::Amoled => Color32::from_white_alpha(56),
+        Theme::Nekora => alpha(accent(), 0.4),
+    };
+    v.selection.stroke = Stroke::new(1.0, text());
+    v.hyperlink_color = match current() {
+        Theme::Amoled => text(),
+        Theme::Nekora => lilac(),
+    };
     v.popup_shadow = egui::Shadow {
         offset: [0, 8],
         blur: 28,
@@ -137,20 +246,20 @@ fn visuals() -> Visuals {
     v.window_shadow = v.popup_shadow;
     v.slider_trailing_fill = true;
     for (w, fill, text) in [
-        (&mut v.widgets.noninteractive, SURFACE, TEXT),
-        (&mut v.widgets.inactive, RAISED, TEXT),
-        (&mut v.widgets.hovered, HOVER, Color32::WHITE),
-        (&mut v.widgets.active, HOVER, Color32::WHITE),
-        (&mut v.widgets.open, HOVER, Color32::WHITE),
+        (&mut v.widgets.noninteractive, surface(), text()),
+        (&mut v.widgets.inactive, raised(), text()),
+        (&mut v.widgets.hovered, hover(), Color32::WHITE),
+        (&mut v.widgets.active, hover(), Color32::WHITE),
+        (&mut v.widgets.open, hover(), Color32::WHITE),
     ] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
         w.bg_stroke = Stroke::NONE;
         w.fg_stroke = Stroke::new(1.0, text);
-        w.corner_radius = CornerRadius::same(10);
+        w.corner_radius = CornerRadius::same(10 + palette().round);
         w.expansion = 0.0;
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, line());
     v
 }
 
@@ -196,6 +305,41 @@ pub fn alpha(c: Color32, a: f32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn amoled_stays_as_it_was() {
+        assert_eq!(AMOLED.bg, Color32::BLACK);
+        assert_eq!(AMOLED.accent, Color32::WHITE);
+        assert_eq!(AMOLED.round, 0);
+        assert_eq!(Theme::default(), Theme::Amoled);
+    }
+
+    #[test]
+    fn text_is_readable_in_every_theme() {
+        let lum = |c: Color32| {
+            let f = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.040_45 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+        };
+        let contrast = |a, b| {
+            let (x, y) = (lum(a), lum(b));
+            (x.max(y) + 0.05) / (x.min(y) + 0.05)
+        };
+        for p in [&AMOLED, &NEKORA] {
+            assert!(contrast(p.text, p.raised) > 7.0);
+            assert!(contrast(p.muted, p.raised) > 4.5);
+            assert!(contrast(p.on_accent, p.accent) > 4.5);
+            for end in p.primary {
+                assert!(contrast(p.on_accent, end) > 4.5);
+            }
+        }
+    }
 
     #[test]
     fn spring_settles_regardless_of_frame_rate() {

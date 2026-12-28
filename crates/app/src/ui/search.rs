@@ -9,7 +9,7 @@ use super::widgets::{Art, carousel, empty, failed, spinner};
 use crate::cx::Cx;
 use crate::finder::Finder;
 use crate::task::Load;
-use crate::theme::{self, MARGIN, MUTED};
+use crate::theme::{self, MARGIN};
 
 /// The query text itself lives in the island.
 #[derive(Default)]
@@ -128,7 +128,9 @@ impl Search {
             ui.add_space(MARGIN);
             ui.vertical(|ui| {
                 super::widgets::page_title(ui, tr("Search"));
-                ui.label(RichText::new(tr("Start typing, or browse by genre.")).color(MUTED));
+                ui.label(
+                    RichText::new(tr("Start typing, or browse by genre.")).color(theme::muted()),
+                );
                 ui.add_space(14.0);
                 ui.set_max_width(ui.available_width() - MARGIN);
                 if let Some(g) = self.genres.ready() {

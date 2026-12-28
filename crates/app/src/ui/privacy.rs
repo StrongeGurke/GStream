@@ -10,7 +10,7 @@ use super::widgets::{self as w, pill, toggle};
 use crate::cx::{Action, Cx, Dialog};
 use crate::local::{self, Copy, Erase, Usage, bytes};
 use crate::task::Load;
-use crate::theme::{self, GREEN, MUTED, RED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
 #[derive(Default)]
 pub struct Data {
@@ -38,7 +38,7 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         tr("No telemetry, no ads, no tracking"),
         tr("GStream has no server of its own and collects nothing."),
         |ui| {
-            symbol::alone(ui, icon::SHIELD_CHECK, regular(26.0), GREEN);
+            symbol::alone(ui, icon::SHIELD_CHECK, regular(26.0), theme::green());
         },
     );
 
@@ -58,9 +58,9 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
     };
     row(ui, tr("Your Jellyfin server"), &hint, |ui| {
         let (glyph, color) = if secure {
-            (icon::LOCK_SIMPLE, GREEN)
+            (icon::LOCK_SIMPLE, theme::green())
         } else {
-            (icon::LOCK_SIMPLE_OPEN, theme::AMBER)
+            (icon::LOCK_SIMPLE_OPEN, theme::amber())
         };
         symbol::alone(ui, glyph, regular(24.0), color);
     });
@@ -75,6 +75,25 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         tr("Tor mode"),
         tr("Takes both of these through the Tor network. Your server doesn't learn your address."),
         &mut cx.cfg.tor.enabled,
+    );
+
+    switch(
+        ui,
+        tr("The pet's assistant"),
+        tr("Sends your questions to the model chosen under Pet. Nothing goes there while off."),
+        &mut cx.cfg.ai.enabled,
+    );
+    row(
+        ui,
+        tr("Report a problem"),
+        tr(
+            "GStream sends nothing by itself. It opens GitHub, Telegram, Signal or your mail program when you ask.",
+        ),
+        |ui| {
+            if pill(ui, icon::BUG, tr("Report"), false).clicked() {
+                cx.act(Action::Dialog(Dialog::ReportProblem));
+            }
+        },
     );
 
     heading(ui, tr("What others can see"));
@@ -191,6 +210,20 @@ impl Data {
             |_| {},
         );
 
+        row(
+            ui,
+            tr("Export settings"),
+            tr("A file in Downloads with your choices. No accounts, keys or tokens."),
+            |ui| {
+                if pill(ui, icon::DOWNLOAD_SIMPLE, tr("Export"), false).clicked() {
+                    cx.act(Action::Toast(match local::save_settings(cx.cfg) {
+                        Ok(_) => tr("Settings saved to Downloads").into(),
+                        Err(e) => tr_with("Could not save the file: {e}", &[("e", &e)]),
+                    }));
+                }
+            },
+        );
+
         heading(ui, tr("Help with problems"));
         let busy = self.report.is_pending();
         row(
@@ -293,21 +326,25 @@ pub fn confirm(ui: &mut Ui, cx: &mut Cx, kind: Erase, sure: &mut bool) -> bool {
     };
     ui.spacing_mut().item_spacing.y = 6.0;
     for (name, list, glyph, color) in [
-        (tr("Will be deleted"), gone, icon::TRASH, RED),
-        (tr("Stays"), kept, icon::CHECK, GREEN),
+        (tr("Will be deleted"), gone, icon::TRASH, theme::red()),
+        (tr("Stays"), kept, icon::CHECK, theme::green()),
     ] {
-        ui.label(RichText::new(name).font(semibold(13.0)).color(MUTED));
+        ui.label(
+            RichText::new(name)
+                .font(semibold(13.0))
+                .color(theme::muted()),
+        );
         for text in list {
             ui.horizontal(|ui| {
                 symbol::label(ui, glyph, regular(15.0), color, regular(14.0));
-                w::wrapped(ui, text, regular(14.0), TEXT);
+                w::wrapped(ui, text, regular(14.0), theme::text());
             });
         }
         ui.add_space(6.0);
     }
     if kind != Erase::Data {
         let text = tr("GStream closes and Windows finishes the removal.");
-        w::wrapped(ui, text, regular(12.5), MUTED);
+        w::wrapped(ui, text, regular(12.5), theme::muted());
     }
     let needs_check = kind != Erase::App;
     if needs_check {
@@ -327,7 +364,7 @@ pub fn confirm(ui: &mut Ui, cx: &mut Cx, kind: Erase, sure: &mut bool) -> bool {
 pub fn report(ui: &mut Ui, cx: &mut Cx, text: &str) {
     let height = (ui.ctx().content_rect().height() - 260.0).clamp(140.0, 460.0);
     egui::Frame::NONE
-        .fill(theme::RAISED)
+        .fill(theme::raised())
         .corner_radius(14.0)
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
@@ -336,7 +373,7 @@ pub fn report(ui: &mut Ui, cx: &mut Cx, text: &str) {
                 .min_scrolled_height(height)
                 .show(ui, |ui| {
                     ui.set_min_size(vec2(ui.available_width(), 0.0));
-                    w::wrapped(ui, text, regular(12.0), TEXT);
+                    w::wrapped(ui, text, regular(12.0), theme::text());
                 });
         });
     ui.horizontal(|ui| {

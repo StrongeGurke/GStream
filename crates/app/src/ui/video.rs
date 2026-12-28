@@ -17,7 +17,7 @@ use super::widgets::{self as w, bar, choice, clock, labels, line, pill, round, s
 use crate::cx::{Action, Cx, Dialog};
 use crate::i18n::{mark, tr, tr_with};
 use crate::playback::{Playback, Sleep};
-use crate::theme::{self, MARGIN, MUTED, TEXT, alpha, regular, semibold};
+use crate::theme::{self, MARGIN, alpha, regular, semibold};
 
 const HIDE_AFTER: f64 = 2.8;
 
@@ -179,7 +179,7 @@ impl VideoUi {
         let p = ui.painter().clone();
         if !loaded {
             // Artwork instead of a black screen while the stream opens.
-            p.rect_filled(rect, 0.0, theme::BG);
+            p.rect_filled(rect, 0.0, theme::bg());
             let mut dim = p.clone();
             dim.set_opacity(0.35);
             cx.images.paint(
@@ -192,10 +192,10 @@ impl VideoUi {
             if pb.waiting {
                 super::tor::floating(ui, rect.center());
             } else if pb.failure.is_none() {
-                w::spin(&p, rect.center(), 24.0, TEXT);
+                w::spin(&p, rect.center(), 24.0, theme::text());
             }
         } else if pb.state.buffering {
-            w::spin(&p, rect.center(), 24.0, TEXT);
+            w::spin(&p, rect.center(), 24.0, theme::text());
         }
 
         let awake = self.awake(now, pb);
@@ -470,7 +470,7 @@ impl VideoUi {
             &p,
             &title,
             theme::display(21.0),
-            TEXT,
+            theme::text(),
             area.width() * 0.7,
             1,
         );
@@ -478,7 +478,7 @@ impl VideoUi {
             &p,
             area.min - vec2(0.0, if sub.is_empty() { 14.0 } else { 34.0 }),
             title,
-            TEXT,
+            theme::text(),
         );
         line(
             &p,
@@ -502,7 +502,7 @@ impl VideoUi {
             body.label(
                 RichText::new(if live { tr("● LIVE") } else { "" })
                     .font(semibold(13.0))
-                    .color(theme::RED),
+                    .color(theme::red()),
             );
         }
         body.spacing_mut().interact_size.y = 46.0;
@@ -802,8 +802,12 @@ impl VideoUi {
         let source = c.stream.source.id.clone();
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            symbol::alone(ui, icon::BROADCAST, regular(16.0), MUTED);
-            ui.label(RichText::new(tr(method.label())).size(12.0).color(MUTED));
+            symbol::alone(ui, icon::BROADCAST, regular(16.0), theme::muted());
+            ui.label(
+                RichText::new(tr(method.label()))
+                    .size(12.0)
+                    .color(theme::muted()),
+            );
         });
         let limit = pb.bitrate.unwrap_or(cx.cfg.max_bitrate);
         super::motion::submenu(ui, icon::MONITOR_PLAY, tr("Quality"), |ui| {
@@ -813,7 +817,7 @@ impl VideoUi {
                 let text = tr(
                     "This server doesn't convert video for your account, so everything plays in original quality.",
                 );
-                ui.label(RichText::new(text).size(12.0).color(MUTED));
+                ui.label(RichText::new(text).size(12.0).color(theme::muted()));
                 return;
             }
             for (name, value) in QUALITIES {
@@ -919,11 +923,11 @@ impl VideoUi {
                 .paint(&p, cx.client, still, next.wide().as_ref(), 14.0);
             let progress = 1.0 - (left / 25.0).clamp(0.0, 1.0) as f32;
             let track = Rect::from_min_size(card.min + vec2(12.0, 104.0), vec2(142.0, 4.0));
-            p.rect_filled(track, 2.0, theme::HOVER);
+            p.rect_filled(track, 2.0, theme::hover());
             p.rect_filled(
                 Rect::from_min_size(track.min, vec2(track.width() * progress, 4.0)),
                 2.0,
-                TEXT,
+                theme::text(),
             );
             let x = card.left() + 168.0;
             line(
@@ -931,7 +935,7 @@ impl VideoUi {
                 pos2(x, card.top() + 13.0),
                 tr("Up next"),
                 regular(12.0),
-                MUTED,
+                theme::muted(),
                 200.0,
             );
             let (title, sub) = labels(&next);
@@ -940,7 +944,7 @@ impl VideoUi {
                 pos2(x, card.top() + 30.0),
                 if sub.is_empty() { &title } else { &sub },
                 semibold(14.0),
-                TEXT,
+                theme::text(),
                 206.0,
             );
             let row = Rect::from_min_size(pos2(x, card.top() + 64.0), vec2(210.0, 44.0));
@@ -1003,7 +1007,7 @@ impl VideoUi {
             ui.painter().rect_filled(
                 Rect::from_min_size(track.min, vec2(track.width() * f, 3.0)),
                 0.0,
-                Color32::WHITE,
+                theme::accent(),
             );
         }
     }
@@ -1151,7 +1155,7 @@ fn preview(
     } else {
         format!("{chapter}  ·  {}", clock(at))
     };
-    let g = w::layout(p, &text, semibold(12.5), TEXT, 320.0, 1);
+    let g = w::layout(p, &text, semibold(12.5), theme::text(), 320.0, 1);
     let y = if y < anchor.y - 40.0 {
         anchor.y - 24.0
     } else {
@@ -1159,7 +1163,7 @@ fn preview(
     };
     let r = Rect::from_center_size(pos2(x, y), g.size() + vec2(18.0, 8.0));
     p.rect_filled(r, r.height() / 2.0, Color32::from_black_alpha(210));
-    p.galley(r.center() - g.size() / 2.0, g, TEXT);
+    p.galley(r.center() - g.size() / 2.0, g, theme::text());
 }
 
 /// The last tile sheet of a video is usually shorter, so rows are measured in pixels.
@@ -1223,7 +1227,7 @@ fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
             pos2(r.left() + 16.0, y),
             name,
             regular(12.5),
-            MUTED,
+            theme::muted(),
             120.0,
         );
         line(
@@ -1231,7 +1235,7 @@ fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
             pos2(r.left() + 140.0, y),
             value,
             semibold(12.5),
-            alpha(TEXT, 0.95),
+            alpha(theme::text(), 0.95),
             240.0,
         );
     }

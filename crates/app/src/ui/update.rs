@@ -16,7 +16,7 @@ use super::widgets::{self as w, pill};
 use super::{motion, symbol};
 use crate::cx::{Action, Cx};
 use crate::i18n::{tr, tr_with};
-use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 use crate::update::{Obstacle, Problem, Step, VERSION};
 
 /// The versions up to this one, so that there is something to read without asking anybody.
@@ -76,6 +76,85 @@ fn problem(p: Problem) -> &'static str {
     }
 }
 
+/// The notification about a new version, with the button that gets and installs it.
+pub fn notice(ctx: &egui::Context, cx: &mut Cx) {
+    let Some(version) = cx.updates.available().map(|r| r.version.clone()) else {
+        return;
+    };
+    if cx.updates.later {
+        return;
+    }
+    let step = cx.updates.step();
+    let blocked = cx.updates.obstacle();
+    egui::Area::new(Id::unique("update-notice"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::RIGHT_TOP, vec2(-18.0, 84.0))
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(egui::Margin::same(14))
+                .show(ui, |ui| {
+                    ui.set_width(270.0);
+                    let title = tr_with("GStream {version} is available", &[("version", &version)]);
+                    w::wrapped(ui, &title, semibold(14.5), theme::text());
+                    let detail = match step {
+                        Step::Loading(done, total) if total > 0 => tr_with(
+                            "{done} of {total} MB",
+                            &[
+                                ("done", &(done / 1_000_000)),
+                                ("total", &(total / 1_000_000)),
+                            ],
+                        ),
+                        Step::Loading(..) => tr("Asking GitHub").to_owned(),
+                        Step::Checking => tr("Signature, checksum and contents").to_owned(),
+                        Step::Ready => tr("Checked. A restart finishes it.").to_owned(),
+                        Step::Failed(p) => problem(p).to_owned(),
+                        Step::Idle if blocked.is_some() => {
+                            tr("This copy can't update itself.").to_owned()
+                        }
+                        Step::Idle => tr("Signed, and your settings stay.").to_owned(),
+                    };
+                    w::wrapped(ui, &detail, regular(12.5), theme::muted());
+                    ui.horizontal(|ui| {
+                        match step {
+                            Step::Loading(..) => {
+                                if pill(ui, icon::X, tr("Cancel"), false).clicked() {
+                                    cx.updates.cancel();
+                                }
+                            }
+                            Step::Checking => {}
+                            Step::Ready => {
+                                if pill(ui, icon::ARROW_CLOCKWISE, tr("Restart now"), true)
+                                    .clicked()
+                                {
+                                    cx.act(Action::Restart);
+                                }
+                            }
+                            _ if blocked.is_none() => {
+                                if pill(ui, icon::ARROW_CIRCLE_UP, tr("Update"), true).clicked() {
+                                    cx.updates.restart = true;
+                                    cx.updates.prepare(cx.rt);
+                                }
+                            }
+                            _ => {
+                                if pill(ui, icon::GITHUB_LOGO, "GitHub", true).clicked() {
+                                    let url =
+                                        concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
+                                    cx.act(Action::OpenUrl(url.into()));
+                                }
+                            }
+                        }
+                        if pill(ui, icon::LIST, tr("Details"), false).clicked() {
+                            cx.go(crate::cx::Route::Updates);
+                            cx.updates.later = true;
+                        }
+                        if pill(ui, "", tr("Later"), false).clicked() {
+                            cx.updates.later = true;
+                        }
+                    });
+                });
+        });
+}
+
 fn card(ui: &mut Ui, cx: &mut Cx) {
     let step = cx.updates.step();
     let blocked = cx.updates.obstacle();
@@ -83,7 +162,7 @@ fn card(ui: &mut Ui, cx: &mut Cx) {
     let checking = cx.updates.is_checking();
     let megabytes = |b: u64| format!("{:.0}", b as f64 / 1e6);
     let mut sign = Sign {
-        color: TEXT,
+        color: theme::text(),
         glyph: icon::ARROW_CIRCLE_UP,
         progress: 0.0,
         busy: false,
@@ -119,14 +198,14 @@ fn card(ui: &mut Ui, cx: &mut Cx) {
             )
         }
         (Some(v), Step::Ready) => {
-            (sign.glyph, sign.color, sign.progress) = (icon::CHECK, GREEN, 1.0);
+            (sign.glyph, sign.color, sign.progress) = (icon::CHECK, theme::green(), 1.0);
             (
                 tr_with("GStream {version} is ready", &[("version", v)]),
                 tr("Checked and unpacked. GStream closes for a moment and comes back with everything as it was.").to_owned(),
             )
         }
         (Some(v), Step::Failed(p)) => {
-            (sign.glyph, sign.color) = (icon::WARNING, AMBER);
+            (sign.glyph, sign.color) = (icon::WARNING, theme::amber());
             (
                 tr_with("GStream {version} wasn't installed", &[("version", v)]),
                 problem(p).to_owned(),
@@ -157,9 +236,9 @@ fn card(ui: &mut Ui, cx: &mut Cx) {
                 (None, false) => tr("Not checked yet"),
             };
             if cx.updates.checked && cx.updates.error.is_none() {
-                (sign.glyph, sign.color, sign.progress) = (icon::CHECK, GREEN, 1.0);
+                (sign.glyph, sign.color, sign.progress) = (icon::CHECK, theme::green(), 1.0);
             } else {
-                sign.color = FAINT;
+                sign.color = theme::faint();
             }
             (format!("GStream {VERSION}"), detail.to_owned())
         }
@@ -245,7 +324,7 @@ fn release(ui: &mut Ui, r: &Release, first: bool) {
     let id = Id::unique(("release", &r.version));
     let mut open = ui.data_mut(|d| *d.get_temp_mut_or(id, first));
     egui::Frame::NONE
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(20, 10))
         .show(ui, |ui| {
@@ -267,23 +346,27 @@ fn release(ui: &mut Ui, r: &Release, first: bool) {
             );
             line.label(RichText::new(&name).font(semibold(14.5)));
             let state = if r.version == VERSION {
-                Some((tr("installed"), GREEN))
+                Some((tr("installed"), theme::green()))
             } else if is_newer(&r.version, VERSION) {
-                Some((tr("new"), TEXT))
+                Some((tr("new"), theme::text()))
             } else {
                 None
             };
             if let Some((text, color)) = state {
                 line.label(RichText::new(text).font(semibold(12.0)).color(color));
             }
-            line.label(RichText::new(&r.date).font(regular(12.5)).color(FAINT));
+            line.label(
+                RichText::new(&r.date)
+                    .font(regular(12.5))
+                    .color(theme::faint()),
+            );
             let glyph = if open {
                 icon::CARET_UP
             } else {
                 icon::CARET_DOWN
             };
             let at = pos2(rect.right() - 8.0, rect.center().y);
-            symbol::paint(ui.painter(), at, glyph, regular(16.0), MUTED);
+            symbol::paint(ui.painter(), at, glyph, regular(16.0), theme::muted());
             if open {
                 motion::fresh(
                     ui,
@@ -301,26 +384,34 @@ fn release(ui: &mut Ui, r: &Release, first: bool) {
 /// The little Markdown our changelog uses.
 fn notes(ui: &mut Ui, text: &str) {
     if text.is_empty() {
-        ui.label(RichText::new(tr("No description")).color(FAINT));
+        ui.label(RichText::new(tr("No description")).color(theme::faint()));
     }
     ui.spacing_mut().item_spacing.y = 5.0;
     for block in blocks(text) {
         match block {
             Block::Heading(t) => {
                 ui.add_space(6.0);
-                w::wrapped(ui, &t, semibold(13.5), TEXT);
+                w::wrapped(ui, &t, semibold(13.5), theme::text());
             }
             Block::Point(t) => {
                 let width = ui.available_width() - 18.0;
-                let g = w::layout(ui.painter(), &t, regular(13.0), MUTED, width, usize::MAX);
+                let g = w::layout(
+                    ui.painter(),
+                    &t,
+                    regular(13.0),
+                    theme::muted(),
+                    width,
+                    usize::MAX,
+                );
                 let size = vec2(ui.available_width(), g.size().y);
                 let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
                 r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &t));
                 let dot = Rect::from_min_size(rect.min, vec2(10.0, 17.0)).center();
-                ui.painter().circle_filled(dot, 2.0, FAINT);
-                ui.painter().galley(rect.min + vec2(18.0, 0.0), g, MUTED);
+                ui.painter().circle_filled(dot, 2.0, theme::faint());
+                ui.painter()
+                    .galley(rect.min + vec2(18.0, 0.0), g, theme::muted());
             }
-            Block::Text(t) => w::wrapped(ui, &t, regular(13.0), MUTED),
+            Block::Text(t) => w::wrapped(ui, &t, regular(13.0), theme::muted()),
         }
     }
     ui.add_space(6.0);
@@ -386,7 +477,7 @@ pub fn badge(ui: &mut Ui, cx: &mut Cx) {
         false,
     );
     let dot = r.rect.center() + vec2(11.0, -10.0);
-    ui.painter().circle_filled(dot, 3.5, GREEN);
+    ui.painter().circle_filled(dot, 3.5, theme::green());
     if r.clicked() {
         cx.go(crate::cx::Route::Updates);
     }

@@ -15,7 +15,7 @@ use super::widgets::{self as w, bar, chip, layout, line, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::playback::Playback;
 use crate::sync::Sync;
-use crate::theme::{self, FAINT, GREEN, HOVER, MUTED, RAISED, TEXT, alpha, regular, semibold};
+use crate::theme::{self, alpha, regular, semibold};
 
 pub const PAD: f32 = 20.0;
 
@@ -50,14 +50,14 @@ pub fn face(p: &egui::Painter, cx: &mut Cx, rect: Rect) {
 }
 
 fn initial(p: &egui::Painter, rect: Rect, name: &str) {
-    p.circle_filled(rect.center(), rect.width() / 2.0, HOVER);
+    p.circle_filled(rect.center(), rect.width() / 2.0, theme::hover());
     let first: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
     p.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         first,
         semibold(rect.width() * 0.43),
-        TEXT,
+        theme::text(),
     );
 }
 
@@ -71,7 +71,7 @@ fn row_button(
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let t = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
     let p = ui.painter();
-    p.rect_filled(rect, 14.0, alpha(HOVER, t * 0.8));
+    p.rect_filled(rect, 14.0, alpha(theme::hover(), t * 0.8));
     paint(p, rect, t);
     w::focus_ring(p, &r, rect.shrink(2.0), 12.0);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -88,22 +88,22 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, title: &str, status: &str, live: b
     } else {
         0.0
     });
-    p.rect_filled(body, 16.0, RAISED.lerp_to_gamma(HOVER, t));
+    p.rect_filled(body, 16.0, theme::raised().lerp_to_gamma(theme::hover(), t));
     symbol::paint(
         p,
         pos2(rect.left() + 27.0, rect.center().y),
         glyph,
         regular(21.0),
-        if live { GREEN } else { TEXT },
+        if live { theme::green() } else { theme::text() },
     );
     let room = width - 64.0;
-    let title_g = layout(p, title, semibold(13.5), TEXT, room, 1);
-    let status_g = layout(p, status, regular(12.0), MUTED, room, 1);
+    let title_g = layout(p, title, semibold(13.5), theme::text(), room, 1);
+    let status_g = layout(p, status, regular(12.0), theme::muted(), room, 1);
     let height = title_g.size().y + 2.0 + status_g.size().y;
     let at = pos2(rect.left() + 50.0, rect.center().y - height / 2.0);
     let below = at + vec2(0.0, title_g.size().y + 2.0);
-    p.galley(at, title_g, TEXT);
-    p.galley(below, status_g, MUTED);
+    p.galley(at, title_g, theme::text());
+    p.galley(below, status_g, theme::muted());
     w::focus_ring(p, &r, rect, 16.0);
     r.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}: {status}"))
@@ -156,13 +156,13 @@ impl Island {
         rise(&mut head, t, 0, |ui| {
             let p = ui.painter();
             let room = rect.width() - 72.0 - 84.0;
-            let name = layout(p, &cx.me.name, theme::display(19.0), TEXT, room, 1);
-            let host = layout(p, &server, regular(13.0), MUTED, room, 1);
+            let name = layout(p, &cx.me.name, theme::display(19.0), theme::text(), room, 1);
+            let host = layout(p, &server, regular(13.0), theme::muted(), room, 1);
             let height = name.size().y + 3.0 + host.size().y;
             let at = pos2(rect.left() + 72.0, rect.center().y - height / 2.0);
             let below = at + vec2(0.0, name.size().y + 3.0);
-            p.galley(at, name, TEXT);
-            p.galley(below, host, MUTED);
+            p.galley(at, name, theme::text());
+            p.galley(below, host, theme::muted());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let r = round(ui, icon::GEAR, tr("Settings (Ctrl+,)"), 40.0, true);
@@ -300,11 +300,18 @@ impl Island {
                                 let c = pos2(r.left() + 27.0, r.center().y);
                                 initial(p, Rect::from_center_size(c, Vec2::splat(30.0)), name);
                                 let text = format!("{name}  ·  {host}");
-                                let g = layout(p, &text, regular(13.5), TEXT, r.width() - 66.0, 1);
+                                let g = layout(
+                                    p,
+                                    &text,
+                                    regular(13.5),
+                                    theme::text(),
+                                    r.width() - 66.0,
+                                    1,
+                                );
                                 p.galley(
                                     pos2(r.left() + 52.0, r.center().y - g.size().y / 2.0),
                                     g,
-                                    TEXT,
+                                    theme::text(),
                                 );
                             });
                             if clicked {
@@ -323,7 +330,7 @@ impl Island {
                     let clicked = ui
                         .allocate_ui(size, |ui| {
                             row_button(ui, 40.0, text, |p, r, hover| {
-                                let color = MUTED.lerp_to_gamma(TEXT, hover);
+                                let color = theme::muted().lerp_to_gamma(theme::text(), hover);
                                 symbol::paint(
                                     p,
                                     pos2(r.left() + 27.0, r.center().y),
@@ -368,14 +375,20 @@ impl Island {
                     },
                 ),
             ] {
-                symbol::paint(p, pos2(x, r.center().y), glyph, regular(17.0), MUTED);
+                symbol::paint(
+                    p,
+                    pos2(x, r.center().y),
+                    glyph,
+                    regular(17.0),
+                    theme::muted(),
+                );
             }
             p.text(
                 pos2(r.left() + 50.0, r.center().y),
                 egui::Align2::LEFT_CENTER,
                 tr("Quick settings"),
                 semibold(13.5),
-                TEXT,
+                theme::text(),
             );
         }) {
             self.quick = !self.quick;
@@ -390,7 +403,7 @@ impl Island {
                 ui.label(
                     RichText::new(tr("Streaming quality"))
                         .size(12.5)
-                        .color(MUTED),
+                        .color(theme::muted()),
                 );
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -447,13 +460,20 @@ impl Island {
                                 pos2(r.left() + 24.0, r.center().y),
                                 w::glyph_of(v.kind),
                                 regular(18.0),
-                                MUTED,
+                                theme::muted(),
                             );
-                            let g = layout(p, &v.name, semibold(13.5), TEXT, r.width() - 60.0, 1);
+                            let g = layout(
+                                p,
+                                &v.name,
+                                semibold(13.5),
+                                theme::text(),
+                                r.width() - 60.0,
+                                1,
+                            );
                             p.galley(
                                 pos2(r.left() + 46.0, r.center().y - g.size().y / 2.0),
                                 g,
-                                TEXT,
+                                theme::text(),
                             );
                         })
                     });
@@ -512,7 +532,7 @@ impl Island {
                 pos2(x, head.top() + 12.0),
                 &item.name,
                 semibold(15.5),
-                TEXT,
+                theme::text(),
                 room,
             );
             line(
@@ -520,7 +540,7 @@ impl Island {
                 pos2(x, head.top() + 34.0),
                 &item.artist_line(),
                 regular(13.0),
-                MUTED,
+                theme::muted(),
                 room,
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -530,7 +550,12 @@ impl Island {
                     cx.go(Route::NowPlaying);
                 }
                 let (e, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                w::equalizer(ui.painter(), e.center(), alpha(TEXT, 0.9), !pb.state.paused);
+                w::equalizer(
+                    ui.painter(),
+                    e.center(),
+                    alpha(theme::text(), 0.9),
+                    !pb.state.paused,
+                );
             });
         });
         rise(ui, t, 1, |ui| {
@@ -621,7 +646,7 @@ impl Island {
             egui::Id::unique("bubble"),
         ));
         p.multiply_opacity(k);
-        let g = layout(&p, text, semibold(13.5), TEXT, 420.0, 5);
+        let g = layout(&p, text, semibold(13.5), theme::text(), 420.0, 5);
         let size = vec2(g.size().x + 62.0, g.size().y + 22.0);
         let top = below.bottom() - size.y + k * (size.y + 10.0);
         let rect = Rect::from_min_size(pos2(below.center().x - size.x / 2.0, top), size);
@@ -637,12 +662,12 @@ impl Island {
             pos2(rect.left() + 24.0, rect.center().y),
             glyph,
             regular(18.0),
-            FAINT.lerp_to_gamma(TEXT, 0.8),
+            theme::faint().lerp_to_gamma(theme::text(), 0.8),
         );
         p.galley(
             pos2(rect.left() + 42.0, rect.center().y - g.size().y / 2.0),
             g,
-            TEXT,
+            theme::text(),
         );
     }
 

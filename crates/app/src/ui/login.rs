@@ -12,7 +12,7 @@ use super::symbol;
 use super::widgets::{self as w, chip, input, pill, spin};
 use crate::config::{Account, Config};
 use crate::task::{Load, Rt};
-use crate::theme::{self, FAINT, MUTED, RED, TEXT, display, regular, semibold};
+use crate::theme::{self, display, regular, semibold};
 
 pub enum Done {
     /// Fresh credentials.
@@ -105,7 +105,7 @@ impl Login {
         };
         if let Some(e) = &self.error {
             ui.add_space(6.0);
-            w::wrapped(ui, e, regular(13.5), RED);
+            w::wrapped(ui, e, regular(13.5), theme::red());
         }
         done
     }
@@ -127,7 +127,7 @@ impl Login {
                 }
             }
             ui.add_space(8.0);
-            ui.label(RichText::new(tr("Or connect to another server")).color(MUTED));
+            ui.label(RichText::new(tr("Or connect to another server")).color(theme::muted()));
         } else if !self.untitled {
             ui.label(RichText::new(tr("Connect to your server")).font(display(24.0)));
         }
@@ -171,7 +171,7 @@ impl Login {
 
         if let Some(list) = self.discovered.ready().filter(|l| !l.is_empty()) {
             ui.add_space(8.0);
-            ui.label(RichText::new(tr("Found on your network")).color(MUTED));
+            ui.label(RichText::new(tr("Found on your network")).color(theme::muted()));
             let mut pick = None;
             for d in list {
                 if tile(ui, icon::HARD_DRIVES, &d.name, &d.address, width) {
@@ -203,7 +203,7 @@ impl Login {
                 &[("version", &s.info.version)],
             ))
             .font(regular(12.5))
-            .color(FAINT),
+            .color(theme::faint()),
         );
 
         let mut outcome = s.auth.take();
@@ -220,7 +220,7 @@ impl Login {
                             "Enter this code in Jellyfin on a device where you are signed in: Settings → Quick Connect.",
                         ),
                         regular(14.0),
-                        MUTED,
+                        theme::muted(),
                     );
                     if q.auth.is_idle() {
                         let (client, secret) = (s.client.clone(), code.secret.clone());
@@ -294,7 +294,7 @@ impl Login {
         }
         ui.add_space(4.0);
         if ui
-            .link(RichText::new(tr("Use a different server")).color(MUTED))
+            .link(RichText::new(tr("Use a different server")).color(theme::muted()))
             .clicked()
         {
             back = true;
@@ -335,7 +335,7 @@ impl Login {
 
 fn busy(ui: &mut Ui) {
     let (r, _) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::hover());
-    spin(ui.painter(), r.center(), 11.0, TEXT);
+    spin(ui.painter(), r.center(), 11.0, theme::text());
 }
 
 fn tile(ui: &mut Ui, glyph: &str, title: &str, sub: &str, width: f32) -> bool {
@@ -344,7 +344,7 @@ fn tile(ui: &mut Ui, glyph: &str, title: &str, sub: &str, width: f32) -> bool {
     ui.painter().rect_filled(
         rect,
         18.0,
-        theme::SURFACE.lerp_to_gamma(theme::RAISED, 0.4 + 0.6 * t),
+        theme::surface().lerp_to_gamma(theme::raised(), 0.4 + 0.6 * t),
     );
     w::focus_ring(ui.painter(), &r, rect, 18.0);
     let ui = ui.new_child(UiBuilder::new().max_rect(rect));
@@ -354,14 +354,14 @@ fn tile(ui: &mut Ui, glyph: &str, title: &str, sub: &str, width: f32) -> bool {
         pos2(rect.left() + 32.0, rect.center().y),
         glyph,
         regular(26.0),
-        MUTED,
+        theme::muted(),
     );
     w::line(
         p,
         pos2(rect.left() + 60.0, rect.top() + 11.0),
         title,
         semibold(14.5),
-        TEXT,
+        theme::text(),
         width - 80.0,
     );
     w::line(
@@ -369,7 +369,7 @@ fn tile(ui: &mut Ui, glyph: &str, title: &str, sub: &str, width: f32) -> bool {
         pos2(rect.left() + 60.0, rect.top() + 31.0),
         sub,
         regular(12.5),
-        MUTED,
+        theme::muted(),
         width - 80.0,
     );
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));

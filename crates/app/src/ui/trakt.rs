@@ -15,7 +15,7 @@ use super::widgets::{self as w, chip, danger, pill, toggle};
 use crate::cx::{Action, Cx};
 use crate::i18n::{mark, tr, tr_with};
 use crate::task::Load;
-use crate::theme::{AMBER, FAINT, GREEN, MUTED, TEXT, display, regular, semibold};
+use crate::theme::{self, display, regular, semibold};
 
 /// How long trakt.tv accepts a code.
 const CODE: Duration = Duration::from_secs(600);
@@ -270,7 +270,7 @@ impl Trakt {
     fn limited(&mut self, ui: &mut Ui, cx: &mut Cx) {
         self.recommend(cx);
         let mut sign = Sign {
-            color: FAINT,
+            color: theme::faint(),
             glyph: icon::TELEVISION_SIMPLE,
             progress: 0.0,
             busy: false,
@@ -281,7 +281,7 @@ impl Trakt {
         let title = match &self.recommended {
             Load::Ready(_) => {
                 remember(cx, true);
-                (sign.color, sign.progress) = (GREEN, 1.0);
+                (sign.color, sign.progress) = (theme::green(), 1.0);
                 tr("Your account is connected to Trakt")
             }
             Load::Failed(Error::Server(_)) => {
@@ -336,20 +336,20 @@ impl Trakt {
         };
         let plugin = tr_with("Plugin {version}", &[("version", &m.version)]);
         let mut sign = Sign {
-            color: FAINT,
+            color: theme::faint(),
             glyph: icon::TELEVISION_SIMPLE,
             progress: 0.0,
             busy: self.action.is_pending(),
         };
         let (title, detail) = if !m.active {
-            (sign.color, sign.glyph) = (AMBER, icon::WARNING);
+            (sign.color, sign.glyph) = (theme::amber(), icon::WARNING);
             (
                 tr("The Trakt plugin isn't running"),
                 tr("It is installed, but switched off or waiting for a restart of the server.")
                     .to_owned(),
             )
         } else if m.account.linked {
-            (sign.color, sign.progress) = (GREEN, 1.0);
+            (sign.color, sign.progress) = (theme::green(), 1.0);
             let last = match &m.account.last_import {
                 Some(t) => tr_with("Last import {when}", &[("when", &super::live::moment(t))]),
                 None => tr("Nothing imported yet").into(),
@@ -359,7 +359,7 @@ impl Trakt {
                 format!("{last}  ·  {plugin}"),
             )
         } else if self.waiting.is_some() {
-            (sign.color, sign.busy) = (TEXT, true);
+            (sign.color, sign.busy) = (theme::text(), true);
             (
                 tr("Waiting for trakt.tv"),
                 tr("Open trakt.tv/activate, sign in and enter this code. GStream notices by itself.")
@@ -410,7 +410,7 @@ impl Trakt {
                     self.sure = false;
                 }
                 let text = tr("The plugin forgets your settings on this page too.");
-                w::wrapped(ui, text, regular(12.5), MUTED);
+                w::wrapped(ui, text, regular(12.5), theme::muted());
             } else if pill(ui, icon::LINK_BREAK, tr("Disconnect"), false).clicked() {
                 self.sure = true;
             }
@@ -478,7 +478,7 @@ impl Trakt {
         let text = tr(
             "These tasks belong to the server and work for every account that is connected to Trakt.",
         );
-        w::wrapped(ui, text, regular(13.0), MUTED);
+        w::wrapped(ui, text, regular(13.0), theme::muted());
         let busy = self.action.is_pending();
         let mut job = None;
         for t in &m.tasks {
@@ -573,7 +573,7 @@ impl Trakt {
         }
         heading(ui, tr("Recommended by Trakt"));
         let text = tr("A click looks for the title on your server.");
-        w::wrapped(ui, text, regular(13.0), MUTED);
+        w::wrapped(ui, text, regular(13.0), theme::muted());
         for (glyph, list) in [(icon::FILM_STRIP, movies), (icon::TELEVISION, shows)] {
             ui.horizontal_wrapped(|ui| {
                 for r in list.iter().take(12) {
@@ -624,7 +624,7 @@ fn refused() -> &'static str {
 
 fn missing(ui: &mut Ui, cx: &mut Cx) {
     let sign = Sign {
-        color: FAINT,
+        color: theme::faint(),
         glyph: icon::TELEVISION_SIMPLE,
         progress: 0.0,
         busy: false,
@@ -671,7 +671,7 @@ fn about(ui: &mut Ui) {
 /// Contents of the dialog. Returns the request once a rating is chosen.
 pub fn rating(ui: &mut Ui, cx: &mut Cx, item: &Item, busy: bool) -> Option<Load<String>> {
     let name = w::labels(item).0;
-    w::wrapped(ui, &name, regular(14.0), MUTED);
+    w::wrapped(ui, &name, regular(14.0), theme::muted());
     ui.add_space(4.0);
     if busy {
         w::spinner(ui);

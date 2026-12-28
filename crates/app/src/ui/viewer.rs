@@ -21,7 +21,7 @@ use crate::cx::{Action, Cx};
 use crate::i18n::{tr, tr_with};
 use crate::images::{decode, textured};
 use crate::task::{Load, Rt};
-use crate::theme::{self, MUTED, TEXT, ease_out, regular, semibold};
+use crate::theme::{self, ease_out, regular, semibold};
 
 /// Controls hide after this many seconds without the mouse.
 const REST: f64 = 2.5;
@@ -240,7 +240,7 @@ impl Viewer {
             ui.ctx().request_repaint();
         }
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, theme::BG);
+        ui.painter().rect_filled(rect, 0.0, theme::bg());
         ui.multiply_opacity(ease_out(t));
         // Swallows clicks, nothing behind may react.
         ui.interact(rect, ui.scope_id().with("viewer"), Sense::click_and_drag());
@@ -427,7 +427,7 @@ impl Photos {
         }
         let Some(item) = self.items.get(self.index).cloned() else {
             let text = if self.all.is_pending() {
-                w::spin(ui.painter(), rect.center(), 16.0, TEXT);
+                w::spin(ui.painter(), rect.center(), 16.0, theme::text());
                 tr("Loading…")
             } else {
                 tr("No photos here")
@@ -496,7 +496,7 @@ impl Photos {
             let area = Rect::from_center_size(rect.center() + self.pan, size);
             p.add(textured(area, CornerRadius::ZERO, tex, ALL, ease_out(t)));
         } else {
-            w::spin(&p, rect.center(), 16.0, TEXT);
+            w::spin(&p, rect.center(), 16.0, theme::text());
         }
         // The neighbors are ready when somebody turns the page.
         for i in [self.index + 1, self.index.wrapping_sub(1)] {
@@ -602,7 +602,7 @@ impl Photos {
 fn colors(paper: Paper) -> (Color32, Color32) {
     let rgb = Color32::from_rgb;
     match paper {
-        Paper::Black => (rgb(216, 216, 220), theme::BG),
+        Paper::Black => (rgb(216, 216, 220), theme::bg()),
         Paper::Gray => (rgb(222, 222, 226), rgb(34, 34, 38)),
         Paper::Sepia => (rgb(74, 58, 40), rgb(244, 234, 214)),
         Paper::White => (rgb(28, 28, 30), rgb(250, 250, 250)),
@@ -670,9 +670,9 @@ impl Reading {
             ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(rect.height() * 0.36);
-                    symbol::alone(ui, icon::BOOK_OPEN, regular(40.0), MUTED);
+                    symbol::alone(ui, icon::BOOK_OPEN, regular(40.0), theme::muted());
                     ui.label(RichText::new(tr("Can't open this book")).font(semibold(19.0)));
-                    ui.label(RichText::new(e).color(MUTED));
+                    ui.label(RichText::new(e).color(theme::muted()));
                     ui.add_space(12.0);
                     close = pill(ui, icon::X, tr("Close"), true).clicked();
                 });
@@ -685,7 +685,7 @@ impl Reading {
             Some(Ok(Book::Paged(c))) => self.paged(ui, cx, rect, bars, keys, c),
             Some(Ok(Book::Text(t))) => self.text(ui, cx, rect, bars, keys, t),
             _ => {
-                w::spin(ui.painter(), rect.center(), 16.0, TEXT);
+                w::spin(ui.painter(), rect.center(), 16.0, theme::text());
                 top_bar(ui, rect, 1.0, &title, tr("Opening…"), |_| {})
             }
         };
@@ -791,7 +791,7 @@ impl Reading {
             })
             .collect();
         if ready.len() < shown {
-            w::spin(ui.painter(), rect.center(), 16.0, TEXT);
+            w::spin(ui.painter(), rect.center(), 16.0, theme::text());
         } else if fit_width {
             let tex = ready[0];
             let [tw, th] = tex.resolution();
@@ -1097,7 +1097,7 @@ impl Reading {
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show(|ui| {
                     let reader = &mut cx.cfg.reader;
-                    ui.label(RichText::new(tr("Size")).size(12.0).color(MUTED));
+                    ui.label(RichText::new(tr("Size")).size(12.0).color(theme::muted()));
                     w::slider(
                         ui,
                         tr("Text size"),
@@ -1106,7 +1106,7 @@ impl Reading {
                         1.0,
                         |v| format!("{v:.0}"),
                     );
-                    ui.label(RichText::new(tr("Paper")).size(12.0).color(MUTED));
+                    ui.label(RichText::new(tr("Paper")).size(12.0).color(theme::muted()));
                     ui.horizontal(|ui| {
                         for (name, p) in [
                             (tr("Black"), Paper::Black),

@@ -231,7 +231,7 @@ impl Images {
     ) -> bool {
         let radius = CornerRadius::same(radius as u8);
         let Some(image) = image else {
-            p.rect_filled(rect, radius, theme::RAISED);
+            p.rect_filled(rect, radius, theme::raised());
             return false;
         };
         let want = (rect.width() * p.pixels_per_point()) as u32;
@@ -249,7 +249,7 @@ impl Images {
                     Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                     1.0,
                 )),
-                None => p.rect_filled(rect, radius, theme::RAISED),
+                None => p.rect_filled(rect, radius, theme::raised()),
             };
         }
         if let Some((tex, _)) = &tex {

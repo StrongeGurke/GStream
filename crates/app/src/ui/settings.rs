@@ -13,7 +13,8 @@ use crate::config::{Config, SkipMode};
 use crate::cx::{Action, Cx, Dialog};
 use crate::i18n::{self, Language, mark, tr};
 use crate::task::Load;
-use crate::theme::{self, MUTED, TEXT, regular, semibold};
+use crate::theme::Theme;
+use crate::theme::{self, regular, semibold};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Section {
@@ -24,6 +25,7 @@ enum Section {
     Audio,
     Subtitles,
     Interface,
+    Companion,
     Account,
     Privacy,
     Tor,
@@ -37,6 +39,7 @@ enum Section {
 #[derive(Default)]
 pub struct Settings {
     section: Section,
+    companion: super::pet::Page,
     optimizer: Optimizer,
     analyzer: Analyzer,
     data: Data,
@@ -78,6 +81,13 @@ impl Settings {
         }
     }
 
+    pub fn companion() -> Self {
+        Self {
+            section: Section::Companion,
+            ..Self::default()
+        }
+    }
+
     pub fn updates() -> Self {
         Self {
             section: Section::Updates,
@@ -98,6 +108,7 @@ impl Settings {
                 (Section::Audio, tr("Audio")),
                 (Section::Subtitles, tr("Subtitles")),
                 (Section::Interface, tr("Interface")),
+                (Section::Companion, tr("Pet")),
                 (Section::Account, tr("Account")),
                 (Section::Privacy, tr("Privacy")),
                 (Section::Tor, "Tor"),
@@ -138,6 +149,7 @@ impl Settings {
                     Section::Audio => audio(ui, cx, &mut self.outputs),
                     Section::Subtitles => subtitles(ui, cx),
                     Section::Interface => interface(ui, cx),
+                    Section::Companion => self.companion.show(ui, cx),
                     Section::Account => {
                         self.profile.show(ui, cx);
                         account(ui, cx);
@@ -161,7 +173,7 @@ impl Settings {
 /// A labelled row with its control on the right.
 pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
     egui::Frame::NONE
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(20, 10))
         .show(ui, |ui| {
@@ -169,9 +181,16 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             let width = ui.available_width();
             let text_width = width * 0.62;
             let measure = |text: &str, font| {
-                w::layout(ui.painter(), text, font, TEXT, text_width, usize::MAX)
-                    .size()
-                    .y
+                w::layout(
+                    ui.painter(),
+                    text,
+                    font,
+                    theme::text(),
+                    text_width,
+                    usize::MAX,
+                )
+                .size()
+                .y
             };
             let gap = 3.0;
             let mut text = measure(title, semibold(14.5));
@@ -193,9 +212,9 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             let left = egui::Rect::from_min_size(at, egui::vec2(text_width, text));
             let mut labels = ui.new_child(egui::UiBuilder::new().max_rect(left));
             labels.spacing_mut().item_spacing.y = gap;
-            w::wrapped(&mut labels, title, semibold(14.5), TEXT);
+            w::wrapped(&mut labels, title, semibold(14.5), theme::text());
             if !hint.is_empty() {
-                w::wrapped(&mut labels, hint, regular(12.5), MUTED);
+                w::wrapped(&mut labels, hint, regular(12.5), theme::muted());
             }
             let right = rect.with_min_x(left.right());
             let center = egui::Layout::right_to_left(egui::Align::Center);
@@ -254,7 +273,7 @@ fn playback(ui: &mut Ui, cx: &mut Cx) {
                 "This server doesn't convert video for your account, so everything plays untouched and is decoded on this PC.",
             ),
             |ui| {
-                ui.label(egui::RichText::new(tr("Original")).color(MUTED));
+                ui.label(egui::RichText::new(tr("Original")).color(theme::muted()));
             },
         );
     }
@@ -719,6 +738,13 @@ pub fn stupid_mode(ui: &mut Ui, cfg: &mut Config) {
 }
 
 fn interface(ui: &mut Ui, cx: &mut Cx) {
+    select(
+        ui,
+        tr("Theme"),
+        tr("AMOLED is true black. Nekora is pink, lavender and a little bit cat."),
+        &mut cx.cfg.theme,
+        &[("AMOLED", Theme::Amoled), ("Nekora", Theme::Nekora)],
+    );
     language(ui, cx.cfg);
     stupid_mode(ui, cx.cfg);
     row(ui, tr("Stupid Mode examples"), "", |ui| {
@@ -773,6 +799,16 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
         |ui| {
             if pill(ui, icon::MAGIC_WAND, tr("Open"), false).clicked() {
                 cx.act(Action::Setup);
+            }
+        },
+    );
+    row(
+        ui,
+        tr("Report a problem"),
+        tr("You see everything before it is shared."),
+        |ui| {
+            if pill(ui, icon::BUG, tr("Report"), false).clicked() {
+                cx.act(Action::Dialog(Dialog::ReportProblem));
             }
         },
     );

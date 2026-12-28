@@ -9,7 +9,7 @@ use super::video::Outcome;
 use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx, Route};
 use crate::playback::Playback;
-use crate::theme::{self, FAINT, GREEN, MUTED, TEXT, regular};
+use crate::theme::{self, regular};
 
 pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
     let (Some(f), Some(c)) = (pb.failure.clone(), &pb.current) else {
@@ -31,7 +31,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
     let mut panel = ui.new_child(UiBuilder::new().id_salt("failure").max_rect(rect));
     let shown = egui::Frame::NONE
         .fill(Color32::from_rgba_unmultiplied(12, 12, 14, 245))
-        .stroke(egui::Stroke::new(1.0, theme::LINE))
+        .stroke(egui::Stroke::new(1.0, theme::line()))
         .corner_radius(26.0)
         .inner_margin(egui::Margin::same(26))
         .show(&mut panel, |ui| {
@@ -40,17 +40,27 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
             ui.label(
                 RichText::new(tr("This can't be played right now"))
                     .font(theme::display(21.0))
-                    .color(TEXT),
+                    .color(theme::text()),
             );
-            w::wrapped(ui, &f.why, regular(14.5), TEXT);
-            w::wrapped(ui, &f.advice, regular(13.0), MUTED);
+            w::wrapped(ui, &f.why, regular(14.5), theme::text());
+            w::wrapped(ui, &f.advice, regular(13.0), theme::muted());
             if !f.tried.is_empty() {
                 ui.add_space(4.0);
-                ui.label(RichText::new(tr("Already tried")).size(12.5).color(FAINT));
+                ui.label(
+                    RichText::new(tr("Already tried"))
+                        .size(12.5)
+                        .color(theme::faint()),
+                );
                 for t in &f.tried {
                     ui.horizontal(|ui| {
-                        symbol::label(ui, icon::CHECK, regular(12.5), GREEN, regular(12.5));
-                        ui.label(RichText::new(t).size(12.5).color(MUTED));
+                        symbol::label(
+                            ui,
+                            icon::CHECK,
+                            regular(12.5),
+                            theme::green(),
+                            regular(12.5),
+                        );
+                        ui.label(RichText::new(t).size(12.5).color(theme::muted()));
                     });
                 }
             }

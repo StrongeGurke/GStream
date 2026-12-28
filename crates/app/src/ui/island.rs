@@ -17,7 +17,7 @@ use super::widgets::{self as w, layout, line, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::playback::Playback;
 use crate::sync::Sync;
-use crate::theme::{self, MUTED, Spring, TEXT, regular, semibold};
+use crate::theme::{self, Spring, regular, semibold};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
@@ -277,12 +277,19 @@ impl Island {
                 Mode::Hidden => vec2(90.0, 0.0),
                 Mode::Nav => vec2(self.nav_width, 54.0),
                 Mode::Compact => {
-                    let g = layout(&measure, place.title, semibold(13.5), TEXT, 260.0, 1);
+                    let g = layout(
+                        &measure,
+                        place.title,
+                        semibold(13.5),
+                        theme::text(),
+                        260.0,
+                        1,
+                    );
                     vec2(g.size().x + 64.0 + if audio { 34.0 } else { 0.0 }, 38.0)
                 }
                 Mode::Toast => {
                     let text = self.toasts.front().map_or("", |t| t.0.as_str());
-                    let g = layout(&measure, text, semibold(14.0), TEXT, 560.0, 5);
+                    let g = layout(&measure, text, semibold(14.0), theme::text(), 560.0, 5);
                     vec2(g.size().x + 74.0, g.size().y + 28.0)
                 }
                 Mode::Search => vec2(560.0, 58.0),
@@ -516,7 +523,7 @@ impl Island {
                     if let Some(g) = &sync.group {
                         let r = round(ui, icon::USERS_THREE, &g.group_name, 38.0, true);
                         let dot = r.rect.center() + vec2(11.0, -10.0);
-                        ui.painter().circle_filled(dot, 3.5, theme::GREEN);
+                        ui.painter().circle_filled(dot, 3.5, theme::green());
                         if r.clicked() {
                             self.host(Dialog::SyncPlay, false);
                         }
@@ -536,7 +543,7 @@ impl Island {
     }
 
     fn fits(&self, ui: &Ui, text: &str, room: f32) -> bool {
-        layout(ui.painter(), text, semibold(13.5), TEXT, 170.0, 1)
+        layout(ui.painter(), text, semibold(13.5), theme::text(), 170.0, 1)
             .size()
             .x
             + 30.0
@@ -545,7 +552,7 @@ impl Island {
 
     fn tab(&self, ui: &mut Ui, key: &str, text: &str, place: &Place, room: &mut f32) -> bool {
         let on = place.tab == key;
-        let g = layout(ui.painter(), text, semibold(13.5), TEXT, 170.0, 1);
+        let g = layout(ui.painter(), text, semibold(13.5), theme::text(), 170.0, 1);
         let size = vec2(g.size().x + 28.0, 38.0);
         *room -= size.x + 2.0;
         let (rect, r) = ui.allocate_exact_size(size, Sense::click());
@@ -564,16 +571,16 @@ impl Island {
             p.rect_filled(
                 Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height())),
                 19.0,
-                Color32::WHITE,
+                theme::accent(),
             );
         }
         let t = ui
             .ctx()
             .animate_bool_with_time(r.id.with("on"), on, crate::ui::motion::secs(0.18));
         let hover = ui.ctx().animate_bool(r.id, r.hovered());
-        let color = MUTED
+        let color = theme::muted()
             .lerp_to_gamma(Color32::WHITE, hover)
-            .lerp_to_gamma(Color32::BLACK, t);
+            .lerp_to_gamma(theme::on_accent(), t);
         p.galley_with_override_text_color(rect.center() - g.size() / 2.0, g, color);
         w::focus_ring(p, &r, rect.shrink(2.0), 17.0);
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, text));
@@ -632,7 +639,7 @@ impl Island {
             w::equalizer(
                 &p,
                 pos2(r.right() - 22.0, r.center().y),
-                theme::GREEN,
+                theme::green(),
                 !pb.state.paused,
             );
             x += 14.0;
@@ -642,7 +649,7 @@ impl Island {
             pos2(x, r.center().y - 8.5),
             place.title,
             semibold(13.5),
-            TEXT,
+            theme::text(),
             260.0,
         );
     }
@@ -658,20 +665,20 @@ impl Island {
             pos2(r.left() + 28.0, r.center().y),
             glyph,
             regular(20.0),
-            TEXT,
+            theme::text(),
         );
         let g = layout(
             p,
             text,
             semibold(14.0),
-            TEXT,
+            theme::text(),
             (r.width() - 70.0).max(40.0),
             5,
         );
         p.galley(
             pos2(r.left() + 48.0, r.center().y - g.size().y / 2.0),
             g,
-            TEXT,
+            theme::text(),
         );
     }
 
@@ -688,7 +695,8 @@ impl Island {
                     let edit = egui::TextEdit::singleline(&mut self.search)
                         .id(id)
                         .hint_text(
-                            RichText::new(tr("Movies, shows, people, music…")).color(theme::FAINT),
+                            RichText::new(tr("Movies, shows, people, music…"))
+                                .color(theme::faint()),
                         )
                         .frame(egui::Frame::NONE)
                         .font(regular(16.0))

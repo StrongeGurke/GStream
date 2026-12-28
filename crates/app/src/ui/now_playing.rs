@@ -11,7 +11,7 @@ use super::widgets::{self as w, Row, bar, clock, empty, layout, round};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::tr;
 use crate::playback::{Playback, Repeat};
-use crate::theme::{self, BG, FAINT, MARGIN, MUTED, TEXT, alpha, display, semibold};
+use crate::theme::{self, MARGIN, alpha, display, semibold};
 
 #[derive(Default)]
 pub struct NowPlaying {
@@ -42,7 +42,7 @@ impl NowPlaying {
             p.add(egui::Shape::gradient_rect(
                 rect,
                 egui::Direction::TopDown,
-                [Color32::TRANSPARENT, BG],
+                [Color32::TRANSPARENT, theme::bg()],
             ));
         }
         ui.ctx()
@@ -121,7 +121,7 @@ impl NowPlaying {
                         i == active || !synced,
                         crate::ui::motion::secs(0.25),
                     );
-                    let color = FAINT.lerp_to_gamma(Color32::WHITE, t);
+                    let color = theme::faint().lerp_to_gamma(Color32::WHITE, t);
                     let g = layout(
                         ui.painter(),
                         &x.text,
@@ -178,17 +178,24 @@ fn player(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, item: &Item) {
                 art.center(),
                 icon::MUSIC_NOTES,
                 theme::regular(80.0),
-                FAINT,
+                theme::faint(),
             );
         }
         ui.add_space(10.0);
-        let title = layout(ui.painter(), &item.name, display(24.0), TEXT, side, 1);
+        let title = layout(
+            ui.painter(),
+            &item.name,
+            display(24.0),
+            theme::text(),
+            side,
+            1,
+        );
         let (r, _) = ui.allocate_exact_size(title.size(), Sense::hover());
-        ui.painter().galley(r.min, title, TEXT);
+        ui.painter().galley(r.min, title, theme::text());
         ui.spacing_mut().item_spacing.y = 4.0;
         let artist = item.artist_items.first().or(item.album_artists.first());
         if ui
-            .link(RichText::new(item.artist_line()).color(MUTED))
+            .link(RichText::new(item.artist_line()).color(theme::muted()))
             .clicked()
             && let Some(a) = artist
         {
@@ -230,14 +237,14 @@ pub fn seek_bar(ui: &mut Ui, pb: &mut Playback, width: f32) {
         egui::Align2::LEFT_CENTER,
         clock(shown),
         theme::regular(12.0),
-        MUTED,
+        theme::muted(),
     );
     p.text(
         r.right_center(),
         egui::Align2::RIGHT_CENTER,
         clock(duration),
         theme::regular(12.0),
-        MUTED,
+        theme::muted(),
     );
 }
 
@@ -299,7 +306,7 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
     p.circle_filled(
         rect.center(),
         size / 2.0 * (0.94 + 0.06 * t),
-        Color32::WHITE,
+        theme::accent(),
     );
     let label = if pb.state.paused {
         tr("Play")
@@ -307,7 +314,7 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
         tr("Pause")
     };
     if pb.state.buffering {
-        w::spin(p, rect.center(), size * 0.22, Color32::BLACK);
+        w::spin(p, rect.center(), size * 0.22, theme::on_accent());
     } else {
         let glyph = if pb.state.paused {
             icon::PLAY
@@ -319,7 +326,7 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
             rect.center(),
             glyph,
             theme::filled(size * 0.44),
-            Color32::BLACK,
+            theme::on_accent(),
         );
     }
     w::focus_ring(p, &r, rect, size / 2.0);
@@ -364,7 +371,7 @@ pub fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
             ui.label(
                 RichText::new(tr("Point at a song and press Delete to remove it."))
                     .size(12.0)
-                    .color(alpha(FAINT, 0.9)),
+                    .color(alpha(theme::faint(), 0.9)),
             );
         });
     if let Some(i) = jump {

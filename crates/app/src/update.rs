@@ -88,6 +88,8 @@ pub struct Updater {
     pub checked: bool,
     /// Somebody pressed the button and waits for an answer.
     pub asked: bool,
+    /// The notification was sent away.
+    pub later: bool,
     step: Arc<Mutex<Step>>,
     /// Keeps other windows away from the files until this one ends.
     task: Load<fs::File>,
@@ -160,6 +162,7 @@ fn find_obstacle() -> Option<Obstacle> {
 impl Updater {
     pub fn check(&mut self, rt: &Rt, asked: bool) {
         self.asked |= asked;
+        self.later &= !asked;
         if !self.list.is_pending() {
             self.list = rt.fetch(async { gstream_api::releases(&source()).await });
         }

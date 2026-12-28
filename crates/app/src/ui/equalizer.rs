@@ -13,7 +13,7 @@ use super::motion;
 use super::widgets::{self as w, input, pill, round, toggle};
 use crate::cx::{Action, Cx};
 use crate::i18n::{mark, tr, tr_with};
-use crate::theme::{FAINT, LINE, MUTED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
 /// Saved by the user.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -81,7 +81,7 @@ impl Panel {
             let text = tr(
                 "Bitstream passthrough is on, so the receiver gets the sound untouched and the equalizer has no effect.",
             );
-            w::wrapped(ui, text, regular(13.0), MUTED);
+            w::wrapped(ui, text, regular(13.0), theme::muted());
         }
         ui.horizontal(|ui| {
             toggle(ui, &mut e.on, tr("Equalizer"));
@@ -114,7 +114,7 @@ impl Panel {
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                w::wrapped(ui, tr("Prevent distortion"), regular(14.0), TEXT);
+                w::wrapped(ui, tr("Prevent distortion"), regular(14.0), theme::text());
                 let lower = e.volume() - e.preamp;
                 let text = if e.headroom && lower < -0.05 {
                     let db = format!("{:.1}", -lower);
@@ -125,7 +125,7 @@ impl Panel {
                 } else {
                     tr("Lowers the overall volume as much as you raise a band.").to_owned()
                 };
-                w::wrapped(ui, &text, regular(12.0), MUTED);
+                w::wrapped(ui, &text, regular(12.0), theme::muted());
             });
         });
         if e != before {
@@ -305,7 +305,11 @@ fn bands(ui: &mut Ui, e: &mut Equalizer) -> bool {
         let at = pos2(rect.center().x, y(shown));
         let track = Rect::from_center_size(rect.center(), vec2(3.0, HEIGHT - 24.0));
         p.rect_filled(track, 1.5, Color32::from_white_alpha(26));
-        let on = if e.on { Color32::WHITE } else { FAINT };
+        let on = if e.on {
+            theme::accent()
+        } else {
+            theme::faint()
+        };
         let fill = Rect::from_two_pos(pos2(track.left(), y(0.0)), pos2(track.right(), at.y));
         p.rect_filled(fill, 1.5, on);
         p.circle_filled(at, 7.0 + 2.0 * lit, on);
@@ -317,7 +321,7 @@ fn bands(ui: &mut Ui, e: &mut Equalizer) -> bool {
         } else {
             format!("{value:+.1}").replace(".0", "")
         };
-        let strong = MUTED.lerp_to_gamma(TEXT, lit);
+        let strong = theme::muted().lerp_to_gamma(theme::text(), lit);
         let center = Align2::CENTER_CENTER;
         p.text(pos2(at.x, top), center, number, semibold(12.5), strong);
         p.text(pos2(at.x, bottom), center, label, regular(12.0), strong);
@@ -343,7 +347,7 @@ fn bands(ui: &mut Ui, e: &mut Equalizer) -> bool {
         mesh.add_triangle(2 * i, 2 * i + 1, 2 * i + 2);
         mesh.add_triangle(2 * i + 1, 2 * i + 2, 2 * i + 3);
     }
-    let line = if e.on { MUTED } else { LINE };
+    let line = if e.on { theme::muted() } else { theme::line() };
     p.set(
         under,
         Shape::Vec(vec![

@@ -10,7 +10,7 @@ use super::widgets::{self as w, pill};
 use crate::analyzer::{Facts, Finding, Level, Tuning, collect};
 use crate::cx::{Action, Cx};
 use crate::task::Load;
-use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, RED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
 #[derive(Default)]
 pub struct Analyzer {
@@ -50,7 +50,7 @@ impl Analyzer {
             }
             list(ui, tr("Optimized for this server"), |ui| {
                 for c in &tuning.changes {
-                    mark(ui, icon::CHECK, GREEN, c);
+                    mark(ui, icon::CHECK, theme::green(), c);
                 }
                 w::wrapped(
                     ui,
@@ -58,7 +58,7 @@ impl Analyzer {
                         "Saved in GStream for this server and account. Nothing on the server was changed.",
                     ),
                     regular(12.5),
-                    FAINT,
+                    theme::faint(),
                 );
             });
             list(ui, tr("Your permissions"), |ui| {
@@ -80,7 +80,7 @@ impl Analyzer {
                     "{titles} playable titles in total.",
                     &[("titles", &facts.titles)],
                 );
-                w::wrapped(ui, &text, regular(12.5), FAINT);
+                w::wrapped(ui, &text, regular(12.5), theme::faint());
             });
         }
         conversion(ui, cx);
@@ -115,8 +115,8 @@ impl Analyzer {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 3.0;
-                            w::wrapped(ui, title, semibold(16.0), TEXT);
-                            w::wrapped(ui, &text, regular(12.5), MUTED);
+                            w::wrapped(ui, title, semibold(16.0), theme::text());
+                            w::wrapped(ui, &text, regular(12.5), theme::muted());
                         });
                     });
                 });
@@ -142,7 +142,11 @@ fn conversion(ui: &mut Ui, cx: &mut Cx) {
             title,
             tr("Turned off by the server for your account."),
             |ui| {
-                ui.label(RichText::new(tr("Not allowed")).size(13.0).color(FAINT));
+                ui.label(
+                    RichText::new(tr("Not allowed"))
+                        .size(13.0)
+                        .color(theme::faint()),
+                );
             },
         );
     };
@@ -179,7 +183,7 @@ fn conversion(ui: &mut Ui, cx: &mut Cx) {
 
 fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::NONE
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(20, 14))
         .show(ui, |ui| {
@@ -191,7 +195,7 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 fn list(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     card(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 7.0;
-        w::wrapped(ui, title, semibold(14.5), TEXT);
+        w::wrapped(ui, title, semibold(14.5), theme::text());
         add(ui);
     });
 }
@@ -199,7 +203,7 @@ fn list(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 fn mark(ui: &mut Ui, glyph: &str, color: egui::Color32, text: &str) {
     ui.horizontal_top(|ui| {
         symbol::label(ui, glyph, regular(13.0), color, regular(12.5));
-        w::wrapped(ui, text, regular(12.5), MUTED);
+        w::wrapped(ui, text, regular(12.5), theme::muted());
     });
 }
 
@@ -208,18 +212,18 @@ fn table(ui: &mut Ui, rows: &[(&str, String)]) {
         ui.horizontal_top(|ui| {
             ui.allocate_ui(vec2(160.0, 16.0), |ui| {
                 ui.set_min_width(160.0);
-                ui.label(RichText::new(*name).size(12.5).color(FAINT));
+                ui.label(RichText::new(*name).size(12.5).color(theme::faint()));
             });
-            w::wrapped(ui, value, regular(12.5), TEXT);
+            w::wrapped(ui, value, regular(12.5), theme::text());
         });
     }
 }
 
 fn finding(ui: &mut Ui, f: &Finding) {
     let (glyph, color) = match f.level {
-        Level::Good => (icon::CHECK_CIRCLE, GREEN),
-        Level::Note => (icon::INFO, AMBER),
-        Level::Problem => (icon::WARNING_CIRCLE, RED),
+        Level::Good => (icon::CHECK_CIRCLE, theme::green()),
+        Level::Note => (icon::INFO, theme::amber()),
+        Level::Problem => (icon::WARNING_CIRCLE, theme::red()),
     };
     card(ui, |ui| {
         ui.horizontal_top(|ui| {
@@ -227,8 +231,8 @@ fn finding(ui: &mut Ui, f: &Finding) {
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
-                w::wrapped(ui, &f.title, semibold(14.5), TEXT);
-                w::wrapped(ui, &f.detail, regular(12.5), MUTED);
+                w::wrapped(ui, &f.title, semibold(14.5), theme::text());
+                w::wrapped(ui, &f.detail, regular(12.5), theme::muted());
             });
         });
     });

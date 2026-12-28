@@ -12,7 +12,7 @@ use super::widgets::{self as w, Row, input, pill, round, spin};
 use crate::cx::{Action, Cx};
 use crate::i18n::{mark, tr, tr_with};
 use crate::task::Load;
-use crate::theme::{FAINT, MUTED, RED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
 /// The server takes more, but no card shows it.
 const NAME: usize = 120;
@@ -46,7 +46,7 @@ impl Editor {
         let width = ui.available_width();
         let Load::Ready(info) = &mut self.info else {
             if let Load::Failed(e) = &self.info {
-                w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED);
+                w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red());
                 if pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked() {
                     self.info = Load::Idle;
                 }
@@ -68,7 +68,7 @@ impl Editor {
         }
         let hint = tr("Description");
         let text = TextEdit::multiline(&mut info.overview)
-            .hint_text(eframe::egui::RichText::new(hint).color(FAINT))
+            .hint_text(eframe::egui::RichText::new(hint).color(theme::faint()))
             .font(regular(14.0))
             .margin(vec2(16.0, 12.0))
             .desired_rows(4)
@@ -78,7 +78,7 @@ impl Editor {
             .max_height(150.0)
             .show(ui, |ui| ui.add(text));
         ui.add_space(2.0);
-        w::wrapped(ui, tr("Order"), semibold(13.0), MUTED);
+        w::wrapped(ui, tr("Order"), semibold(13.0), theme::muted());
         let orders = ORDERS.map(|(o, name)| (o, tr(name)));
         motion::tabs(ui, "collection-order", &mut info.order, &orders);
         ui.add_space(2.0);
@@ -87,7 +87,12 @@ impl Editor {
         let info = self.info.ready()?;
         let named = !info.name.trim().is_empty();
         if !named {
-            w::wrapped(ui, tr("A collection needs a name."), regular(13.0), RED);
+            w::wrapped(
+                ui,
+                tr("A collection needs a name."),
+                regular(13.0),
+                theme::red(),
+            );
         }
         let changed = self.saved.as_ref() != Some(info);
         let save = ui.add_enabled_ui(named && changed, |ui| {
@@ -120,7 +125,7 @@ impl Editor {
         ui.horizontal(|ui| {
             if self.picture.is_pending() {
                 let (r, _) = ui.allocate_exact_size(vec2(42.0, 42.0), Sense::hover());
-                spin(ui.painter(), r.center(), 9.0, TEXT);
+                spin(ui.painter(), r.center(), 9.0, theme::text());
                 return;
             }
             if pill(ui, icon::IMAGE, tr("Choose picture…"), false).clicked() {
@@ -217,7 +222,7 @@ impl Adder {
         }
         self.found.poll();
         if let Some(e) = &self.error {
-            w::wrapped(ui, e, regular(13.0), RED);
+            w::wrapped(ui, e, regular(13.0), theme::red());
         }
         let mut add = None;
         let height = 360.0;
@@ -229,7 +234,7 @@ impl Adder {
             .show(ui, |ui| match &self.found {
                 Load::Ready(l) if l.is_empty() => {
                     let text = tr_with("Nothing matches “{term}”.", &[("term", &self.term)]);
-                    w::wrapped(ui, &text, regular(14.0), MUTED);
+                    w::wrapped(ui, &text, regular(14.0), theme::muted());
                 }
                 Load::Ready(l) => {
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -241,7 +246,9 @@ impl Adder {
                         });
                     }
                 }
-                Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
+                Load::Failed(e) => {
+                    w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red())
+                }
                 _ => w::spinner(ui),
             });
         if let Some(item) = add
@@ -277,7 +284,7 @@ impl Adder {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if busy {
                     let (r, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-                    spin(ui.painter(), r.center(), 8.0, TEXT);
+                    spin(ui.painter(), r.center(), 8.0, theme::text());
                 } else if inside {
                     round(ui, icon::CHECK, tr("In this collection"), 36.0, true);
                 } else {
