@@ -13,7 +13,7 @@ use eframe::egui::{
     vec2,
 };
 
-use crate::theme::{self, HOVER, LINE, RAISED, SURFACE, Spring, TEXT, regular, semibold};
+use crate::theme::{self, Spring, regular, semibold};
 
 static STILL: AtomicBool = AtomicBool::new(false);
 
@@ -126,12 +126,12 @@ impl Growth {
             let show = (k * 5.0).clamp(0.0, 1.0);
             let mut shadow = ui.visuals().popup_shadow;
             shadow.color = shadow.color.gamma_multiply(k.clamp(0.0, 1.0));
-            let fill = HOVER.lerp_to_gamma(look.fill, (k * 1.6).clamp(0.0, 1.0));
+            let fill = theme::hover().lerp_to_gamma(look.fill, (k * 1.6).clamp(0.0, 1.0));
             let body = RectShape::new(
                 panel,
                 radius,
                 fill.gamma_multiply(show),
-                Stroke::new(1.0, LINE.gamma_multiply(show)),
+                Stroke::new(1.0, theme::line().gamma_multiply(show)),
                 StrokeKind::Inside,
             );
             let painter = ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(clip);
@@ -204,8 +204,8 @@ impl<'a> Menu<'a> {
 
     /// Returns something while open, but not any more while closing.
     pub fn show<R>(self, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
-        const LOOK: Look = Look {
-            fill: SURFACE,
+        let look = Look {
+            fill: theme::surface(),
             radius: 16.0,
             margin: Margin::same(6),
         };
@@ -229,7 +229,7 @@ impl<'a> Menu<'a> {
                 self.button
             };
             let anchor = side(g.full, g.origin);
-            add.take().map(|add| g.paint(ui, true, LOOK, anchor, add))
+            add.take().map(|add| g.paint(ui, true, look, anchor, add))
         });
         if let Some(r) = shown {
             if let Some(g) = grow {
@@ -262,7 +262,7 @@ impl<'a> Menu<'a> {
                 ui.spacing_mut().button_padding = vec2(13.0, 9.0);
                 Frame::NONE.show(ui, |ui| {
                     let anchor = side(g.full, g.origin);
-                    g.paint(ui, false, LOOK, anchor, add);
+                    g.paint(ui, false, look, anchor, add);
                 });
             });
         ctx.data_mut(|d| d.insert_temp(key, g));
@@ -311,7 +311,7 @@ pub fn submenu(ui: &mut Ui, glyph: &str, label: &str, add: impl FnOnce(&mut Ui))
         center,
         glyph,
         theme::regular(16.0),
-        theme::MUTED,
+        theme::muted(),
     );
 }
 
@@ -356,8 +356,8 @@ impl Sheet {
         id: &str,
         add: impl FnOnce(&mut Ui) -> R,
     ) -> SheetResponse<R> {
-        const LOOK: Look = Look {
-            fill: SURFACE,
+        let look = Look {
+            fill: theme::surface(),
             radius: 28.0,
             margin: Margin::same(26),
         };
@@ -378,7 +378,7 @@ impl Sheet {
             .frame(Frame::NONE)
             .backdrop_color(Color32::from_black_alpha((170.0 * shade) as u8))
             .show(ctx, |ui| {
-                grow.paint(ui, open, LOOK, Align2::CENTER_CENTER, add)
+                grow.paint(ui, open, look, Align2::CENTER_CENTER, add)
             });
         SheetResponse {
             dismissed: open && modal.should_close(),
@@ -449,15 +449,18 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
         // The bolder text decides, so that nothing moves when the choice changes.
         let g = ui
             .painter()
-            .layout_no_wrap((*name).to_owned(), semibold(13.0), TEXT);
+            .layout_no_wrap((*name).to_owned(), semibold(13.0), theme::text());
         let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 25.0, 32.0), Sense::click());
         if r.clicked() && v != value {
             *value = v.clone();
             changed = true;
         }
         let hover = ui.ctx().animate_bool(r.id, r.hovered());
-        ui.painter()
-            .rect_filled(rect, 16.0, RAISED.lerp_to_gamma(HOVER, hover));
+        ui.painter().rect_filled(
+            rect,
+            16.0,
+            theme::raised().lerp_to_gamma(theme::hover(), hover),
+        );
         super::widgets::focus_ring(ui.painter(), &r, rect, 16.0);
         chips.push((rect, r));
     }
@@ -475,7 +478,7 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
             edge("y", goal.top() - origin.y),
         );
     let light = Rect::from_min_size(min, vec2(edge("w", goal.width()), goal.height()));
-    ui.painter().rect_filled(light, 16.0, Color32::WHITE);
+    ui.painter().rect_filled(light, 16.0, theme::accent());
     let under = ui
         .painter()
         .with_clip_rect(ui.clip_rect().intersect(light.shrink2(vec2(5.0, 0.0))));
@@ -487,8 +490,11 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
             regular(13.0)
         };
         let outside = !light.contains_rect(rect.shrink(2.0));
-        for (p, color) in [(ui.painter(), TEXT), (&under, Color32::BLACK)] {
-            if color == Color32::BLACK || outside {
+        for (p, color, inside) in [
+            (ui.painter(), theme::text(), false),
+            (&under, theme::on_accent(), true),
+        ] {
+            if inside || outside {
                 p.text(
                     rect.center(),
                     Align2::CENTER_CENTER,

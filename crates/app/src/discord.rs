@@ -562,11 +562,12 @@ mod tests {
             until(&link, &Status::Missing).await;
             // Discord starts later. A new title doesn't look for it before its time, so off and
             // on again does.
-            let server = accept(&pipe);
             link.set(None, None);
             until(&link, &Status::Off).await;
+            // There before anybody looks for it, so the first try finds it.
+            let mut s = ServerOptions::new().create(format!("{pipe}0")).unwrap();
             link.set(Some(APP), Some(activity("one")));
-            let mut s = server.await;
+            s.connect().await.unwrap();
             let (op, v) = receive(&mut s).await.unwrap();
             assert_eq!((op, v["client_id"].as_str()), (HANDSHAKE, Some(APP)));
             assert_eq!(link.status(), Status::Connecting);

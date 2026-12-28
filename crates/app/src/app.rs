@@ -63,6 +63,7 @@ pub struct App {
     gate: Gate,
     pb: Playback,
     island: Island,
+    pet: crate::ui::pet::Companion,
     video: VideoUi,
     place: Place,
     /// Size and position to go back to after picture in picture.
@@ -113,6 +114,7 @@ impl App {
     ) -> std::io::Result<Self> {
         let ctx = cc.egui_ctx.clone();
         theme::install(&ctx);
+        theme::apply(&ctx, cfg.theme);
         system::set_window(hwnd);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ctx.set_zoom_factor(cfg.ui_scale);
@@ -167,6 +169,7 @@ impl App {
             discord: Default::default(),
             gate: Gate::Login(Box::default()),
             island: Island::default(),
+            pet: Default::default(),
             video: VideoUi::default(),
             place: Place::Full,
             before_pip: None,
@@ -318,7 +321,7 @@ impl App {
                     ui.ctx()
                         .request_repaint_after(Duration::from_secs_f64(left));
                 } else {
-                    w::spin(ui.painter(), c + vec2(0.0, 110.0), 14.0, theme::MUTED);
+                    w::spin(ui.painter(), c + vec2(0.0, 110.0), 14.0, theme::muted());
                 }
             }
         }
@@ -350,7 +353,7 @@ impl App {
             egui::Order::Tooltip,
             egui::Id::unique("opening"),
         ));
-        p.rect_filled(p.clip_rect(), 0.0, theme::alpha(theme::BG, 1.0 - k));
+        p.rect_filled(p.clip_rect(), 0.0, theme::alpha(theme::bg(), 1.0 - k));
         self.splash(&p, 1.0 + 0.12 * k, 1.0 - (t * 1.8).min(1.0));
         ctx.request_repaint();
     }
@@ -601,7 +604,7 @@ impl App {
                     }
                 }
                 // Links come from server metadata, and anything but the web could start a program.
-                Action::OpenUrl(url) if web_address(&url) => {
+                Action::OpenUrl(url) if web_address(&url) || mail_to_developer(&url) => {
                     ctx.open_url(egui::OpenUrl::new_tab(url))
                 }
                 Action::OpenUrl(_) => {}
@@ -963,6 +966,7 @@ impl App {
             self.run(&ctx, session);
             return;
         }
+        self.pet.keys(&ctx, &self.cfg.pet);
         self.keys(&ctx, session);
         self.island
             .on_scroll(ctx.input(|i| i.smooth_scroll_delta().y));
@@ -976,7 +980,7 @@ impl App {
         };
         w::set_covered(&ctx, mini);
         if !covered {
-            ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+            ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
             let mut env = Env {
                 rt: &self.rt,
                 images: &mut self.images,
@@ -1000,7 +1004,7 @@ impl App {
             h.set_visible(false);
         }
         if session.is_resolving() && !video {
-            w::spin(ui.painter(), ui.max_rect().center(), 20.0, theme::TEXT);
+            w::spin(ui.painter(), ui.max_rect().center(), 20.0, theme::text());
         }
 
         let playing = self.pb.current.as_ref().map(|c| c.item.id.clone());
@@ -1023,6 +1027,24 @@ impl App {
             };
             self.island
                 .show(&ctx, &mut cx, &mut self.pb, &session.sync, &place);
+        }
+        // Out of the way of dialogs, small windows and, unless wanted, of videos.
+        if self.place != Place::Pip
+            && self.dialog.is_none()
+            && (!covered || cx.cfg.pet.during_video)
+        {
+            let screen = ctx.content_rect();
+            let area =
+                Rect::from_min_max(screen.min + vec2(8.0, 80.0), screen.max - vec2(8.0, 8.0));
+            let scene = crate::ui::pet::Scene {
+                area,
+                tip: session.tip(),
+                page: session.title(),
+            };
+            self.pet.show(&ctx, &mut cx, &mut self.pb, &scene);
+        }
+        if !covered && self.place != Place::Pip && self.dialog.is_none() {
+            crate::ui::update::notice(&ctx, &mut cx);
         }
         if let Some(d) = &mut self.dialog {
             match d.show(&ctx, &mut cx, &mut self.pb, &session.sync) {
@@ -1094,14 +1116,8 @@ impl App {
             let new = self.updates.available().map(|r| r.version.clone());
             let failed = self.updates.error.is_some();
             match new {
-                Some(version) if !failed => {
-                    self.island.toast(
-                        tr_with(
-                            "GStream {version} is available. Get it in Settings › Updates.",
-                            &[("version", &version)],
-                        ),
-                        icon::ARROW_CIRCLE_UP,
-                    );
+                // The notification with its button shows up by itself.
+                Some(_) if !failed => {
                     if self.cfg.prepare_updates && self.updates.obstacle().is_none() {
                         self.updates.prepare(&self.rt);
                     }
@@ -1171,6 +1187,13 @@ impl App {
     }
 }
 
+/// The one mail address GStream itself opens, for problem reports.
+fn mail_to_developer(url: &str) -> bool {
+    url.strip_prefix("mailto:")
+        .and_then(|u| u.strip_prefix(crate::ui::report::MAIL))
+        .is_some_and(|rest| rest.starts_with('?'))
+}
+
 fn is_fullscreen(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
 }
@@ -1212,7 +1235,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         if self.asleep {
-            ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+            ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
             return;
         }
         let ctx = ui.ctx().clone();
@@ -1221,6 +1244,9 @@ impl eframe::App for App {
         }
         crate::i18n::set(self.cfg.language);
         crate::stupid::set(self.cfg.stupid);
+        if theme::current() != self.cfg.theme {
+            theme::apply(&ctx, self.cfg.theme);
+        }
         self.after_update(&ctx);
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         w::set_card_size(self.cfg.card_size);
@@ -1248,7 +1274,7 @@ impl eframe::App for App {
                 }
             }
             Gate::Setup(setup) => {
-                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
                 if setup.show(ui, &self.rt, &mut self.cfg, &self.logo) {
                     self.start();
                 } else {
@@ -1256,7 +1282,7 @@ impl eframe::App for App {
                 }
             }
             Gate::Login(login) => {
-                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
                 match login.show(ui, &self.rt, &self.cfg, &self.logo) {
                     Some(Done::SignedIn { account, token }) => {
                         if !secrets::store(&account.key(), &token) {
@@ -1275,7 +1301,7 @@ impl eframe::App for App {
             }
             Gate::Connecting { .. } => {
                 self.gate = gate;
-                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+                ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
                 self.connecting(ui);
             }
         }

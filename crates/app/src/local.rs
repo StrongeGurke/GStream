@@ -152,6 +152,13 @@ pub fn report(cfg: &Config, decoder: Option<&str>) -> String {
         for private in ["device_id", "accounts", "active", "sorting"] {
             s.remove(private);
         }
+        // Addresses, paths and the pet's name can identify somebody.
+        if let Some(ai) = s.get_mut("ai").and_then(|a| a.as_object_mut()) {
+            ai.retain(|k, _| matches!(k.as_str(), "enabled" | "kind" | "share_context"));
+        }
+        if let Some(pet) = s.get_mut("pet").and_then(|p| p.as_object_mut()) {
+            pet.remove("name");
+        }
     }
     let mut out = format!(
         "GStream {}\nWindows: {}\nCopy: {}\nAccounts: {}\nLast decoder: {}\n\nHardware\n{hw:#?}\n\nSettings\n{settings:#}\n\nLog\n",
@@ -245,11 +252,31 @@ fn redact_word(word: &str) -> String {
         .collect()
 }
 
+/// The user's choices as a file of their own. No accounts, no device id; keys and tokens are
+/// never part of the settings.
+pub fn exported_settings(cfg: &Config) -> String {
+    let mut out = serde_json::to_value(cfg).unwrap_or_default();
+    if let Some(s) = out.as_object_mut() {
+        for private in ["device_id", "accounts", "active"] {
+            s.remove(private);
+        }
+    }
+    format!("{out:#}\n")
+}
+
+pub fn save_settings(cfg: &Config) -> io::Result<PathBuf> {
+    save("settings", "json", &exported_settings(cfg))
+}
+
 /// Writes the report to the user's download folder and shows it in Explorer.
 pub fn save_report(text: &str) -> io::Result<PathBuf> {
+    save("report", "txt", text)
+}
+
+fn save(what: &str, extension: &str, text: &str) -> io::Result<PathBuf> {
     let dir = crate::system::downloads().ok_or_else(|| io::Error::other("no download folder"))?;
     let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
-    let path = dir.join(format!("GStream-report-{stamp}.txt"));
+    let path = dir.join(format!("GStream-{what}-{stamp}.{extension}"));
     std::fs::File::create_new(&path)?.write_all(text.as_bytes())?;
     let _ = Command::new("explorer.exe")
         .raw_arg(format!("/select,\"{}\"", path.display()))
@@ -261,6 +288,20 @@ pub fn save_report(text: &str) -> io::Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::config::Account;
+
+    #[test]
+    fn exported_settings_leave_accounts_out() {
+        let mut cfg = Config::default();
+        cfg.accounts.push(Account {
+            server: "https://media.example.org".into(),
+            user_name: "Mia".into(),
+            ..Default::default()
+        });
+        let text = exported_settings(&cfg);
+        assert!(text.contains("\"theme\""));
+        assert!(!text.contains("example") && !text.contains("Mia"));
+        assert!(!text.contains("device_id") && !text.contains("accounts"));
+    }
 
     #[test]
     fn reports_hide_everything_personal() {

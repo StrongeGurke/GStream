@@ -55,6 +55,15 @@ def film(name):
     return FILMS / name.rsplit(".", 1)[0] / name
 
 
+def inside(rel):
+    """A path below DRIVE. Requests name files, so they must not lead anywhere else."""
+    base = os.path.realpath(DRIVE)
+    path = os.path.realpath(os.path.join(base, rel))
+    if path != base and not path.startswith(base + os.sep):
+        raise ValueError("outside of the drive")
+    return Path(path)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -137,7 +146,7 @@ class Bridge(Handler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         parts = url.path.split("/")
-        plain = lambda i: DRIVE / base64.urlsafe_b64decode(i + "=" * (-len(i) % 4)).decode()
+        plain = lambda i: inside(base64.urlsafe_b64decode(i + "=" * (-len(i) % 4)).decode())
         if parts[1] == "s":
             name = urllib.parse.unquote(parts[3])
             mac = hmac.new(os.environ["PROTONFIN_STREAM_KEY"].encode(), name.encode(), hashlib.sha256).digest()
@@ -151,7 +160,7 @@ class Bridge(Handler):
                               "changes": {"watching": False, "count": 0}})
         if url.path == "/list":
             q = dict(urllib.parse.parse_qsl(url.query))
-            at = plain(q["id"]) if "id" in q else DRIVE / q["path"].removeprefix("/my-files").strip("/")
+            at = plain(q["id"]) if "id" in q else inside(q["path"].removeprefix("/my-files").strip("/"))
             return self.data([{
                 "id": base64.urlsafe_b64encode(f.relative_to(DRIVE).as_posix().encode()).decode().rstrip("="), "name": f.name,
                 "type": "folder" if f.is_dir() else "file", "size": None if f.is_dir() else f.stat().st_size,

@@ -14,7 +14,7 @@ use super::motion;
 use super::widgets::{self as w, Art, Row, chip, empty, failed, grid, page_title, pill, spinner};
 use crate::cx::{Action, Cx, Route};
 use crate::task::Load;
-use crate::theme::{self, MUTED};
+use crate::theme::{self};
 
 const PAGE: usize = 100;
 
@@ -378,7 +378,11 @@ impl Library {
         ui.horizontal(|ui| {
             page_title(ui, &self.title);
             if let Some(t) = self.total.filter(|_| paged) {
-                ui.label(RichText::new(t.to_string()).size(15.0).color(MUTED));
+                ui.label(
+                    RichText::new(t.to_string())
+                        .size(15.0)
+                        .color(theme::muted()),
+                );
             }
         });
         ui.horizontal_wrapped(|ui| {
@@ -582,8 +586,9 @@ impl Library {
 
     fn filter_menu(&mut self, ui: &mut Ui) {
         let q = &mut self.query;
-        let section =
-            |ui: &mut Ui, text: &str| ui.label(RichText::new(text).size(12.0).color(MUTED));
+        let section = |ui: &mut Ui, text: &str| {
+            ui.label(RichText::new(text).size(12.0).color(theme::muted()))
+        };
         section(ui, tr("Status"));
         ui.horizontal_wrapped(|ui| {
             let video = matches!(q.kinds, "Movie" | "Series" | "Episode" | "Video");
@@ -780,7 +785,7 @@ impl Library {
             );
             let on = self.query.letter == Some(l);
             let lit = ui.ctx().animate_bool(r.id, on || r.hovered());
-            let color = theme::FAINT.lerp_to_gamma(theme::TEXT, lit);
+            let color = theme::faint().lerp_to_gamma(theme::text(), lit);
             let font = if on {
                 theme::semibold(12.5)
             } else {

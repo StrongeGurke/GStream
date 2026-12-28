@@ -37,6 +37,8 @@ pub enum Route {
     Discord,
     /// Settings, at the versions of GStream.
     Updates,
+    /// Settings, at the pet and its assistant.
+    Companion,
     NowPlaying,
 }
 
@@ -67,6 +69,7 @@ pub enum Dialog {
     /// Diagnostics, shown before they are shared.
     Report(String),
     Shortcuts,
+    ReportProblem,
     Tor,
     Discord,
 }

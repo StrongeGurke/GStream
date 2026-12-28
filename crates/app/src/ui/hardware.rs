@@ -10,7 +10,7 @@ use super::widgets::{self as w, pill};
 use crate::config::Config;
 use crate::hardware::{Hardware, Plan, Profile, detect};
 use crate::task::{Load, Rt};
-use crate::theme::{self, FAINT, GREEN, HOVER, MUTED, RAISED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
 #[derive(Default)]
 pub struct Optimizer {
@@ -40,8 +40,8 @@ impl Optimizer {
             None => {}
         }
         egui::Frame::NONE
-            .fill(theme::SURFACE)
-            .stroke(egui::Stroke::new(1.0, theme::LINE))
+            .fill(theme::surface())
+            .stroke(egui::Stroke::new(1.0, theme::line()))
             .corner_radius(22.0)
             .inner_margin(egui::Margin::same(20))
             .show(ui, |ui| {
@@ -57,9 +57,9 @@ impl Optimizer {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 3.0;
-                                w::wrapped(ui, tr("Performance profile"), semibold(16.0), TEXT);
+                                w::wrapped(ui, tr("Performance profile"), semibold(16.0), theme::text());
                                 let text = tr("Checks your graphics card, decoders and screen, then picks the settings that fit.");
-                                w::wrapped(ui, text, regular(12.5), MUTED);
+                                w::wrapped(ui, text, regular(12.5), theme::muted());
                             });
                         });
                     });
@@ -91,23 +91,37 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
         painter.rect(
             rect,
             16.0,
-            RAISED.lerp_to_gamma(HOVER, hover),
-            egui::Stroke::new(1.5, theme::alpha(theme::ACCENT, t)),
+            theme::raised().lerp_to_gamma(theme::hover(), hover),
+            egui::Stroke::new(1.5, theme::alpha(theme::accent(), t)),
             egui::StrokeKind::Inside,
         );
         let at = rect.min + vec2(16.0, 13.0);
-        let title = w::layout(painter, p.name(), semibold(14.0), TEXT, width - 54.0, 1);
-        let hint = w::layout(painter, p.hint(), regular(12.0), MUTED, width - 32.0, 3);
+        let title = w::layout(
+            painter,
+            p.name(),
+            semibold(14.0),
+            theme::text(),
+            width - 54.0,
+            1,
+        );
+        let hint = w::layout(
+            painter,
+            p.hint(),
+            regular(12.0),
+            theme::muted(),
+            width - 32.0,
+            3,
+        );
         let below = at + vec2(0.0, title.size().y + 5.0);
-        painter.galley(at, title, TEXT);
-        painter.galley(below, hint, MUTED);
+        painter.galley(at, title, theme::text());
+        painter.galley(below, hint, theme::muted());
         if on {
             symbol::paint(
                 painter,
                 rect.right_top() + vec2(-22.0, 22.0),
                 icon::CHECK_CIRCLE,
                 theme::filled(18.0),
-                TEXT,
+                theme::text(),
             );
         }
         w::focus_ring(painter, &r, rect, 16.0);
@@ -126,7 +140,7 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
         ui.label(
             RichText::new(tr("Custom: the options below differ from all profiles."))
                 .size(12.5)
-                .color(FAINT),
+                .color(theme::faint()),
         );
     }
 }
@@ -191,16 +205,22 @@ fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
         ui.horizontal_top(|ui| {
             ui.allocate_ui(vec2(90.0, 16.0), |ui| {
                 ui.set_min_width(90.0);
-                ui.label(RichText::new(name).size(12.5).color(FAINT));
+                ui.label(RichText::new(name).size(12.5).color(theme::faint()));
             });
-            w::wrapped(ui, &value, regular(12.5), TEXT);
+            w::wrapped(ui, &value, regular(12.5), theme::text());
         });
     }
     ui.add_space(4.0);
     for r in &plan.reasons {
         ui.horizontal_top(|ui| {
-            symbol::label(ui, icon::CHECK, regular(13.0), GREEN, regular(12.5));
-            w::wrapped(ui, r, regular(12.5), MUTED);
+            symbol::label(
+                ui,
+                icon::CHECK,
+                regular(13.0),
+                theme::green(),
+                regular(12.5),
+            );
+            w::wrapped(ui, r, regular(12.5), theme::muted());
         });
     }
 }

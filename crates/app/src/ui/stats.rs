@@ -12,7 +12,7 @@ use super::symbol;
 use super::widgets::{self as w, Art, carousel, failed, heading, page_title, spinner};
 use crate::cx::{Action, Cx, Route};
 use crate::task::Load;
-use crate::theme::{self, ACCENT, MUTED, TEXT, display, regular, semibold};
+use crate::theme::{self, display, regular, semibold};
 
 /// Titles looked at per kind; more would only cost the server time.
 const MOST: usize = 5000;
@@ -107,21 +107,35 @@ fn series(items: &[Item]) -> Vec<(Item, usize)> {
 fn tile(ui: &mut Ui, width: f32, glyph: &str, number: &str, text: &str, sub: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(width, 128.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(r, 20.0, theme::SURFACE);
+    p.rect_filled(r, 20.0, theme::surface());
     let x = r.left() + 20.0;
     let room = width - 40.0;
     let center = pos2(x + 10.0, r.top() + 28.0);
-    symbol::paint(p, center, glyph, regular(20.0), MUTED);
+    symbol::paint(p, center, glyph, regular(20.0), theme::muted());
     w::line(
         p,
         pos2(x, r.top() + 42.0),
         number,
         display(28.0),
-        TEXT,
+        theme::text(),
         room,
     );
-    w::line(p, pos2(x, r.top() + 80.0), text, semibold(13.0), TEXT, room);
-    w::line(p, pos2(x, r.top() + 98.0), sub, regular(12.0), MUTED, room);
+    w::line(
+        p,
+        pos2(x, r.top() + 80.0),
+        text,
+        semibold(13.0),
+        theme::text(),
+        room,
+    );
+    w::line(
+        p,
+        pos2(x, r.top() + 98.0),
+        sub,
+        regular(12.0),
+        theme::muted(),
+        room,
+    );
 }
 
 impl Stats {
@@ -205,16 +219,30 @@ impl Stats {
                     let (r, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
                     let p = ui.painter();
                     let y = r.center().y;
-                    w::line(p, pos2(r.left(), y - 9.0), name, regular(13.5), TEXT, 150.0);
+                    w::line(
+                        p,
+                        pos2(r.left(), y - 9.0),
+                        name,
+                        regular(13.5),
+                        theme::text(),
+                        150.0,
+                    );
                     let room = width - 160.0 - 50.0;
                     let mut bar = r;
                     bar.min = pos2(r.left() + 160.0, y - 5.0);
                     bar.max = pos2(bar.left() + room, y + 5.0);
-                    p.rect_filled(bar, 5.0, theme::SURFACE);
+                    p.rect_filled(bar, 5.0, theme::surface());
                     bar.set_width((room * *count as f32 / most as f32).max(10.0));
-                    p.rect_filled(bar, 5.0, ACCENT);
+                    p.rect_filled(bar, 5.0, theme::accent());
                     let at = pos2(r.left() + 160.0 + room + 12.0, y - 9.0);
-                    w::line(p, at, &count.to_string(), semibold(13.0), MUTED, 40.0);
+                    w::line(
+                        p,
+                        at,
+                        &count.to_string(),
+                        semibold(13.0),
+                        theme::muted(),
+                        40.0,
+                    );
                 }
                 ui.add_space(20.0);
             }
@@ -235,7 +263,7 @@ impl Stats {
             let text = tr(
                 "Counted from what your server remembers about this account. GStream itself records nothing.",
             );
-            ui.label(RichText::new(text).size(12.5).color(MUTED));
+            ui.label(RichText::new(text).size(12.5).color(theme::muted()));
             if w::pill(ui, icon::CLOCK_COUNTER_CLOCKWISE, tr("History"), false).clicked() {
                 cx.act(Action::Go(Route::History));
             }

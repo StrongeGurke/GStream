@@ -71,6 +71,10 @@ download with `SHA256SUMS.txt` in the release.
 - English, German, French and Spanish
 - Several servers and accounts
 
+**Yours**
+- Two themes: AMOLED true black, and Nekora in pink and lavender
+- A small cat with shortcuts and status, customizable and optional. It can ask a local or online model, if you turn that on
+
 **Private if you want**
 - **Tor mode** sends everything GStream loads through the Tor network, films included. A kill switch keeps it offline while Tor doesn't work. Other programs aren't touched
 - **Discord status** with your own texts, templates and covers. Off by default, never with your server's address
@@ -105,12 +109,15 @@ not been tested yet, and neither have HDR displays. Live TV was tested with an e
 | `G` / `H` | Subtitle delay | `[` / `]` | Speed |
 | `P` | Picture-in-picture | `I` | Statistics |
 | `R` | Repeat a section | `T` | Save the picture |
+| `Ctrl+P` | Menu of the pet | | |
 
 ## Privacy
 
 GStream talks to your Jellyfin server and, if update checks are on or you install an update, to GitHub. There is no
 telemetry. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
-handed to the Discord app on your PC, if you turn it on. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
+handed to the Discord app on your PC, if you turn it on.
+The pet's assistant is off until you turn it on; then your questions go to the model you chose. **Report a problem**
+opens GitHub, Telegram, Signal or your mail program and sends nothing by itself. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
 are not stored.
 
 Settings are in `%APPDATA%\GStream`, image cache and log in `%LOCALAPPDATA%\GStream`.

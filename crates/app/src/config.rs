@@ -8,7 +8,10 @@ use gstream_api::{Conversion, DeviceInfo, SortBy};
 use gstream_player::{PlayerOptions, Quality};
 use serde::{Deserialize, Serialize};
 
+use crate::ai::AiConfig;
+use crate::pet::PetConfig;
 use crate::presence::Discord;
+use crate::theme::Theme;
 use crate::ui::equalizer::Preset;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -58,6 +61,9 @@ pub struct Config {
     pub skip_back: u32,
     pub skip_forward: u32,
     pub language: Language,
+    pub theme: Theme,
+    pub pet: PetConfig,
+    pub ai: AiConfig,
     /// Explains things a second time, very simply.
     pub stupid: bool,
     pub ui_scale: f32,
@@ -172,6 +178,9 @@ impl Default for Config {
             skip_back: 10,
             skip_forward: 30,
             language: Language::English,
+            theme: Theme::Amoled,
+            pet: PetConfig::default(),
+            ai: AiConfig::default(),
             stupid: false,
             ui_scale: 1.0,
             reduce_motion: false,
@@ -236,6 +245,7 @@ impl Config {
         }
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
         cfg.player.migrate();
+        cfg.pet.repair();
         cfg.volume = cfg.volume.clamp(0.0, 150.0);
         cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
         if cfg.device_id.is_empty() {
@@ -319,6 +329,7 @@ impl Config {
             active: self.active,
             presets: std::mem::take(&mut self.presets),
             language: self.language,
+            theme: self.theme,
             // Must never go online directly just because of this.
             tor: self.tor.clone(),
             // Off like at the start, but with the own templates and everything that was private.

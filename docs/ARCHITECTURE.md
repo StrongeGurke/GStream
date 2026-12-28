@@ -14,6 +14,10 @@
 - Updates: `crates/api/src/update.rs` releases, signature, checksum; `crates/app/src/update.rs` steps, helper process, way back; `ui/update.rs` page. Why: `docs/decisions/0007-updates.md`.
 - Trakt: `crates/api/src/trakt.rs` the plugin's endpoints, `ui/trakt.rs` page and rating. The plugin's configuration holds the tokens of all accounts: read it, change only the own entry, never log it.
 - `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
+- Themes: `theme.rs` holds one palette per theme; colors are functions (`theme::text()`), so never cache them in constants.
+- Pet: `pet.rs` behaviour (no drawing), `ui/pet.rs` drawing, menu and settings. Assistant: `ai.rs` settings, keys and programs,
+  `crates/api/src/ai.rs` HTTP through `net`. Why: `docs/decisions/0008-assistant.md`.
+- Problem reports: `ui/report.rs`, issue form `.github/ISSUE_TEMPLATE/problem.yml`; diagnostics come from `local::report`.
 - Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.
 - Languages: `i18n.rs` with `tr`, `tr_with`, `tr_count` and `mark`, tables in `crates/app/lang/*.json`. The English text is the key. A test fails if a table misses a text, has an unused one or other placeholders.
 - Stupid Mode: `stupid.rs` and `lang/stupid.json` (English key → en, de, fr, es), shown through `widgets::wrapped`, tooltips and toasts. Rename a text and its entry has to follow, a test tells.

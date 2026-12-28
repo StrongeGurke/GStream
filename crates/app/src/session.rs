@@ -224,6 +224,12 @@ impl Session {
                 String::new(),
                 false,
             ),
+            Route::Companion => (
+                View::Settings(Box::new(Settings::companion())),
+                tr("Settings").into(),
+                String::new(),
+                false,
+            ),
             Route::Analyzer => (
                 View::Settings(Box::new(Settings::analyzer())),
                 tr("Settings").into(),
@@ -297,6 +303,25 @@ impl Session {
 
     pub fn can_go_back(&self) -> bool {
         self.pages.len() > 1
+    }
+
+    /// A hint about the open page, for the pet.
+    pub fn tip(&self) -> &'static str {
+        match self.pages.last().map(|p| &p.view) {
+            Some(View::Home(_)) => tr("Press / or Ctrl+F to search from anywhere."),
+            Some(View::Library(_)) => tr("Sorting and filters stay the way you leave them."),
+            Some(View::Detail(_)) => {
+                tr("Watched and favorite are synced with your server right away.")
+            }
+            Some(View::Search(_)) => tr("Results appear while you type."),
+            Some(View::Live(_)) => tr("The guide shows what is on now and next."),
+            Some(View::Settings(_)) => {
+                tr("Playback trouble? The server check under Server finds the usual causes.")
+            }
+            Some(View::Stats(_)) => tr("These numbers are worked out on this PC."),
+            Some(View::NowPlaying(_)) => tr("The equalizer is here for music."),
+            None => "",
+        }
     }
 
     pub fn is_search(&self) -> bool {

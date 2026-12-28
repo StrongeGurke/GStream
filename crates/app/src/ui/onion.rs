@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 
 use super::{motion, symbol, widgets as w};
 use crate::i18n::tr;
-use crate::theme::{self, AMBER, FAINT, MUTED, regular};
+use crate::theme::{self, regular};
 use crate::tor::Status;
 
 /// The color of light and action.
@@ -31,11 +31,11 @@ struct Look {
 
 fn look(s: Status) -> Look {
     let (color, done, moving) = match s {
-        Status::Off => (FAINT, 0.0, false),
+        Status::Off => (theme::faint(), 0.0, false),
         Status::Connecting(k) => (LILAC, k, true),
         Status::Checking => (LILAC, 1.0, true),
         Status::Connected(_) => (LILAC, 1.0, false),
-        Status::Blocked(_) | Status::GaveUp(_) => (AMBER, 0.0, false),
+        Status::Blocked(_) | Status::GaveUp(_) => (theme::amber(), 0.0, false),
     };
     Look {
         color,
@@ -92,10 +92,10 @@ pub fn onion(p: &Painter, id: Id, center: Pos2, radius: f32, s: Status) {
         ctx.animate_value_with_time(id.with(name), f32::from(u8::from(on)), motion::secs(0.5))
     };
     let lit = fade("lit", look.color == LILAC);
-    let blocked = fade("blocked", look.color == AMBER);
-    let color = FAINT
+    let blocked = fade("blocked", look.color == theme::amber());
+    let color = theme::faint()
         .lerp_to_gamma(LILAC, lit)
-        .lerp_to_gamma(AMBER, blocked);
+        .lerp_to_gamma(theme::amber(), blocked);
     let done = ctx.animate_value_with_time(id.with("done"), look.done, motion::secs(0.6));
     let safe = matches!(s, Status::Connected(_));
 
@@ -164,7 +164,7 @@ pub fn way(ui: &mut Ui, id: Id, s: Status) {
     });
     let p = ui.painter();
     let ctx = ui.ctx();
-    let (off, blocked) = (matches!(s, Status::Off), look.color == AMBER);
+    let (off, blocked) = (matches!(s, Status::Off), look.color == theme::amber());
     let safe = matches!(s, Status::Connected(_));
     let done = ctx.animate_value_with_time(id.with("done"), look.done, motion::secs(0.6));
     let y = rect.top() + 14.0;
@@ -175,7 +175,7 @@ pub fn way(ui: &mut Ui, id: Id, s: Status) {
     let gap = 15.0;
     if off {
         // Past the relays.
-        let direct = Stroke::new(1.5, FAINT);
+        let direct = Stroke::new(1.5, theme::faint());
         p.line_segment([pos2(from + gap, y), pos2(to - gap, y)], direct);
     }
     for i in 0..stops {
@@ -184,7 +184,10 @@ pub fn way(ui: &mut Ui, id: Id, s: Status) {
             break;
         }
         if blocked {
-            let line = Stroke::new(1.5, theme::alpha(AMBER, if i == 0 { 0.9 } else { 0.25 }));
+            let line = Stroke::new(
+                1.5,
+                theme::alpha(theme::amber(), if i == 0 { 0.9 } else { 0.25 }),
+            );
             p.extend(Shape::dashed_line(&[a, b], line, 4.0, 5.0));
             continue;
         }
@@ -216,9 +219,17 @@ pub fn way(ui: &mut Ui, id: Id, s: Status) {
         let end = i == 0 || i == stops;
         let reached = safe || (i == 0 && !blocked) || (!end && done * LAYERS as f32 >= i as f32);
         let color = if off {
-            if end { MUTED } else { theme::alpha(FAINT, 0.5) }
+            if end {
+                theme::muted()
+            } else {
+                theme::alpha(theme::faint(), 0.5)
+            }
         } else if blocked {
-            if i == 0 { AMBER } else { FAINT }
+            if i == 0 {
+                theme::amber()
+            } else {
+                theme::faint()
+            }
         } else if reached {
             LILAC
         } else {
@@ -242,18 +253,18 @@ pub fn way(ui: &mut Ui, id: Id, s: Status) {
         }
     }
     for (i, text) in [(0, tr("This PC")), (stops, tr("Your server"))] {
-        let g = w::layout(p, text, regular(11.5), MUTED, 90.0, 1);
+        let g = w::layout(p, text, regular(11.5), theme::muted(), 90.0, 1);
         let left = (x(i) - g.size().x / 2.0).clamp(rect.left(), rect.right() - g.size().x);
-        p.galley(pos2(left, y + 16.0), g, MUTED);
+        p.galley(pos2(left, y + 16.0), g, theme::muted());
     }
     let text = if off {
         tr("Direct")
     } else {
         tr("Three relays")
     };
-    let g = w::layout(p, text, regular(11.5), MUTED, 200.0, 1);
+    let g = w::layout(p, text, regular(11.5), theme::muted(), 200.0, 1);
     let left = rect.center().x - g.size().x / 2.0;
-    p.galley(pos2(left, y + 16.0), g, MUTED);
+    p.galley(pos2(left, y + 16.0), g, theme::muted());
 }
 
 #[cfg(test)]

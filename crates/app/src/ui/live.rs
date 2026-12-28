@@ -16,7 +16,7 @@ use super::widgets::{
 use crate::cx::{Action, Cx};
 use crate::i18n;
 use crate::task::Load;
-use crate::theme::{self, FAINT, MUTED, RAISED, RED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -214,7 +214,7 @@ impl Live {
             for t in list {
                 ui.push_id(&t.id, |ui| {
                     ui.horizontal(|ui| {
-                        symbol::alone(ui, icon::RECORD, regular(18.0), RED);
+                        symbol::alone(ui, icon::RECORD, regular(18.0), theme::red());
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(RichText::new(&t.name).font(semibold(14.5)));
@@ -232,7 +232,7 @@ impl Live {
                             ui.label(
                                 RichText::new(format!("{when}{}", t.channel_name))
                                     .size(12.5)
-                                    .color(MUTED),
+                                    .color(theme::muted()),
                             );
                         });
                         if cx.me.policy.enable_live_tv_management
@@ -326,7 +326,7 @@ impl Live {
                 egui::Align2::LEFT_CENTER,
                 hm(from + TimeDelta::minutes(30 * i)),
                 regular(12.5),
-                FAINT,
+                theme::faint(),
             );
         }
         let mut record = None;
@@ -350,7 +350,7 @@ impl Live {
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         let p = ui.painter().clone();
                         let lit = ui.ctx().animate_bool(r.id, r.hovered());
-                        p.rect_filled(side, 12.0, RAISED.gamma_multiply(lit));
+                        p.rect_filled(side, 12.0, theme::raised().gamma_multiply(lit));
                         let logo = Rect::from_center_size(
                             side.left_center() + vec2(28.0, 0.0),
                             vec2(38.0, 38.0),
@@ -358,14 +358,14 @@ impl Live {
                         let art = ch.poster();
                         if !cx.images.paint(&p, cx.client, logo, art.as_ref(), 8.0) {
                             let glyph = w::glyph_of(ch.kind);
-                            symbol::paint(&p, logo.center(), glyph, regular(18.0), FAINT);
+                            symbol::paint(&p, logo.center(), glyph, regular(18.0), theme::faint());
                         }
                         line(
                             &p,
                             side.min + vec2(56.0, 10.0),
                             &ch.name,
                             semibold(13.0),
-                            TEXT,
+                            theme::text(),
                             SIDE - 74.0,
                         );
                         line(
@@ -373,7 +373,7 @@ impl Live {
                             side.min + vec2(56.0, 28.0),
                             &ch.channel_number,
                             regular(12.0),
-                            MUTED,
+                            theme::muted(),
                             SIDE - 74.0,
                         );
                         r.widget_info(|| {
@@ -409,7 +409,11 @@ impl Live {
                             let r = ui
                                 .interact(cell, ui.scope_id().with(&pr.id), Sense::click())
                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-                            let fill = if on_air { theme::HOVER } else { RAISED };
+                            let fill = if on_air {
+                                theme::hover()
+                            } else {
+                                theme::raised()
+                            };
                             let lit = ui.ctx().animate_bool(r.id, r.hovered());
                             let lit = fill.lerp_to_gamma(Color32::from_gray(58), lit);
                             p.rect_filled(cell, 12.0, lit);
@@ -426,7 +430,11 @@ impl Live {
                                 cell.min + vec2(12.0, 9.0),
                                 &title,
                                 semibold(13.0),
-                                if recording { RED } else { TEXT },
+                                if recording {
+                                    theme::red()
+                                } else {
+                                    theme::text()
+                                },
                                 cell.width() - 20.0,
                             );
                             line(
@@ -434,7 +442,7 @@ impl Live {
                                 cell.min + vec2(12.0, 28.0),
                                 &format!("{} – {}", hm(a), hm(b)),
                                 regular(12.0),
-                                MUTED,
+                                theme::muted(),
                                 cell.width() - 20.0,
                             );
                             w::focus_ring(&p, &r, cell.shrink(3.0), 9.0);
@@ -450,18 +458,20 @@ impl Live {
                                     ui.set_width(340.0);
                                     ui.label(RichText::new(&pr.name).font(semibold(16.0)));
                                     if !pr.episode_title.is_empty() {
-                                        ui.label(RichText::new(&pr.episode_title).color(MUTED));
+                                        ui.label(
+                                            RichText::new(&pr.episode_title).color(theme::muted()),
+                                        );
                                     }
                                     let g = layout(
                                         ui.painter(),
                                         &pr.overview,
                                         regular(13.0),
-                                        MUTED,
+                                        theme::muted(),
                                         330.0,
                                         6,
                                     );
                                     let (o, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-                                    ui.painter().galley(o.min, g, MUTED);
+                                    ui.painter().galley(o.min, g, theme::muted());
                                     ui.horizontal_wrapped(|ui| {
                                         if on_air
                                             && pill(ui, icon::PLAY, tr("Watch"), true).clicked()
@@ -517,7 +527,7 @@ impl Live {
                             p.vline(
                                 rect.left() + SIDE + lane * x,
                                 rect.y_range().expand(5.0),
-                                egui::Stroke::new(1.5, RED),
+                                egui::Stroke::new(1.5, theme::red()),
                             );
                         }
                     }

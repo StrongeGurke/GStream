@@ -1,6 +1,7 @@
 //! GStream, a native Jellyfin client.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod analyzer;
 mod app;
 mod book;
@@ -15,6 +16,7 @@ mod hardware;
 mod i18n;
 mod images;
 mod local;
+mod pet;
 mod playback;
 mod presence;
 mod recovery;

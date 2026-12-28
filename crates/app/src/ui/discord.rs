@@ -21,7 +21,7 @@ use crate::presence::{
     Media, Now, PLACEHOLDERS, Picture, STANDARD, Share, Template, Time, Verb, compose, is_asset,
     level, unknown,
 };
-use crate::theme::{self, AMBER, FAINT, GREEN, MUTED, TEXT, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
 const PORTAL: &str = "https://discord.com/developers/applications";
 /// Stands for the cover of an example.
@@ -89,13 +89,13 @@ fn sign(cfg: &Discord) -> Sign {
     let trouble = cfg.enabled && (!ready || matches!(s, Status::Refused(_)));
     Sign {
         color: if trouble {
-            AMBER
+            theme::amber()
         } else if on {
-            GREEN
+            theme::green()
         } else if ready {
-            TEXT
+            theme::text()
         } else {
-            FAINT
+            theme::faint()
         },
         glyph: icon::DISCORD_LOGO,
         progress: if on { 1.0 } else { 0.0 },
@@ -205,7 +205,7 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
     });
     egui::Frame::NONE
         .fill(Color32::from_rgb(20, 20, 24))
-        .stroke(Stroke::new(1.0, theme::LINE))
+        .stroke(Stroke::new(1.0, theme::line()))
         .corner_radius(20.0)
         .inner_margin(egui::Margin::same(18))
         .show(ui, |ui| {
@@ -216,7 +216,7 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
                 let Some(a) = a else {
                     ui.allocate_ui(vec2(width, 118.0), |ui| {
                         ui.centered_and_justified(|ui| {
-                            ui.label(RichText::new(tr("Nothing is shown.")).color(MUTED));
+                            ui.label(RichText::new(tr("Nothing is shown.")).color(theme::muted()));
                         });
                     });
                     return;
@@ -238,7 +238,7 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
                     ui.cursor().min,
                     &head,
                     semibold(12.0),
-                    MUTED,
+                    theme::muted(),
                     width,
                 );
                 ui.add_space(26.0);
@@ -265,9 +265,9 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
                     &a.name
                 };
                 for (text, font, color) in [
-                    (title, semibold(15.0), TEXT),
-                    (&a.details, regular(13.5), TEXT),
-                    (&a.state, regular(13.5), MUTED),
+                    (title, semibold(15.0), theme::text()),
+                    (&a.details, regular(13.5), theme::text()),
+                    (&a.state, regular(13.5), theme::muted()),
                     // Listening shows it as a third line.
                     (
                         if a.verb == Verb::Listening {
@@ -276,7 +276,7 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
                             ""
                         },
                         regular(13.5),
-                        MUTED,
+                        theme::muted(),
                     ),
                 ] {
                     if !text.is_empty() {
@@ -291,7 +291,7 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
                         None => {
                             let text = w::clock(at);
                             let at = pos2(left, y - 8.0);
-                            w::line(&p, at, &text, semibold(12.5), GREEN, room);
+                            w::line(&p, at, &text, semibold(12.5), theme::green(), room);
                         }
                     }
                 }
@@ -311,9 +311,17 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
                 }
                 for (label, url) in &a.buttons {
                     let (rect, r) = ui.allocate_exact_size(vec2(width, 34.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 10.0, theme::HOVER);
-                    let g = w::layout(ui.painter(), label, semibold(13.0), TEXT, width - 24.0, 1);
-                    ui.painter().galley(rect.center() - g.size() / 2.0, g, TEXT);
+                    ui.painter().rect_filled(rect, 10.0, theme::hover());
+                    let g = w::layout(
+                        ui.painter(),
+                        label,
+                        semibold(13.0),
+                        theme::text(),
+                        width - 24.0,
+                        1,
+                    );
+                    ui.painter()
+                        .galley(rect.center() - g.size() / 2.0, g, theme::text());
                     r.on_hover_text(url);
                 }
             });
@@ -322,16 +330,16 @@ fn preview(ui: &mut Ui, cfg: &Discord, media: Media, art: Option<(&mut Images, &
 
 fn progress(p: &Painter, left: f32, right: f32, y: f32, at: f64, length: f64) {
     let (a, b) = (w::clock(at.min(length)), w::clock(length));
-    let a = w::layout(p, &a, regular(11.5), MUTED, 80.0, 1);
-    let b = w::layout(p, &b, regular(11.5), MUTED, 80.0, 1);
+    let a = w::layout(p, &a, regular(11.5), theme::muted(), 80.0, 1);
+    let b = w::layout(p, &b, regular(11.5), theme::muted(), 80.0, 1);
     let (from, to) = (left + a.size().x + 10.0, right - b.size().x - 10.0);
     let bar = Rect::from_min_max(pos2(from, y - 2.0), pos2(to, y + 2.0));
     p.rect_filled(bar, 2.0, Color32::from_white_alpha(45));
     let k = (at / length).clamp(0.0, 1.0) as f32;
-    p.rect_filled(bar.with_max_x(egui::lerp(from..=to, k)), 2.0, TEXT);
+    p.rect_filled(bar.with_max_x(egui::lerp(from..=to, k)), 2.0, theme::text());
     let half = a.size().y / 2.0;
-    p.galley(pos2(left, y - half), a, MUTED);
-    p.galley(pos2(to + 10.0, y - half), b, MUTED);
+    p.galley(pos2(left, y - half), a, theme::muted());
+    p.galley(pos2(to + 10.0, y - half), b, theme::muted());
 }
 
 /// GStream's own picture is shown as it is, the cover as the library has it. Everything else is
@@ -376,7 +384,13 @@ fn image(
         Media::Music => icon::MUSIC_NOTES,
         Media::Live => icon::BROADCAST,
     };
-    symbol::paint(p, rect.center(), glyph, regular(rect.width() * 0.42), MUTED);
+    symbol::paint(
+        p,
+        rect.center(),
+        glyph,
+        regular(rect.width() * 0.42),
+        theme::muted(),
+    );
 }
 
 /// The preview with a choice of what is in it.
@@ -752,7 +766,7 @@ fn privacy(ui: &mut Ui, cfg: &mut Discord, views: &[Item]) {
             "The address of your server, file paths, sign-in data and private links. GStream checks everything for them, your own texts included.",
         ),
         |ui| {
-            symbol::alone(ui, icon::SHIELD_CHECK, regular(24.0), GREEN);
+            symbol::alone(ui, icon::SHIELD_CHECK, regular(24.0), theme::green());
         },
     );
 }
@@ -766,14 +780,14 @@ fn choices<T: Ord + Clone>(
     on: &mut std::collections::BTreeSet<T>,
 ) {
     egui::Frame::NONE
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(20, 14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 3.0;
-            w::wrapped(ui, title, semibold(14.5), TEXT);
-            w::wrapped(ui, hint, regular(12.5), MUTED);
+            w::wrapped(ui, title, semibold(14.5), theme::text());
+            w::wrapped(ui, hint, regular(12.5), theme::muted());
             ui.add_space(8.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal_wrapped(|ui| {

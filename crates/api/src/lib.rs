@@ -2,6 +2,7 @@
 //! Jellyfin 12.4; older servers are untested.
 
 mod account;
+pub mod ai;
 mod check;
 mod client;
 mod discovery;

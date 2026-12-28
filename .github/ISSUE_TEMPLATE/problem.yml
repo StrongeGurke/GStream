@@ -1,0 +1,41 @@
+name: Report a problem
+description: Something in GStream doesn't work
+title: "[Something else] "
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Issues are public. Don't include passwords, tokens or server addresses.
+        For security problems use [a private advisory](https://github.com/StrongeGurke/GStream/security/advisories/new).
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Playback or streaming
+        - Button or screen
+        - Crash
+        - Updates
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: GStream version
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Settings → Data → Diagnostic report. Read it before you paste it.
+      render: text

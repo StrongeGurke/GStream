@@ -12,7 +12,7 @@ use super::symbol;
 use super::widgets::{self as w, toggle_in};
 use crate::cx::{Action, Cx};
 use crate::i18n::{tr, tr_with};
-use crate::theme::{self, AMBER, MUTED, TEXT, display, regular, semibold};
+use crate::theme::{self, display, regular, semibold};
 use crate::tor::{self, Status, TorMode, Trouble};
 
 pub fn title(s: Status) -> String {
@@ -89,7 +89,7 @@ fn guard(s: Status, mode: &TorMode) -> (&'static str, Color32, &'static str) {
     match (s, mode.kill_switch) {
         (_, false) => (
             icon::SHIELD_SLASH,
-            MUTED,
+            theme::muted(),
             tr("Kill switch off: without Tor, GStream goes on directly after a while"),
         ),
         (Status::Off, true) => (
@@ -109,7 +109,7 @@ fn guard(s: Status, mode: &TorMode) -> (&'static str, Color32, &'static str) {
         ),
         (Status::Blocked(_) | Status::GaveUp(_), true) => (
             icon::LOCK,
-            AMBER,
+            theme::amber(),
             tr("Kill switch active: nothing leaves GStream"),
         ),
     }
@@ -130,15 +130,15 @@ pub fn card(ui: &mut Ui, mode: &mut TorMode) {
             let width = ui.available_width();
             let room = width - 92.0 - 66.0;
             let p = ui.painter().clone();
-            let head = w::layout(&p, &title, display(18.0), TEXT, room, 2);
-            let text = w::layout(&p, &detail, regular(13.0), MUTED, room, 6);
+            let head = w::layout(&p, &title, display(18.0), theme::text(), room, 2);
+            let text = w::layout(&p, &detail, regular(13.0), theme::muted(), room, 6);
             let block = head.size().y + 4.0 + text.size().y;
             let (rect, _) = ui.allocate_exact_size(vec2(width, block.max(76.0)), Sense::hover());
             onion(&p, id, pos2(rect.left() + 38.0, rect.center().y), 34.0, s);
             let at = pos2(rect.left() + 92.0, rect.center().y - block / 2.0);
             let below = at + vec2(0.0, head.size().y + 4.0);
-            p.galley(at, head, TEXT);
-            p.galley(below, text, MUTED);
+            p.galley(at, head, theme::text());
+            p.galley(below, text, theme::muted());
             let spoken = format!("{title}. {detail}");
             ui.interact(rect.with_max_x(rect.right() - 60.0), id, Sense::hover())
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
@@ -193,15 +193,15 @@ fn obstacle(ui: &mut Ui, base: &str, mode: &TorMode) {
         return;
     };
     egui::Frame::NONE
-        .fill(theme::alpha(AMBER, 0.08))
+        .fill(theme::alpha(theme::amber(), 0.08))
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(20, 14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                symbol::alone(ui, icon::WARNING, regular(22.0), AMBER);
+                symbol::alone(ui, icon::WARNING, regular(22.0), theme::amber());
                 ui.add_space(6.0);
-                w::wrapped(ui, text, regular(13.0), TEXT);
+                w::wrapped(ui, text, regular(13.0), theme::text());
             });
         });
 }
@@ -317,7 +317,7 @@ pub fn corner(ctx: &egui::Context, mode: &mut TorMode) {
         .show(ctx, |ui| {
             let p = ui.painter().clone();
             let text = format!("Tor  ·  {}", short(s));
-            let g = w::layout(&p, &text, semibold(13.0), TEXT, 240.0, 1);
+            let g = w::layout(&p, &text, semibold(13.0), theme::text(), 240.0, 1);
             let size = vec2(g.size().x + 60.0, 38.0);
             let (rect, r) = ui.allocate_exact_size(size, Sense::click());
             let t = ui.ctx().animate_bool(r.id, r.hovered());
@@ -329,7 +329,7 @@ pub fn corner(ctx: &egui::Context, mode: &mut TorMode) {
             p.galley(
                 pos2(rect.left() + 40.0, rect.center().y - g.size().y / 2.0),
                 g,
-                TEXT,
+                theme::text(),
             );
             w::focus_ring(&p, &r, rect, 19.0);
             r.widget_info(|| {
@@ -372,7 +372,7 @@ pub fn waiting(ui: &mut Ui) {
         onion(ui.painter(), Id::unique("tor-waiting"), r.center(), 50.0, s);
         ui.add_space(8.0);
         ui.label(RichText::new(title(s)).font(semibold(19.0)));
-        ui.label(RichText::new(detail(s)).color(MUTED));
+        ui.label(RichText::new(detail(s)).color(theme::muted()));
         ui.add_space(18.0);
         ui.scope(|ui| {
             ui.set_width(ui.available_width().min(460.0));
@@ -386,7 +386,7 @@ pub fn floating(ui: &mut Ui, center: Pos2) {
     let s = tor::status();
     let p = ui.painter();
     onion(p, Id::unique("tor-floating"), center, 36.0, s);
-    let g = w::layout(p, &title(s), semibold(16.0), TEXT, 420.0, 2);
+    let g = w::layout(p, &title(s), semibold(16.0), theme::text(), 420.0, 2);
     let at = center + vec2(-g.size().x / 2.0, 52.0);
-    w::shadowed(p, at, g, TEXT);
+    w::shadowed(p, at, g, theme::text());
 }

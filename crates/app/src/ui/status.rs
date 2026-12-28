@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, Id, Painter, Pos2, Rect, Sense, Shape, Stroke,
 
 use super::widgets::{self as w, toggle};
 use super::{motion, symbol};
-use crate::theme::{self, MUTED, TEXT, display, regular};
+use crate::theme::{self, display, regular};
 
 pub struct Sign {
     pub color: Color32,
@@ -64,15 +64,15 @@ pub fn headline(
     buttons: impl FnOnce(&mut Ui),
 ) {
     egui::Frame::NONE
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .corner_radius(22.0)
         .inner_margin(egui::Margin::same(20))
         .show(ui, |ui| {
             let width = ui.available_width();
             let room = width - 74.0;
             let p = ui.painter().clone();
-            let head = w::layout(&p, title, display(18.0), TEXT, room, 2);
-            let text = w::layout(&p, detail, regular(13.0), MUTED, room, 6);
+            let head = w::layout(&p, title, display(18.0), theme::text(), room, 2);
+            let text = w::layout(&p, detail, regular(13.0), theme::muted(), room, 6);
             let block = head.size().y + 4.0 + text.size().y;
             let (rect, r) = ui.allocate_exact_size(vec2(width, block.max(58.0)), Sense::hover());
             r.widget_info(|| {
@@ -82,8 +82,8 @@ pub fn headline(
             ring(&p, Id::unique(id), at, 26.0, sign);
             let at = pos2(rect.left() + 74.0, rect.center().y - block / 2.0);
             let below = at + vec2(0.0, head.size().y + 4.0);
-            p.galley(at, head, TEXT);
-            p.galley(below, text, MUTED);
+            p.galley(at, head, theme::text());
+            p.galley(below, text, theme::muted());
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 ui.add_space(74.0);
@@ -103,7 +103,7 @@ pub fn card(
     label: &str,
 ) {
     egui::Frame::NONE
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .corner_radius(22.0)
         .inner_margin(egui::Margin::same(20))
         .show(ui, |ui| {
@@ -112,8 +112,8 @@ pub fn card(
             let width = ui.available_width();
             let room = width - 74.0 - 66.0;
             let p = ui.painter().clone();
-            let head = w::layout(&p, title, display(18.0), TEXT, room, 2);
-            let text = w::layout(&p, detail, regular(13.0), MUTED, room, 6);
+            let head = w::layout(&p, title, display(18.0), theme::text(), room, 2);
+            let text = w::layout(&p, detail, regular(13.0), theme::muted(), room, 6);
             let block = head.size().y + 4.0 + text.size().y;
             let (rect, _) = ui.allocate_exact_size(vec2(width, block.max(58.0)), Sense::hover());
             ring(
@@ -125,8 +125,8 @@ pub fn card(
             );
             let at = pos2(rect.left() + 74.0, rect.center().y - block / 2.0);
             let below = at + vec2(0.0, head.size().y + 4.0);
-            p.galley(at, head, TEXT);
-            p.galley(below, text, MUTED);
+            p.galley(at, head, theme::text());
+            p.galley(below, text, theme::muted());
             let spoken = format!("{title}. {detail}");
             ui.interact(rect.with_max_x(rect.right() - 60.0), id, Sense::hover())
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));

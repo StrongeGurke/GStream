@@ -16,7 +16,7 @@ use crate::i18n::{tr, tr_with};
 use crate::playback::Playback;
 use crate::sync::{self, GroupCard, Sync};
 use crate::task::Load;
-use crate::theme::{MUTED, RAISED, RED, TEXT, display, regular, semibold};
+use crate::theme::{self, display, regular, semibold};
 
 pub struct DialogState {
     kind: Dialog,
@@ -44,6 +44,7 @@ pub struct DialogState {
     /// Current password, new one, and again.
     secret: [String; 3],
     equalizer: equalizer::Panel,
+    problem: super::report::Form,
     /// New name of the group while it is typed.
     new_name: Option<String>,
     collection: collection::Editor,
@@ -82,6 +83,7 @@ impl DialogState {
             left: None,
             secret: Default::default(),
             equalizer: Default::default(),
+            problem: Default::default(),
             new_name: None,
             collection: Default::default(),
             adder: Default::default(),
@@ -103,6 +105,7 @@ impl DialogState {
                 Dialog::Overview(..)
                     | Dialog::Shortcuts
                     | Dialog::Report(_)
+                    | Dialog::ReportProblem
                     | Dialog::Stupid
                     | Dialog::Equalizer
                     | Dialog::FillCollection(_)
@@ -142,7 +145,7 @@ impl DialogState {
     pub fn content(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, sync: &Sync) -> Step {
         self.body(ui, cx, pb, sync);
         if let Some(e) = &self.error {
-            w::wrapped(ui, e, regular(13.0), RED);
+            w::wrapped(ui, e, regular(13.0), theme::red());
         }
         self.fresh = false;
         if self.joining && pb.playlist_item.is_some() {
@@ -184,6 +187,7 @@ impl DialogState {
             Dialog::TraktRating(_) => tr("Rate on Trakt"),
             Dialog::Overview(title, _) => title,
             Dialog::Shortcuts => tr("Keyboard shortcuts"),
+            Dialog::ReportProblem => tr("Report a problem"),
             Dialog::Tor => tr("Tor mode"),
             Dialog::Discord => "Discord",
             Dialog::Erase(kind) => privacy::title(*kind),
@@ -223,10 +227,10 @@ impl DialogState {
                     } else {
                         let text =
                             tr("Only administrators can change name, description and picture.");
-                        w::wrapped(ui, text, regular(13.0), MUTED);
+                        w::wrapped(ui, text, regular(13.0), theme::muted());
                     }
                     let text = tr("The movies and shows in it stay in your library.");
-                    w::wrapped(ui, text, regular(13.0), MUTED);
+                    w::wrapped(ui, text, regular(13.0), theme::muted());
                     self.delete_list(ui, cx, &item);
                 }
             }
@@ -240,7 +244,7 @@ impl DialogState {
                     ui,
                     tr("Enter the code shown on the device you want to sign in."),
                     regular(14.0),
-                    MUTED,
+                    theme::muted(),
                 );
                 let e = input(
                     ui,
@@ -275,7 +279,7 @@ impl DialogState {
                 ScrollArea::vertical()
                     .max_height(420.0)
                     .min_scrolled_height(420.0)
-                    .show(ui, |ui| w::wrapped(ui, &text, regular(15.0), TEXT));
+                    .show(ui, |ui| w::wrapped(ui, &text, regular(15.0), theme::text()));
             }
             Dialog::Shortcuts => {
                 let height = (ui.ctx().content_rect().height() - 190.0).max(120.0);
@@ -285,6 +289,7 @@ impl DialogState {
                     .show(ui, shortcuts);
             }
             Dialog::Report(text) => privacy::report(ui, cx, &text),
+            Dialog::ReportProblem => self.problem.show(ui, cx),
             Dialog::Erase(kind) => {
                 if privacy::confirm(ui, cx, kind, &mut self.sure) {
                     cx.act(Action::Erase(kind));
@@ -332,7 +337,7 @@ impl DialogState {
                         }
                     });
             }
-            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
                 ui.spinner();
             }
@@ -396,7 +401,12 @@ impl DialogState {
         let [old, new, again] = &self.secret;
         let same = new == again;
         if !again.is_empty() && !same {
-            w::wrapped(ui, tr("The new passwords differ."), regular(13.0), MUTED);
+            w::wrapped(
+                ui,
+                tr("The new passwords differ."),
+                regular(13.0),
+                theme::muted(),
+            );
         }
         if pill(ui, icon::CHECK, tr("Change password"), true).clicked()
             && same
@@ -453,9 +463,9 @@ impl DialogState {
             }
             Load::Failed(Error::Forbidden | Error::NotFound) => {
                 let text = tr("Only the owner can change this playlist.");
-                w::wrapped(ui, text, regular(14.0), MUTED);
+                w::wrapped(ui, text, regular(14.0), theme::muted());
             }
-            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
                 ui.spinner();
             }
@@ -498,7 +508,7 @@ impl DialogState {
                         "No other devices right now. Open Jellyfin on your TV, phone or browser and try again.",
                     ),
                     regular(14.0),
-                    MUTED,
+                    theme::muted(),
                 );
                 again = pill(ui, icon::ARROW_CLOCKWISE, tr("Look again"), false).clicked();
             }
@@ -511,7 +521,7 @@ impl DialogState {
                         for s in list {
                             ui.push_id(&s.id, |ui| {
                                 ui.horizontal(|ui| {
-                                    symbol::alone(ui, icon::MONITOR, regular(24.0), MUTED);
+                                    symbol::alone(ui, icon::MONITOR, regular(24.0), theme::muted());
                                     ui.vertical(|ui| {
                                         ui.spacing_mut().item_spacing.y = 2.0;
                                         ui.label(
@@ -522,7 +532,9 @@ impl DialogState {
                                             .as_ref()
                                             .map(|i| labels(i).0)
                                             .unwrap_or_else(|| s.client.clone());
-                                        ui.label(RichText::new(now).size(12.5).color(MUTED));
+                                        ui.label(
+                                            RichText::new(now).size(12.5).color(theme::muted()),
+                                        );
                                     });
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
@@ -583,7 +595,7 @@ impl DialogState {
                     }
                 }
             }
-            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
                 ui.spinner();
             }
@@ -639,19 +651,20 @@ impl DialogState {
             };
             let state = group_state(state);
             ui.label(
-                RichText::new(format!("{state}  ·  {}", g.participants.join(", "))).color(MUTED),
+                RichText::new(format!("{state}  ·  {}", g.participants.join(", ")))
+                    .color(theme::muted()),
             );
             w::wrapped(
                 ui,
                 tr("Anything you play now plays for everyone. Pausing and seeking stay in sync."),
                 regular(13.5),
-                MUTED,
+                theme::muted(),
             );
             if let Some(why) = &sync.problem {
-                w::wrapped(ui, why, regular(13.5), RED);
+                w::wrapped(ui, why, regular(13.5), theme::red());
             } else if state == tr("Nothing playing") && pb.playlist_item.is_none() {
                 let text = tr("Waiting for someone to start something. It opens here by itself.");
-                w::wrapped(ui, text, semibold(14.0), TEXT);
+                w::wrapped(ui, text, semibold(14.0), theme::text());
             }
             ui.horizontal_wrapped(|ui| {
                 if sync.can_catch_up() {
@@ -692,7 +705,7 @@ impl DialogState {
                 ui,
                 tr("Your account isn't allowed to use SyncPlay on this server."),
                 regular(14.0),
-                MUTED,
+                theme::muted(),
             );
             return;
         }
@@ -707,7 +720,12 @@ impl DialogState {
         }
         if cx.me.policy.sync_play_access != "JoinGroups" {
             let own = tr_with("Group of {name}", &[("name", &cx.me.name)]);
-            w::wrapped(ui, tr("Name of a new group"), semibold(13.0), MUTED);
+            w::wrapped(
+                ui,
+                tr("Name of a new group"),
+                semibold(13.0),
+                theme::muted(),
+            );
             let field = input(
                 ui,
                 "group",
@@ -763,7 +781,7 @@ impl DialogState {
                 ui,
                 tr("No groups yet. Create one and invite your friends."),
                 regular(14.0),
-                MUTED,
+                theme::muted(),
             ),
             Load::Ready(list) => {
                 ScrollArea::vertical()
@@ -777,7 +795,7 @@ impl DialogState {
                         }
                     });
             }
-            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
                 ui.spinner();
             }
@@ -806,7 +824,7 @@ impl DialogState {
             let text = tr(
                 "Jellyfin can't rename a group while others are in it. Once you're alone in the group, you can change its name.",
             );
-            w::wrapped(ui, text, regular(14.0), MUTED);
+            w::wrapped(ui, text, regular(14.0), theme::muted());
             if pill(ui, icon::ARROW_LEFT, tr("Back"), false).clicked() {
                 self.new_name = None;
             }
@@ -898,7 +916,7 @@ impl DialogState {
                     ui,
                     tr("Nothing found. The server needs a subtitle provider plugin for this."),
                     regular(14.0),
-                    MUTED,
+                    theme::muted(),
                 );
             }
             Load::Ready(l) => {
@@ -919,7 +937,7 @@ impl DialogState {
                         }
                     });
             }
-            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), RED),
+            Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
                 ui.spinner();
             }
@@ -943,6 +961,7 @@ fn shortcuts(ui: &mut Ui) {
         (tr("Ctrl ,"), tr("Settings")),
         (tr("Tab, arrows, Enter"), tr("Move and open")),
         ("F11", tr("Full screen")),
+        ("Ctrl P", tr("Pet menu")),
         (tr("Media keys"), tr("Always work")),
     ];
     let right = [
@@ -971,7 +990,7 @@ fn shortcuts(ui: &mut Ui) {
             for (k, what) in keys {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(*k).font(semibold(12.5)));
-                    ui.label(RichText::new(*what).size(12.5).color(MUTED));
+                    ui.label(RichText::new(*what).size(12.5).color(theme::muted()));
                 });
             }
         }
@@ -990,7 +1009,7 @@ fn shorten(name: &mut String) {
 fn group_card(ui: &mut Ui, cx: &mut Cx, card: &GroupCard) -> bool {
     let mut join = false;
     egui::Frame::NONE
-        .fill(RAISED)
+        .fill(theme::raised())
         .corner_radius(16.0)
         .inner_margin(12.0)
         .show(ui, |ui| {
@@ -1008,12 +1027,22 @@ fn group_card(ui: &mut Ui, cx: &mut Cx, card: &GroupCard) -> bool {
                         .add(crate::images::textured(rect, radius, &tex, uv, opacity));
                 }
                 ui.vertical(|ui| {
-                    w::wrapped(ui, &card.group.group_name, semibold(16.0), TEXT);
+                    w::wrapped(ui, &card.group.group_name, semibold(16.0), theme::text());
                     let state = group_state(&card.group.state);
                     let who = card.group.participants.join(", ");
-                    w::wrapped(ui, &format!("{state}  ·  {who}"), regular(13.0), MUTED);
+                    w::wrapped(
+                        ui,
+                        &format!("{state}  ·  {who}"),
+                        regular(13.0),
+                        theme::muted(),
+                    );
                     if let Some(watching) = &card.watching {
-                        w::wrapped(ui, &full_title(&watching.item), regular(14.0), TEXT);
+                        w::wrapped(
+                            ui,
+                            &full_title(&watching.item),
+                            regular(14.0),
+                            theme::text(),
+                        );
                         let total = gstream_api::from_ticks(watching.item.run_time_ticks);
                         let mut at = w::clock(watching.position);
                         if total > 0.0 {
@@ -1022,14 +1051,14 @@ fn group_card(ui: &mut Ui, cx: &mut Cx, card: &GroupCard) -> bool {
                         if watching.paused {
                             at = format!("{at}  ·  {}", tr("Paused"));
                         }
-                        w::wrapped(ui, &at, regular(12.5), MUTED);
+                        w::wrapped(ui, &at, regular(12.5), theme::muted());
                     } else if card.group.state == "Idle" {
                         let text =
                             tr("Join now, it starts by itself once somebody plays something.");
-                        w::wrapped(ui, text, regular(12.5), MUTED);
+                        w::wrapped(ui, text, regular(12.5), theme::muted());
                     } else {
                         let text = tr("Your account only learns what is playing after joining.");
-                        w::wrapped(ui, text, regular(12.5), MUTED);
+                        w::wrapped(ui, text, regular(12.5), theme::muted());
                     }
                     ui.add_space(4.0);
                     join = pill(ui, icon::PLAY, tr("Join and synchronize"), true).clicked();
@@ -1077,20 +1106,20 @@ fn stupid_examples(ui: &mut Ui) {
         .min_scrolled_height(420.0)
         .show(ui, |ui| {
             for text in examples {
-                w::wrapped_plain(ui, tr("Normally"), semibold(12.0), MUTED);
-                w::wrapped_plain(ui, text, regular(14.0), TEXT);
+                w::wrapped_plain(ui, tr("Normally"), semibold(12.0), theme::muted());
+                w::wrapped_plain(ui, text, regular(14.0), theme::text());
                 if let Some(silly) = crate::stupid::sample(text) {
                     ui.add_space(3.0);
-                    w::wrapped_plain(ui, tr("In Stupid Mode"), semibold(12.0), MUTED);
+                    w::wrapped_plain(ui, tr("In Stupid Mode"), semibold(12.0), theme::muted());
                     w::wrapped_plain(ui, &silly, regular(14.0), w::SILLY);
                 }
                 ui.add_space(14.0);
             }
-            w::wrapped_plain(ui, tr("Words worth knowing"), semibold(16.0), TEXT);
+            w::wrapped_plain(ui, tr("Words worth knowing"), semibold(16.0), theme::text());
             for word in crate::stupid::WORDS {
                 let word = tr(word);
                 ui.add_space(8.0);
-                w::wrapped_plain(ui, word, regular(13.5), TEXT);
+                w::wrapped_plain(ui, word, regular(13.5), theme::text());
                 if let Some(silly) = crate::stupid::sample(word) {
                     w::wrapped_plain(ui, &silly, regular(13.5), w::SILLY);
                 }

@@ -10,7 +10,7 @@ use super::settings::{row, switch};
 use super::widgets::{pill, spin};
 use crate::cx::{Action, Cx, Dialog};
 use crate::task::Load;
-use crate::theme::TEXT;
+use crate::theme;
 
 /// Longest side of an uploaded picture.
 const SIDE: u32 = 800;
@@ -56,7 +56,7 @@ impl Profile {
             row(ui, tr("Profile picture"), hint, |ui| {
                 if self.picture.is_pending() {
                     let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-                    spin(ui.painter(), r.center(), 9.0, TEXT);
+                    spin(ui.painter(), r.center(), 9.0, theme::text());
                     return;
                 }
                 if pill(ui, icon::IMAGE, tr("Choose…"), false).clicked() {

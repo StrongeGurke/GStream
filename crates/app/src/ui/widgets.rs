@@ -15,10 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use super::{motion, symbol};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_count, tr_with};
-use crate::theme::{
-    self, ACCENT, FAINT, HOVER, LINE, MUTED, RAISED, RED, TEXT, alpha, display, filled, regular,
-    semibold,
-};
+use crate::theme::{self, alpha, display, filled, regular, semibold};
 
 static CARD_SIZE: AtomicU32 = AtomicU32::new(100);
 
@@ -112,7 +109,11 @@ pub fn shadowed(p: &Painter, pos: Pos2, g: Arc<Galley>, color: Color32) {
 }
 
 pub fn heading(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(semibold(20.0)).color(TEXT));
+    ui.label(
+        RichText::new(text)
+            .font(semibold(20.0))
+            .color(theme::text()),
+    );
 }
 
 pub fn clock(seconds: f64) -> String {
@@ -207,25 +208,25 @@ pub fn focus_ring(p: &Painter, r: &Response, rect: Rect, radius: f32) {
         p.rect_stroke(
             rect.expand(3.0),
             radius + 3.0,
-            Stroke::new(2.0, ACCENT),
+            Stroke::new(2.0, theme::accent()),
             StrokeKind::Outside,
         );
     }
 }
 
-/// Capsule button; `primary` is the white one.
+/// Capsule button; `primary` is the filled one.
 pub fn pill(ui: &mut Ui, glyph: &str, text: &str, primary: bool) -> Response {
     let fills = if primary {
-        [Color32::WHITE, Color32::from_gray(210)]
+        theme::primary()
     } else {
-        [RAISED, HOVER]
+        [theme::raised(), theme::hover()]
     };
     capsule(ui, glyph, text, primary, fills)
 }
 
 /// For actions that delete something.
 pub fn danger(ui: &mut Ui, glyph: &str, text: &str) -> Response {
-    let fills = [theme::RED, Color32::from_rgb(255, 120, 130)];
+    let fills = [theme::red(), Color32::from_rgb(255, 120, 130)];
     capsule(ui, glyph, text, true, fills)
 }
 
@@ -237,7 +238,11 @@ pub fn capsule(
     primary: bool,
     fills: [Color32; 2],
 ) -> Response {
-    let color = if primary { Color32::BLACK } else { TEXT };
+    let color = if primary {
+        theme::on_accent()
+    } else {
+        theme::text()
+    };
     let font = semibold(14.5);
     let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     let icon_w = if glyph.is_empty() { 0.0 } else { 26.0 };
@@ -292,9 +297,9 @@ fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bo
         );
     }
     let color = if on {
-        ACCENT
+        theme::accent()
     } else {
-        MUTED.lerp_to_gamma(Color32::WHITE, t)
+        theme::muted().lerp_to_gamma(Color32::WHITE, t)
     };
     let scale = if r.is_pointer_button_down_on() {
         0.9
@@ -315,7 +320,11 @@ pub fn chip(ui: &mut Ui, text: &str, on: bool) -> Response {
 pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -> Response {
     const SYMBOL: f32 = 15.0;
     const GAP: f32 = 7.0;
-    let color = if on { Color32::BLACK } else { TEXT };
+    let color = if on {
+        theme::on_accent()
+    } else {
+        theme::text()
+    };
     let g = ui.painter().layout_no_wrap(
         text.to_owned(),
         if on { semibold(13.0) } else { regular(13.0) },
@@ -328,9 +337,9 @@ pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -
     let (rect, r) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let t = ui.ctx().animate_bool(r.id, r.hovered());
     let fill = if on {
-        Color32::WHITE
+        theme::accent()
     } else {
-        RAISED.lerp_to_gamma(HOVER, t)
+        theme::raised().lerp_to_gamma(theme::hover(), t)
     };
     ui.painter().rect_filled(rect, 16.0, fill);
     let p = ui.painter();
@@ -351,10 +360,10 @@ pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -
 }
 
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
-    toggle_in(ui, on, label, Color32::WHITE)
+    toggle_in(ui, on, label, theme::accent())
 }
 
-/// With another color than white while it is on.
+/// With another color than the accent while it is on.
 pub fn toggle_in(ui: &mut Ui, on: &mut bool, label: &str, color: Color32) -> Response {
     let (rect, mut r) = ui.allocate_exact_size(vec2(46.0, 27.0), Sense::click());
     if r.clicked() {
@@ -363,12 +372,12 @@ pub fn toggle_in(ui: &mut Ui, on: &mut bool, label: &str, color: Color32) -> Res
     }
     let t = theme::ease_out(ui.ctx().animate_bool(r.id, *on));
     let p = ui.painter();
-    p.rect_filled(rect, 14.0, HOVER.lerp_to_gamma(color, t));
+    p.rect_filled(rect, 14.0, theme::hover().lerp_to_gamma(color, t));
     let x = egui::lerp(rect.left() + 13.5..=rect.right() - 13.5, t);
     p.circle_filled(
         pos2(x, rect.center().y),
         10.5,
-        MUTED.lerp_to_gamma(Color32::BLACK, t),
+        theme::muted().lerp_to_gamma(theme::on_accent(), t),
     );
     focus_ring(p, &r, rect, 14.0);
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, label));
@@ -386,27 +395,27 @@ pub fn choice(ui: &mut Ui, glyph: &str, text: &str, on: bool) -> bool {
     let (rect, r) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
     let p = ui.painter();
     let lit = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
-    p.rect_filled(rect, 10.0, alpha(HOVER, lit));
+    p.rect_filled(rect, 10.0, alpha(theme::hover(), lit));
     let glyph = if on { icon::CHECK } else { glyph };
     symbol::paint(
         p,
         pos2(rect.left() + 20.0, rect.center().y),
         glyph,
         regular(16.0),
-        if on { TEXT } else { MUTED },
+        if on { theme::text() } else { theme::muted() },
     );
     let g = layout(
         p,
         text,
         if on { semibold(13.5) } else { regular(13.5) },
-        TEXT,
+        theme::text(),
         rect.width() - 48.0,
         1,
     );
     p.galley(
         pos2(rect.left() + 38.0, rect.center().y - g.size().y / 2.0),
         g,
-        TEXT,
+        theme::text(),
     );
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, text));
     let clicked = r.clicked();
@@ -432,13 +441,16 @@ pub fn input(
     ui.painter().rect(
         rect,
         15.0,
-        RAISED,
-        Stroke::new(1.0, LINE.lerp_to_gamma(Color32::from_white_alpha(130), lit)),
+        theme::raised(),
+        Stroke::new(
+            1.0,
+            theme::line().lerp_to_gamma(Color32::from_white_alpha(130), lit),
+        ),
         StrokeKind::Inside,
     );
     let edit = egui::TextEdit::singleline(text)
         .id(id)
-        .hint_text(RichText::new(hint).color(FAINT))
+        .hint_text(RichText::new(hint).color(theme::faint()))
         .password(password)
         .frame(egui::Frame::NONE)
         .font(regular(15.0))
@@ -472,7 +484,7 @@ pub fn spinner(ui: &mut Ui) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.4).clamp(20.0, 320.0));
         let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-        spin(ui.painter(), r.center(), 14.0, TEXT);
+        spin(ui.painter(), r.center(), 14.0, theme::text());
     });
 }
 
@@ -494,9 +506,9 @@ pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
 pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
-        symbol::alone(ui, glyph, regular(46.0), FAINT);
+        symbol::alone(ui, glyph, regular(46.0), theme::faint());
         ui.label(RichText::new(title).font(semibold(19.0)));
-        wrapped(ui, hint, regular(14.0), MUTED);
+        wrapped(ui, hint, regular(14.0), theme::muted());
     });
 }
 
@@ -562,7 +574,7 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
             image_rect.center(),
             glyph_of(item.kind),
             regular(width * 0.22),
-            FAINT,
+            theme::faint(),
         );
     }
     p.rect_stroke(
@@ -589,8 +601,14 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         let c = pos2(image_rect.right() - 28.0, image_rect.bottom() - 28.0);
         let hit = Rect::from_center_size(c, Vec2::splat(40.0));
         let over = ui.rect_contains_pointer(hit);
-        p.circle_filled(c, if over { 20.0 } else { 18.0 }, alpha(Color32::WHITE, t));
-        symbol::paint(&p, c, icon::PLAY, filled(17.0), alpha(Color32::BLACK, t));
+        p.circle_filled(c, if over { 20.0 } else { 18.0 }, alpha(theme::accent(), t));
+        symbol::paint(
+            &p,
+            c,
+            icon::PLAY,
+            filled(17.0),
+            alpha(theme::on_accent(), t),
+        );
         play = r.clicked() && over;
     }
     let y = still.bottom() + 9.0;
@@ -600,7 +618,7 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         pos2(rect.left() + 1.0, y),
         &title,
         semibold(13.5),
-        if now { theme::GREEN } else { TEXT },
+        if now { theme::green() } else { theme::text() },
         width - 2.0,
     );
     line(
@@ -608,7 +626,7 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         pos2(rect.left() + 1.0, y + 18.0),
         &sub,
         regular(12.5),
-        MUTED,
+        theme::muted(),
         width - 2.0,
     );
     focus_ring(&p, &r, image_rect, radius);
@@ -698,18 +716,18 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
     if data.played && !item.is_audio() && item.kind != Kind::MusicAlbum {
         let c = corner + vec2(-10.0, 10.0);
         p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
-        symbol::paint(p, c, icon::CHECK, regular(13.0), Color32::WHITE);
+        symbol::paint(p, c, icon::CHECK, regular(13.0), theme::accent());
     } else if let Some(n) = data.unplayed_item_count.filter(|n| *n > 0) {
-        let g = p.layout_no_wrap(n.to_string(), semibold(11.5), Color32::BLACK);
+        let g = p.layout_no_wrap(n.to_string(), semibold(11.5), theme::on_accent());
         let w = (g.size().x + 12.0).max(22.0);
         let r = Rect::from_min_size(corner - vec2(w, 0.0), vec2(w, 22.0));
-        p.rect_filled(r, 11.0, Color32::WHITE);
-        p.galley(r.center() - g.size() / 2.0, g, Color32::BLACK);
+        p.rect_filled(r, 11.0, theme::accent());
+        p.galley(r.center() - g.size() / 2.0, g, theme::on_accent());
     }
     if data.is_favorite {
         let c = rect.left_top() + vec2(19.0, 19.0);
         p.circle_filled(c, 11.0, Color32::from_black_alpha(190));
-        symbol::paint(p, c, icon::HEART, filled(12.0), RED);
+        symbol::paint(p, c, icon::HEART, filled(12.0), theme::red());
     }
     if let Some(f) = (Item {
         user_data: data.clone(),
@@ -727,7 +745,7 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
         p.rect_filled(
             Rect::from_min_size(track.min, vec2(track.width() * f, track.height())),
             2.0,
-            ACCENT,
+            theme::accent(),
         );
     }
 }
@@ -1044,9 +1062,9 @@ pub fn shelf(
         for (x, right) in [(area.left(), false), (area.left() + view - 36.0, true)] {
             let fade = Rect::from_min_size(pos2(x, r.top()), vec2(36.0, r.height()));
             let colors = if right {
-                [Color32::TRANSPARENT, theme::BG]
+                [Color32::TRANSPARENT, theme::bg()]
             } else {
-                [theme::BG, Color32::TRANSPARENT]
+                [theme::bg(), Color32::TRANSPARENT]
             };
             ui.painter().add(Shape::gradient_rect(
                 fade,
@@ -1101,7 +1119,7 @@ pub fn grid<'i>(
             } else {
                 on_missing(i);
                 let art_rect = Rect::from_min_size(min, vec2(width, width * art.ratio()));
-                ui.painter().rect_filled(art_rect, 14.0, theme::SURFACE);
+                ui.painter().rect_filled(art_rect, 14.0, theme::surface());
             }
         }
     }
@@ -1125,9 +1143,13 @@ impl Row<'_> {
         }
         let p = ui.painter().clone();
         let lit = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
-        let fill = theme::SURFACE.lerp_to_gamma(RAISED, 0.7);
+        let fill = theme::surface().lerp_to_gamma(theme::raised(), 0.7);
         p.rect_filled(rect, 12.0, alpha(fill, lit));
-        let color = if self.active { theme::GREEN } else { TEXT };
+        let color = if self.active {
+            theme::green()
+        } else {
+            theme::text()
+        };
         let mut x = rect.left() + 14.0;
         let y = rect.center().y;
         let glyph = if r.hovered() {
@@ -1137,14 +1159,24 @@ impl Row<'_> {
         };
         let c = pos2(x + 14.0, y);
         if self.active && !r.hovered() {
-            equalizer(&p, c, theme::GREEN, true);
+            equalizer(&p, c, theme::green(), true);
         } else {
             let font = if r.hovered() {
                 filled(15.0)
             } else {
                 regular(13.5)
             };
-            symbol::paint(&p, c, glyph, font, if r.hovered() { TEXT } else { MUTED });
+            symbol::paint(
+                &p,
+                c,
+                glyph,
+                font,
+                if r.hovered() {
+                    theme::text()
+                } else {
+                    theme::muted()
+                },
+            );
         }
         x += 40.0;
         if self.art {
@@ -1164,10 +1196,16 @@ impl Row<'_> {
             egui::Align2::RIGHT_CENTER,
             time,
             regular(13.0),
-            MUTED,
+            theme::muted(),
         );
         if cx.data_of(self.item).is_favorite {
-            symbol::paint(&p, pos2(right - 62.0, y), icon::HEART, filled(14.0), RED);
+            symbol::paint(
+                &p,
+                pos2(right - 62.0, y),
+                icon::HEART,
+                filled(14.0),
+                theme::red(),
+            );
         }
         let w = right - 84.0 - x;
         if self.sub.is_empty() {
@@ -1188,7 +1226,14 @@ impl Row<'_> {
                 color,
                 w,
             );
-            line(&p, pos2(x, y + 1.0), &self.sub, regular(12.5), MUTED, w);
+            line(
+                &p,
+                pos2(x, y + 1.0),
+                &self.sub,
+                regular(12.5),
+                theme::muted(),
+                w,
+            );
         }
         focus_ring(&p, &r, rect.shrink(3.0), 10.0);
         info(&r, &format!("{} {}", self.item.name, self.sub));
@@ -1253,7 +1298,7 @@ pub fn bar(ui: &mut Ui, width: f32, value: f32, secondary: f32, label: &str) -> 
     if secondary > 0.0 {
         p.rect_filled(part(secondary), radius, Color32::from_white_alpha(60));
     }
-    p.rect_filled(part(value), radius, Color32::WHITE);
+    p.rect_filled(part(value), radius, theme::accent());
     if t > 0.0 {
         p.circle_filled(
             pos2(track.left() + track.width() * value, track.center().y),
@@ -1312,7 +1357,11 @@ pub fn slider(
         *value = (min + ((wanted - min) / step).round() * step).clamp(min, max);
         ui.add_sized(
             vec2(44.0, 20.0),
-            egui::Label::new(RichText::new(text(*value)).font(semibold(13.0)).color(TEXT)),
+            egui::Label::new(
+                RichText::new(text(*value))
+                    .font(semibold(13.0))
+                    .color(theme::text()),
+            ),
         );
     });
 }
