@@ -213,6 +213,7 @@ impl App {
     }
 
     fn resume(&mut self, index: usize) {
+        self.pet = Default::default();
         let Some(account) = self.cfg.accounts.get(index).cloned() else {
             return;
         };
@@ -238,6 +239,7 @@ impl App {
     }
 
     fn ask_login(&mut self, error: Option<String>) {
+        self.pet = Default::default();
         if let Gate::In(s) = &self.gate {
             self.pb.stop(&s.client);
         }
@@ -966,7 +968,10 @@ impl App {
             self.run(&ctx, session);
             return;
         }
-        self.pet.keys(&ctx, &self.cfg.pet);
+        let drawn = self.place != Place::Pip
+            && self.dialog.is_none()
+            && (!self.pb.is_video() || self.place == Place::Mini || self.cfg.pet.during_video);
+        self.pet.keys(&ctx, &self.cfg.pet, drawn);
         self.keys(&ctx, session);
         self.island
             .on_scroll(ctx.input(|i| i.smooth_scroll_delta().y));
@@ -1029,6 +1034,7 @@ impl App {
                 .show(&ctx, &mut cx, &mut self.pb, &session.sync, &place);
         }
         // Out of the way of dialogs, small windows and, unless wanted, of videos.
+        // Asked again: the keys above may have changed the page.
         if self.place != Place::Pip
             && self.dialog.is_none()
             && (!covered || cx.cfg.pet.during_video)

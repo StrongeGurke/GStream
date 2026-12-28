@@ -490,16 +490,17 @@ pub struct Companion {
     brain: Brain,
     open: bool,
     /// Where a drag or a walk has it right now.
-    x: Option<f32>,
+    x: Option<(f32, f32)>,
     question: String,
     answer: Load<String>,
     said: Option<Result<String, String>>,
 }
 
 impl Companion {
-    /// Ctrl+P opens the menu, Escape closes it. Call before the page looks at the keys.
-    pub fn keys(&mut self, ctx: &Context, cfg: &PetConfig) {
-        if !cfg.enabled {
+    /// Ctrl+P opens the menu, Escape closes it. Call before the page looks at the keys. `shown`
+    /// is false where the pet isn't drawn: then it takes no keys and its menu closes.
+    pub fn keys(&mut self, ctx: &Context, cfg: &PetConfig, shown: bool) {
+        if !cfg.enabled || !shown {
             self.open = false;
             return;
         }
@@ -528,12 +529,15 @@ impl Companion {
             moving: !still && ctx.input(|i| i.viewport().focused) != Some(false),
         };
         // Where it has walked to, forgotten after a restart or a drag.
-        let at = self.x.unwrap_or(cfg.x);
+        let at = self
+            .x
+            .filter(|(home, _)| *home == cfg.x)
+            .map_or(cfg.x, |(_, x)| x);
         let wait = self.brain.tick(now, at, world, &cfg);
         let x = match self.brain.mood {
             Mood::Walk(from, to) => {
                 let x = egui::lerp(from..=to, theme::ease_out(self.brain.progress(now)));
-                self.x = Some(x);
+                self.x = Some((cfg.x, x));
                 x
             }
             _ => at,
@@ -572,8 +576,10 @@ impl Companion {
         if r.dragged() && free.x > 0.0 && free.y > 0.0 {
             let d = r.drag_delta();
             cx.cfg.pet.x = (x + d.x / free.x).clamp(0.0, 1.0);
-            self.x = None;
             cx.cfg.pet.y = (cfg.y + d.y / free.y).clamp(0.0, 1.0);
+            // Being carried ends a walk.
+            self.x = None;
+            self.brain.touch(Mood::Rest, now);
         }
         if r.clicked() {
             self.open = !self.open;
@@ -768,6 +774,8 @@ fn context(page: &str, pb: &Playback) -> String {
 pub struct Page {
     /// Typed but not stored yet.
     key: String,
+    /// The address it was typed for.
+    key_for: String,
 }
 
 impl Page {
@@ -911,6 +919,10 @@ impl Page {
                     &mut ai.url,
                 );
                 field(ui, "ai-model", tr("Model"), "", &mut ai.model);
+                if self.key_for != ai.url {
+                    self.key.clear();
+                    self.key_for.clone_from(&ai.url);
+                }
                 let stored = ai.has_key();
                 let hint = if stored {
                     tr("Stored in the Windows Credential Manager for this address.")

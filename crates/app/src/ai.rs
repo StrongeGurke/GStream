@@ -4,7 +4,7 @@
 //! shell, with the arguments from the settings and nothing from the question or an answer in them.
 
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Component, Path, Prefix};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -134,8 +134,12 @@ fn program_problem(path: &str) -> Option<&'static str> {
     let exe = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
-    // `\\server\share` would run a program from the network.
-    let network = path.to_string_lossy().starts_with(r"\\");
+    // `\\server\share`, also with forward slashes, would run a program from the network.
+    let network = matches!(
+        path.components().next(),
+        Some(Component::Prefix(p))
+            if matches!(p.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_))
+    );
     if !path.is_absolute() || !exe || network {
         Some(tr(
             "Enter the full path of a program that ends in .exe, on this PC.",
@@ -260,6 +264,7 @@ mod tests {
             r"C:\x\run.bat",
             r"C:\x\run.cmd",
             r"\\server\share\a.exe",
+            "//server/share/a.exe",
             r"C:\does\not\exist.exe",
         ] {
             assert!(program_problem(bad).is_some(), "{bad}");
