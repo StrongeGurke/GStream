@@ -352,17 +352,21 @@ impl Island {
                 color: Color32::from_black_alpha(170),
             };
             p.add(shadow.as_shape(rect, radius));
-            p.rect_filled(
-                rect,
-                radius,
-                Color32::from_rgba_unmultiplied(10, 10, 12, 250),
-            );
-            p.rect_stroke(
-                rect,
-                radius,
-                Stroke::new(1.0, Color32::from_white_alpha(30)),
-                StrokeKind::Inside,
-            );
+            let cute = super::cute::on();
+            let (fill, edge) = if cute {
+                let edge = theme::alpha(theme::accent(), 0.7);
+                (Color32::from_rgba_unmultiplied(34, 9, 26, 250), edge)
+            } else {
+                let fill = Color32::from_rgba_unmultiplied(10, 10, 12, 250);
+                (fill, Color32::from_white_alpha(30))
+            };
+            // Only where there is room above, and not on a large panel.
+            if cute && rect.top() >= 10.0 && size.y < 90.0 && size.x > 120.0 {
+                let free = p.clone().with_clip_rect(rect.expand(24.0));
+                super::cute::ears(&free, rect, fill);
+            }
+            p.rect_filled(rect, radius, fill);
+            p.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
             let clip = rect.intersect(ui.clip_rect());
             let top = ui.painter().with_clip_rect(clip);
             let max_rect = match shown {

@@ -22,6 +22,8 @@ pub enum Error {
     Interrupted,
     /// The address isn't encrypted, and strangers would carry the data.
     Exposed,
+    /// The address isn't encrypted, and the user allows nothing else.
+    Insecure,
     /// An address of the home network, while everything goes through a proxy outside of it.
     Local,
 }
@@ -46,6 +48,9 @@ impl fmt::Display for Error {
             Self::Refused(why) => why.fmt(f),
             Self::Blocked => f.write_str("Blocked until Tor is connected."),
             Self::Interrupted => f.write_str("The connection was changed. Try again."),
+            Self::Insecure => f.write_str(
+                "This server isn't encrypted, and only encrypted connections are allowed.",
+            ),
             Self::Exposed => f.write_str(
                 "This server isn't encrypted. Over Tor, strangers could read your password and everything else.",
             ),

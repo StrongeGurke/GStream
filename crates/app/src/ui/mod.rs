@@ -1,5 +1,7 @@
 pub mod analyzer;
 pub mod collection;
+pub mod critter;
+pub mod cute;
 pub mod dashboard;
 pub mod detail;
 pub mod dialogs;
@@ -20,6 +22,7 @@ pub mod profile;
 pub mod recovery;
 pub mod report;
 pub mod search;
+pub mod security;
 pub mod settings;
 pub mod setup;
 pub mod stats;

@@ -13,6 +13,27 @@ pub enum Coat {
     Ginger,
     Gray,
     Midnight,
+    Sakura,
+    Calico,
+    Siamese,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Species {
+    #[default]
+    Cat,
+    Bunny,
+    Dog,
+    Fox,
+    Panda,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Personality {
+    Calm,
+    #[default]
+    Curious,
+    Playful,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +58,10 @@ pub enum Accessory {
     Bow,
     Glasses,
     Crown,
+    Scarf,
+    Flower,
+    Headphones,
+    PartyHat,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,6 +69,12 @@ pub enum Accessory {
 pub struct PetConfig {
     pub enabled: bool,
     pub name: String,
+    pub species: Species,
+    pub personality: Personality,
+    /// The eyes and the face turn towards the pointer.
+    pub follow: bool,
+    /// It casts a shadow on the ground.
+    pub shadow: bool,
     pub coat: Coat,
     pub eyes: Eyes,
     pub accessory: Accessory,
@@ -65,6 +96,10 @@ impl Default for PetConfig {
         Self {
             enabled: true,
             name: "Mochi".into(),
+            species: Species::Cat,
+            personality: Personality::Curious,
+            follow: true,
+            shadow: true,
             coat: Coat::Theme,
             eyes: Eyes::Theme,
             accessory: Accessory::Theme,
@@ -112,6 +147,30 @@ pub enum Mood {
     Happy,
     Eat,
     Dance,
+    Stretch,
+    Yawn,
+    /// Washes itself.
+    Groom,
+    Jump,
+    /// With a ball of yarn.
+    Play,
+    Wave,
+}
+
+impl Mood {
+    /// How long it lasts once started.
+    fn seconds(self) -> f64 {
+        match self {
+            Self::Blink => 0.18,
+            Self::Tail => 1.4,
+            Self::Walk(..) => 1.6,
+            Self::Jump => 1.0,
+            Self::Stretch | Self::Yawn => 1.8,
+            Self::Play => 4.0,
+            Self::Groom => 2.8,
+            _ => 2.0,
+        }
+    }
 }
 
 /// What is going on around it.
@@ -152,10 +211,39 @@ impl Brain {
         (self.mood, self.since, self.until) = (mood, now, now + seconds);
     }
 
+    /// Something to do while nobody does anything with it.
+    fn pick(&mut self, x: f32, cfg: &PetConfig) -> Mood {
+        use Mood::{Blink, Groom, Jump, Play, Stretch, Tail, Yawn};
+        // Mostly small things; the big ones depend on its character.
+        let choices: [Mood; 10] = match cfg.personality {
+            Personality::Calm => [
+                Blink, Blink, Blink, Blink, Tail, Tail, Yawn, Stretch, Groom, Groom,
+            ],
+            Personality::Curious => [
+                Blink, Blink, Blink, Tail, Tail, Groom, Yawn, Stretch, Jump, Play,
+            ],
+            Personality::Playful => [
+                Blink, Blink, Tail, Jump, Jump, Play, Play, Groom, Stretch, Tail,
+            ],
+        };
+        if cfg.wander && self.random() < 0.12 {
+            let step = 0.04 + 0.1 * self.random();
+            let to = if (self.random() < 0.5 && x > step) || x > 1.0 - step {
+                x - step
+            } else {
+                x + step
+            };
+            // Never far from where it was put.
+            let to = to.clamp((cfg.x - ROAM).max(0.0), (cfg.x + ROAM).min(1.0));
+            return Mood::Walk(x, to);
+        }
+        choices[(self.random() * 10.0) as usize % 10]
+    }
+
     /// Somebody did something with it.
     pub fn touch(&mut self, mood: Mood, now: f64) {
         self.noticed = Some(now);
-        self.set(mood, now, 2.0);
+        self.set(mood, now, mood.seconds());
     }
 
     /// How far into the current mood, 0 to 1.
@@ -170,7 +258,12 @@ impl Brain {
         let dancing = world.music && cfg.react;
         if now >= self.until && !matches!(self.mood, Mood::Rest | Mood::Sleep | Mood::Dance) {
             self.set(Mood::Rest, now, 0.0);
-            self.next = now + 5.0 + 7.0 * f64::from(self.random());
+            let pause = match cfg.personality {
+                Personality::Calm => 9.0,
+                Personality::Curious => 5.0,
+                Personality::Playful => 2.5,
+            };
+            self.next = now + pause * (1.0 + 1.4 * f64::from(self.random()));
         }
         match self.mood {
             Mood::Rest | Mood::Sleep | Mood::Dance if dancing => {
@@ -181,22 +274,8 @@ impl Brain {
             Mood::Dance => self.set(Mood::Rest, now, 0.0),
             Mood::Rest if cfg.naps && now - noticed > DROWSY => self.set(Mood::Sleep, now, 0.0),
             Mood::Rest if world.moving && now >= self.next => {
-                let pick = self.random();
-                if pick < 0.6 {
-                    self.set(Mood::Blink, now, 0.18);
-                } else if pick < 0.9 || !cfg.wander {
-                    self.set(Mood::Tail, now, 1.4);
-                } else {
-                    let step = 0.04 + 0.1 * self.random();
-                    let to = if (self.random() < 0.5 && x > step) || x > 1.0 - step {
-                        x - step
-                    } else {
-                        x + step
-                    };
-                    // Never far from where it was put.
-                    let to = to.clamp((cfg.x - ROAM).max(0.0), (cfg.x + ROAM).min(1.0));
-                    self.set(Mood::Walk(x, to), now, 1.6);
-                }
+                let mood = self.pick(x, cfg);
+                self.set(mood, now, mood.seconds());
             }
             _ => {}
         }
@@ -288,6 +367,31 @@ mod tests {
         cfg.react = false;
         b.tick(1.0, 0.5, loud, &cfg);
         assert_eq!(b.mood, Mood::Rest);
+    }
+
+    #[test]
+    fn every_character_gets_up_to_something() {
+        for personality in [
+            Personality::Calm,
+            Personality::Curious,
+            Personality::Playful,
+        ] {
+            let cfg = PetConfig {
+                personality,
+                naps: false,
+                ..Default::default()
+            };
+            let mut b = Brain::default();
+            let (mut now, mut seen) = (0.0, Vec::new());
+            for _ in 0..4000 {
+                let wait = b.tick(now, cfg.x, MOVING, &cfg).unwrap();
+                if !seen.contains(&std::mem::discriminant(&b.mood)) {
+                    seen.push(std::mem::discriminant(&b.mood));
+                }
+                now += wait.max(0.05);
+            }
+            assert!(seen.len() >= 6, "{personality:?}: {}", seen.len());
+        }
     }
 
     #[test]

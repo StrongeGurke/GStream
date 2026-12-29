@@ -2479,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "gstream"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "ed25519-dalek",
@@ -2487,9 +2487,11 @@ dependencies = [
  "egui-phosphor",
  "egui-wgpu",
  "env_logger",
+ "getrandom 0.3.4",
  "gstream-api",
  "gstream-player",
  "gstream-tor",
+ "hmac",
  "image",
  "log",
  "rar-reader",
@@ -2508,7 +2510,7 @@ dependencies = [
 
 [[package]]
 name = "gstream-api"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "futures-util",
  "log",
@@ -2524,7 +2526,7 @@ dependencies = [
 
 [[package]]
 name = "gstream-player"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "libloading",
  "log",
@@ -2535,7 +2537,7 @@ dependencies = [
 
 [[package]]
 name = "gstream-tor"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arti-client",
  "futures-util",

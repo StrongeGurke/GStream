@@ -113,6 +113,8 @@ pub enum Action {
     /// Open the first-run setup again.
     Setup,
     SignOut,
+    /// Asks for the PIN again.
+    Lock,
     /// Save the user's preferences on the server.
     Configure(serde_json::Map<String, serde_json::Value>),
     /// Fresh account data from the server.

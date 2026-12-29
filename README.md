@@ -72,7 +72,8 @@ download with `SHA256SUMS.txt` in the release.
 - Several servers and accounts
 
 **Yours**
-- Two themes: AMOLED true black, and Nekora in pink and lavender
+- Two themes: AMOLED true black, and Nekora in pink with cat ears and paws
+- A small animal that keeps you company, and an app lock with a PIN
 - A small cat with shortcuts and status, customizable and optional. It can ask a local or online model, if you turn that on
 
 **Private if you want**
@@ -109,7 +110,7 @@ not been tested yet, and neither have HDR displays. Live TV was tested with an e
 | `G` / `H` | Subtitle delay | `[` / `]` | Speed |
 | `P` | Picture-in-picture | `I` | Statistics |
 | `R` | Repeat a section | `T` | Save the picture |
-| `Ctrl+P` | Menu of the pet | | |
+| `Ctrl+P` | Menu of the pet | `Ctrl+L` | Lock (with a PIN set) |
 
 ## Privacy
 

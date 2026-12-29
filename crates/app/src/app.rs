@@ -31,6 +31,7 @@ use crate::tor::Status;
 use crate::ui::dialogs::{DialogState, Step as DialogStep};
 use crate::ui::island::{Island, Place as Where};
 use crate::ui::login::{Done, Login};
+use crate::ui::security;
 use crate::ui::settings::auto_quality;
 use crate::ui::setup::Setup;
 use crate::ui::video::{Place, VideoUi};
@@ -64,6 +65,12 @@ pub struct App {
     pb: Playback,
     island: Island,
     pet: crate::ui::pet::Companion,
+    /// The screen that asks for the PIN, while locked.
+    locked: Option<Box<security::Screen>>,
+    /// Last key, click or movement, for locking when idle.
+    last_input: Instant,
+    /// Whether the window is kept out of screen captures.
+    captured: Option<bool>,
     video: VideoUi,
     place: Place,
     /// Size and position to go back to after picture in picture.
@@ -120,6 +127,7 @@ impl App {
         ctx.set_zoom_factor(cfg.ui_scale);
         let rt = Rt::new(ctx.clone())?;
         // Before anything else could use the network.
+        gstream_api::net::set_encrypted_only(cfg.security.https_only);
         crate::tor::apply(&rt, &cfg.tor);
         let gpus = cc
             .wgpu_render_state
@@ -170,6 +178,9 @@ impl App {
             gate: Gate::Login(Box::default()),
             island: Island::default(),
             pet: Default::default(),
+            locked: crate::lock::has_pin().then(Box::default),
+            last_input: Instant::now(),
+            captured: None,
             video: VideoUi::default(),
             place: Place::Full,
             before_pip: None,
@@ -209,6 +220,81 @@ impl App {
         match self.cfg.active {
             Some(i) => self.resume(i),
             None => self.ask_login(None),
+        }
+    }
+
+    fn lock(&mut self) {
+        if self.locked.is_some() || !crate::lock::has_pin() {
+            return;
+        }
+        self.locked = Some(Box::default());
+        self.pb.set_paused(true);
+        if let Some(h) = &mut self.pb.host {
+            h.set_visible(false);
+        }
+        self.dialog = None;
+        self.viewer = None;
+        self.island.close();
+    }
+
+    /// The lock screen, in place of everything else.
+    fn show_lock(&mut self, ui: &mut Ui) {
+        let Some(screen) = &mut self.locked else {
+            return;
+        };
+        match screen.show(ui, &self.rt) {
+            security::Outcome::Locked => {}
+            security::Outcome::Unlocked => {
+                self.locked = None;
+                self.last_input = Instant::now();
+                ui.ctx().request_repaint();
+            }
+            security::Outcome::Forget => {
+                self.rt.spawn(self.revoke());
+                for a in &self.cfg.accounts {
+                    secrets::delete(&a.key());
+                }
+                self.cfg.accounts.clear();
+                self.cfg.active = None;
+                crate::lock::remove();
+                self.locked = None;
+                self.ask_login(None);
+            }
+        }
+    }
+
+    /// Applies the security choices and locks when it is time.
+    fn guard(&mut self, ctx: &egui::Context) {
+        let s = self.cfg.security.clone();
+        gstream_api::net::set_encrypted_only(s.https_only);
+        if self.captured != Some(s.hide_from_capture) {
+            self.captured = Some(s.hide_from_capture);
+            if !system::hide_from_capture(s.hide_from_capture) && s.hide_from_capture {
+                log::warn!("Windows couldn't hide the window from screen capture");
+            }
+        }
+        if self.locked.is_some() {
+            return;
+        }
+        let playing = self.pb.current.is_some() && !self.pb.state.paused;
+        if ctx.input(|i| !i.raw.events.is_empty()) || playing {
+            self.last_input = Instant::now();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::L)) {
+            self.lock();
+        }
+        let hidden = ctx.input(|i| {
+            i.viewport().minimized == Some(true) || i.viewport().visible() == Some(false)
+        });
+        if s.lock_hidden && hidden {
+            self.lock();
+        }
+        if s.idle_minutes > 0 && crate::lock::has_pin() {
+            let after = Duration::from_secs(u64::from(s.idle_minutes) * 60);
+            match after.checked_sub(self.last_input.elapsed()) {
+                Some(left) => ctx.request_repaint_after(left + Duration::from_millis(100)),
+                None => self.lock(),
+            }
         }
     }
 
@@ -631,6 +717,7 @@ impl App {
                     self.cfg.setup = Some(0);
                     self.gate = Gate::Setup(Box::default());
                 }
+                Action::Lock => self.lock(),
                 Action::SignOut => {
                     self.pb.stop(&session.client);
                     if let Some(key) = self
@@ -768,6 +855,9 @@ impl App {
 
     fn media(&mut self, client: &Client) {
         while let Ok(e) = self.media_events.try_recv() {
+            if self.locked.is_some() {
+                continue;
+            }
             let position = self.pb.state.position;
             let sign = |d| {
                 if d == SeekDirection::Forward {
@@ -926,7 +1016,11 @@ impl App {
             &mut self.actions,
         );
         self.media(&session.client);
-        let player = Some((&session.client, &self.pb));
+        // Nothing starts behind the lock, not even from another device.
+        if self.locked.is_some() && self.pb.current.is_some() && !self.pb.state.paused {
+            self.pb.set_paused(true);
+        }
+        let player = self.locked.is_none().then_some((&session.client, &self.pb));
         self.discord.tick(&self.rt, &self.cfg.discord, player);
         if !was_playing && self.pb.is_video() {
             self.place = Place::Full;
@@ -986,6 +1080,9 @@ impl App {
         w::set_covered(&ctx, mini);
         if !covered {
             ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
+            if crate::ui::cute::on() {
+                crate::ui::cute::backdrop(ui.painter(), ui.max_rect());
+            }
             let mut env = Env {
                 rt: &self.rt,
                 images: &mut self.images,
@@ -1067,6 +1164,7 @@ impl App {
             }
         }
         self.run(&ctx, session);
+        crate::ui::cute::bursts(&ctx, self.cfg.reduce_motion);
         self.opening(&ctx);
     }
 
@@ -1236,6 +1334,7 @@ impl eframe::App for App {
             self.discord.tick(&self.rt, &self.cfg.discord, None);
         }
         self.taskbar.update(self.cfg.taskbar_progress, &self.pb);
+        self.guard(ctx);
         self.housekeeping(ctx);
     }
 
@@ -1245,7 +1344,7 @@ impl eframe::App for App {
             return;
         }
         let ctx = ui.ctx().clone();
-        if !matches!(self.gate, Gate::In(_)) {
+        if self.locked.is_none() && !matches!(self.gate, Gate::In(_)) {
             crate::ui::tor::corner(&ctx, &mut self.cfg.tor);
         }
         crate::i18n::set(self.cfg.language);
@@ -1253,10 +1352,18 @@ impl eframe::App for App {
         if theme::current() != self.cfg.theme {
             theme::apply(&ctx, self.cfg.theme);
         }
+        crate::ui::cute::set(self.cfg.cat_effects);
         self.after_update(&ctx);
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         w::set_card_size(self.cfg.card_size);
         self.images.begin_frame(ctx.input(|i| i.time));
+        if self.locked.is_some() {
+            if let Some(h) = &mut self.pb.host {
+                h.set_visible(false);
+            }
+            self.show_lock(ui);
+            return;
+        }
         // Taken out so that the session and the rest of the app can be borrowed side by side.
         let mut gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));
         match &mut gate {
@@ -1329,6 +1436,18 @@ impl eframe::App for App {
             self.pb.shutdown(&s.client);
         }
         self.media = None;
+        if self.cfg.security.sign_out_on_exit && !self.leaving {
+            let sessions = self.revoke();
+            let _ = self.rt.finish(sessions);
+            for a in &self.cfg.accounts {
+                secrets::delete(&a.key());
+            }
+        }
+        if self.cfg.security.clear_on_exit && !self.leaving {
+            self.images.release();
+            self.images.clear_disk();
+            crate::local::clear_log();
+        }
     }
 }
 

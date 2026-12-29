@@ -28,6 +28,7 @@ enum Section {
     Companion,
     Account,
     Privacy,
+    Security,
     Tor,
     Discord,
     Trakt,
@@ -40,6 +41,7 @@ enum Section {
 pub struct Settings {
     section: Section,
     companion: super::pet::Page,
+    security: super::security::Page,
     optimizer: Optimizer,
     analyzer: Analyzer,
     data: Data,
@@ -111,6 +113,7 @@ impl Settings {
                 (Section::Companion, tr("Pet")),
                 (Section::Account, tr("Account")),
                 (Section::Privacy, tr("Privacy")),
+                (Section::Security, tr("Security")),
                 (Section::Tor, "Tor"),
                 (Section::Discord, "Discord"),
                 (Section::Trakt, "Trakt"),
@@ -155,6 +158,7 @@ impl Settings {
                         account(ui, cx);
                     }
                     Section::Privacy => privacy::privacy(ui, cx),
+                    Section::Security => self.security.show(ui, cx),
                     Section::Tor => super::tor::settings(ui, cx),
                     Section::Discord => super::discord::settings(ui, cx),
                     Section::Trakt => self.trakt.show(ui, cx),
@@ -241,12 +245,29 @@ pub fn select<T: PartialEq + Copy>(
             .find(|(_, v)| v == value)
             .map_or(tr("Custom"), |(n, _)| tr(n));
         let r = w::chip_with(ui, "", current, icon::CARET_DOWN, false);
-        super::motion::menu(&r).show(|ui| {
+        let long = options.len() > w::LONG_LIST;
+        if r.clicked() {
+            w::new_search(ui.ctx(), title);
+        }
+        let mut menu = super::motion::menu(&r);
+        if long {
+            menu = menu.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        }
+        menu.show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            for (name, v) in options {
-                if w::choice(ui, "", tr(name), v == value) {
-                    *value = *v;
+            let mut entries = |ui: &mut Ui, typed: &str| {
+                for (name, v) in options {
+                    // Found by the name shown, and by the English one.
+                    let hit = w::matches(tr(name), typed) || w::matches(name, typed);
+                    if hit && w::choice(ui, "", tr(name), v == value) {
+                        *value = *v;
+                    }
                 }
+            };
+            if long {
+                w::search_list(ui, title, entries);
+            } else {
+                entries(ui, "");
             }
         });
     });
@@ -493,6 +514,48 @@ pub fn preference(
     })
 }
 
+/// The language of subtitles, with "None" for no subtitles at all, which the server calls a mode.
+pub fn subtitle_language(
+    ui: &mut Ui,
+    all: &serde_json::Map<String, serde_json::Value>,
+    title: &str,
+    hint: &str,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let get = |key| all.get(key).and_then(|v| v.as_str()).unwrap_or_default();
+    let never = get("SubtitleMode") == "None";
+    let language = get("SubtitleLanguagePreference");
+    let options: Vec<(&str, &str)> = std::iter::once((mark("None"), NO_SUBTITLES))
+        .chain(LANGUAGES)
+        .collect();
+    let known = LANGUAGES.iter().map(|(_, v)| *v).find(|v| *v == language);
+    let before = if never {
+        NO_SUBTITLES
+    } else {
+        known.unwrap_or("?")
+    };
+    let mut value = before;
+    select(ui, title, hint, &mut value, &options);
+    (value != before).then(|| choose_subtitles(all.clone(), value))
+}
+
+const NO_SUBTITLES: &str = "none";
+
+fn choose_subtitles(
+    mut all: serde_json::Map<String, serde_json::Value>,
+    value: &str,
+) -> serde_json::Map<String, serde_json::Value> {
+    if value == NO_SUBTITLES {
+        all.insert("SubtitleMode".into(), "None".into());
+    } else {
+        all.insert("SubtitleLanguagePreference".into(), value.into());
+        // Picking a language brings subtitles back.
+        if all.get("SubtitleMode").and_then(|v| v.as_str()) == Some("None") {
+            all.insert("SubtitleMode".into(), "Default".into());
+        }
+    }
+    all
+}
+
 pub const SUBTITLE_MODES: [(&str, &str); 5] = [
     (mark("Default and forced tracks"), "Default"),
     (mark("When the audio is foreign"), "Smart"),
@@ -610,14 +673,7 @@ fn subtitles(ui: &mut Ui, cx: &mut Cx) {
         "SubtitleMode",
         &SUBTITLE_MODES,
     );
-    let language = preference(
-        ui,
-        profile,
-        tr("Preferred language"),
-        "",
-        "SubtitleLanguagePreference",
-        &LANGUAGES,
-    );
+    let language = subtitle_language(ui, profile, tr("Preferred language"), "");
     if let Some(c) = mode.or(language) {
         cx.act(Action::Configure(c));
     }
@@ -745,6 +801,14 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
         &mut cx.cfg.theme,
         &[("AMOLED", Theme::Amoled), ("Nekora", Theme::Nekora)],
     );
+    if cx.cfg.theme == Theme::Nekora {
+        switch(
+            ui,
+            tr("Cat effects"),
+            tr("Paws, hearts and ears. Paws fly up when you click, unless motion is reduced."),
+            &mut cx.cfg.cat_effects,
+        );
+    }
     language(ui, cx.cfg);
     stupid_mode(ui, cx.cfg);
     row(ui, tr("Stupid Mode examples"), "", |ui| {
@@ -901,4 +965,18 @@ fn about(ui: &mut Ui, cx: &mut Cx) {
         tr("Playback by mpv and FFmpeg (LGPL). UI by egui and wgpu. Font: Inter. Icons: Phosphor."),
         |_| {},
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn none_turns_subtitles_off_and_a_language_brings_them_back() {
+        let off = choose_subtitles(Default::default(), NO_SUBTITLES);
+        assert_eq!(off["SubtitleMode"], "None");
+        let on = choose_subtitles(off, "ger");
+        assert_eq!(on["SubtitleMode"], "Default");
+        assert_eq!(on["SubtitleLanguagePreference"], "ger");
+    }
 }

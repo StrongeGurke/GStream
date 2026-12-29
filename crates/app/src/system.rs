@@ -320,6 +320,17 @@ pub fn set_window(hwnd: *mut c_void) {
     WINDOW.store(hwnd, Ordering::Relaxed);
 }
 
+/// Keeps the window out of screenshots, recordings and screen sharing.
+pub fn hide_from_capture(on: bool) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    };
+    let hwnd = WINDOW.load(Ordering::Relaxed);
+    let affinity = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    // SAFETY: a window of this process.
+    !hwnd.is_null() && unsafe { SetWindowDisplayAffinity(hwnd, affinity) } != 0
+}
+
 /// Lets the user pick a picture. Blocks until the dialog closes, so not for the UI thread.
 pub fn pick_picture() -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;

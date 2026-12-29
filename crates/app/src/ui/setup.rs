@@ -396,12 +396,6 @@ impl Setup {
                 &LANGUAGES[..],
             ),
             (
-                tr("Subtitle language"),
-                "",
-                "SubtitleLanguagePreference",
-                &LANGUAGES[..],
-            ),
-            (
                 tr("Show subtitles"),
                 "",
                 "SubtitleMode",
@@ -410,6 +404,13 @@ impl Setup {
         ] {
             change = preference(ui, &user.configuration, title, hint, key, options).or(change);
         }
+        let subtitles = settings::subtitle_language(
+            ui,
+            change.as_ref().unwrap_or(&user.configuration),
+            tr("Subtitle language"),
+            "",
+        );
+        change = subtitles.or(change);
         if let (Some(c), Some(client)) = (change, self.client.clone()) {
             user.configuration.clone_from(&c);
             self.saving = rt.load(async move { client.set_configuration(&c).await });

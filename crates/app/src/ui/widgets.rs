@@ -12,7 +12,7 @@ use gstream_api::models::{Item, Kind, UserData};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use super::{motion, symbol};
+use super::{cute, motion, symbol};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_count, tr_with};
 use crate::theme::{self, alpha, display, filled, regular, semibold};
@@ -374,11 +374,21 @@ pub fn toggle_in(ui: &mut Ui, on: &mut bool, label: &str, color: Color32) -> Res
     let p = ui.painter();
     p.rect_filled(rect, 14.0, theme::hover().lerp_to_gamma(color, t));
     let x = egui::lerp(rect.left() + 13.5..=rect.right() - 13.5, t);
+    let knob = pos2(x, rect.center().y);
     p.circle_filled(
-        pos2(x, rect.center().y),
+        knob,
         10.5,
         theme::muted().lerp_to_gamma(theme::on_accent(), t),
     );
+    if cute::on() {
+        cute::paw(
+            p,
+            knob,
+            13.0,
+            color.lerp_to_gamma(theme::surface(), 1.0 - t),
+            0.0,
+        );
+    }
     focus_ring(p, &r, rect, 14.0);
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, label));
     r.on_hover_cursor(CursorIcon::PointingHand)
@@ -423,6 +433,50 @@ pub fn choice(ui: &mut Ui, glyph: &str, text: &str, on: bool) -> bool {
         ui.close();
     }
     clicked
+}
+
+/// Lists longer than this get a field to search them.
+pub const LONG_LIST: usize = 10;
+
+/// The inside of a long menu: a field to search, then the entries, which scroll. `add` gets what
+/// was typed in lowercase. The menu has to stay open on clicks inside, and whoever opens it calls
+/// `new_search`.
+pub fn search_list(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui, &str)) {
+    let id = search_id(key);
+    let stored = ui.data(|d| d.get_temp::<String>(id));
+    // Opened anew: empty, and ready to type.
+    let fresh = stored.is_none();
+    let mut text = stored.unwrap_or_default();
+    let width = ui.available_width().max(210.0);
+    let field = input(ui, key, &mut text, tr("Search"), false, width);
+    if fresh {
+        field.request_focus();
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|d| d.insert_temp(id, text.clone()));
+    let height = (ui.ctx().content_rect().height() * 0.45).clamp(140.0, 340.0);
+    ScrollArea::vertical()
+        .id_salt(id)
+        .max_height(height)
+        .min_scrolled_height(height)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            add(ui, &text.trim().to_lowercase());
+        });
+}
+
+fn search_id(key: &str) -> Id {
+    Id::unique(("search-list", key))
+}
+
+/// Forgets what was typed into a long menu before. Call when its button is clicked.
+pub fn new_search(ctx: &egui::Context, key: &str) {
+    ctx.data_mut(|d| d.remove::<String>(search_id(key)));
+}
+
+/// Whether an entry matches what was typed, which is lowercase already.
+pub fn matches(name: &str, typed: &str) -> bool {
+    typed.is_empty() || name.to_lowercase().contains(typed)
 }
 
 /// Single-line text input in the app's style.
@@ -497,8 +551,22 @@ pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
             center + radius * vec2(a.cos(), a.sin())
         })
         .collect();
-    p.circle_stroke(center, radius, Stroke::new(2.6, alpha(color, 0.12)));
-    p.add(Shape::line(points, Stroke::new(2.6, color)));
+    if cute::on() {
+        // Paws that walk in a circle.
+        for i in 0..5 {
+            let a = (start / 1.26).floor() * 1.26 - i as f32 * 1.0;
+            cute::paw(
+                p,
+                center + radius * vec2(a.cos(), a.sin()),
+                radius * 0.75,
+                alpha(color, 1.0 - i as f32 * 0.19),
+                a + std::f32::consts::PI,
+            );
+        }
+    } else {
+        p.circle_stroke(center, radius, Stroke::new(2.6, alpha(color, 0.12)));
+        p.add(Shape::line(points, Stroke::new(2.6, color)));
+    }
     p.ctx()
         .request_repaint_after(std::time::Duration::from_millis(16));
 }
@@ -506,7 +574,12 @@ pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
 pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
-        symbol::alone(ui, glyph, regular(46.0), theme::faint());
+        if cute::on() {
+            let (rect, _) = ui.allocate_exact_size(vec2(110.0, 84.0), Sense::hover());
+            cute::face(ui.painter(), rect.center(), 80.0, theme::accent());
+        } else {
+            symbol::alone(ui, glyph, regular(46.0), theme::faint());
+        }
         ui.label(RichText::new(title).font(semibold(19.0)));
         wrapped(ui, hint, regular(14.0), theme::muted());
     });
@@ -1419,7 +1492,23 @@ pub fn plain_shown(ctx: &egui::Context, text: &str, silly: &stupid::Silly) -> bo
 
 /// Large page title below the island.
 pub fn page_title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(display(34.0)));
+    if cute::on() {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(text).font(display(34.0)));
+            let (rect, _) = ui.allocate_exact_size(vec2(58.0, 36.0), Sense::hover());
+            let at = rect.left_center();
+            cute::paw(
+                ui.painter(),
+                at + vec2(12.0, 2.0),
+                22.0,
+                theme::accent(),
+                -0.3,
+            );
+            cute::heart(ui.painter(), at + vec2(38.0, -6.0), 13.0, theme::lilac());
+        });
+    } else {
+        ui.label(RichText::new(text).font(display(34.0)));
+    }
 }
 
 /// Space the mini player takes at the bottom of the window.

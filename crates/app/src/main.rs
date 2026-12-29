@@ -16,6 +16,7 @@ mod hardware;
 mod i18n;
 mod images;
 mod local;
+mod lock;
 mod pet;
 mod playback;
 mod presence;

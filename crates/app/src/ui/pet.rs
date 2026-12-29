@@ -1,477 +1,43 @@
-//! The companion on screen: the drawn cat, its menu and its settings page.
+//! The companion on screen: its menu and its settings page. `critter` draws it.
 
 use eframe::egui::{
-    self, Color32, Context, CursorIcon, Id, Key, Modifiers, Order, Painter, Pos2, Rect, RichText,
-    Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    self, Context, CursorIcon, Id, Key, Modifiers, Order, Rect, RichText, Role, Sense, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
-use egui::epaint::CubicBezierShape;
 use egui_phosphor::regular as icon;
 
+use super::critter::{Pose, draw, look};
 use super::settings::{row, select, switch};
 use super::widgets::{self as w, pill};
 use crate::ai::{AiConfig, Kind, PRESETS};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_with};
-use crate::pet::{Accessory, Brain, Coat, Eyes, Mood, PetConfig, World};
+use crate::pet::{Accessory, Brain, Coat, Eyes, Mood, Personality, PetConfig, Species, World};
 use crate::playback::Playback;
 use crate::task::Load;
-use crate::theme::{self, Theme, alpha, regular, semibold};
+use crate::theme::{self, regular, semibold};
 
-// --- Drawing ---
-
-/// The colors of one cat.
-#[derive(Clone, Copy)]
-struct Look {
-    fur: Color32,
-    /// Chest, muzzle and paws.
-    light: Color32,
-    /// Spots on top of the fur.
-    patch: Option<Color32>,
-    ear: Color32,
-    nose: Color32,
-    eyes: Color32,
-    rim: Color32,
-    /// Blush and sparkles.
-    cute: bool,
-    accessory: Accessory,
-    band: Color32,
-}
-
-const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
-    Color32::from_rgb(r, g, b)
-}
-
-fn eye_color(e: Eyes) -> Color32 {
-    match e {
-        Eyes::Theme | Eyes::Green => rgb(130, 214, 120),
-        Eyes::Amber => rgb(255, 188, 66),
-        Eyes::Blue => rgb(112, 186, 255),
-        Eyes::Pink => rgb(255, 130, 190),
-        Eyes::Lilac => rgb(184, 150, 255),
-    }
-}
-
-fn look(cfg: &PetConfig, theme: Theme) -> Look {
-    let nekora = theme == Theme::Nekora;
-    let pink = rgb(255, 150, 200);
-    let (fur, light, patch) = match cfg.coat {
-        Coat::Theme if nekora => (
-            rgb(255, 244, 250),
-            rgb(255, 255, 255),
-            Some(rgb(150, 110, 185)),
-        ),
-        Coat::Theme | Coat::Tuxedo => (rgb(34, 33, 38), rgb(246, 244, 240), None),
-        Coat::Snow => (rgb(236, 236, 240), rgb(255, 255, 255), None),
-        Coat::Ginger => (
-            rgb(228, 138, 62),
-            rgb(255, 232, 204),
-            Some(rgb(190, 100, 40)),
-        ),
-        Coat::Gray => (rgb(132, 136, 150), rgb(226, 228, 236), None),
-        Coat::Midnight => (rgb(48, 40, 74), rgb(196, 182, 240), None),
-    };
-    let accessory = match cfg.accessory {
-        Accessory::Theme if nekora => Accessory::Bow,
-        Accessory::Theme => Accessory::None,
-        other => other,
-    };
-    Look {
-        fur,
-        light,
-        patch,
-        ear: if nekora { pink } else { rgb(214, 140, 150) },
-        nose: rgb(240, 138, 160),
-        eyes: if nekora && cfg.eyes == Eyes::Theme {
-            eye_color(Eyes::Lilac)
-        } else {
-            eye_color(cfg.eyes)
-        },
-        // Black fur needs an edge on a black page.
-        rim: if nekora {
-            rgb(196, 150, 210)
-        } else {
-            rgb(120, 120, 130)
-        },
-        cute: nekora,
-        accessory,
-        band: if nekora { pink } else { rgb(222, 68, 82) },
-    }
-}
-
-/// One moment of the cat.
-#[derive(Clone, Copy, Debug)]
-struct Pose {
-    mood: Mood,
-    /// Seconds in this mood.
-    t: f32,
-    /// How far through it.
-    k: f32,
-    /// Where the eyes go, -1 to 1.
-    gaze: Vec2,
-    moving: bool,
-}
-
-/// Draws into `rect`, which is a square. Coordinates below are on a 100 × 100 grid.
-fn cat(p: &Painter, rect: Rect, look: Look, pose: Pose) {
-    let s = rect.width() / 100.0;
-    let walking = matches!(pose.mood, Mood::Walk(..)) && pose.moving;
-    let dancing = pose.mood == Mood::Dance && pose.moving;
-    let asleep = pose.mood == Mood::Sleep;
-    let bob = if walking {
-        (pose.t * 14.0).sin().abs() * -2.5
-    } else if dancing {
-        (pose.t * 8.0).sin().abs() * -4.0
-    } else {
-        0.0
-    };
-    let lean = if dancing {
-        (pose.t * 4.0).sin() * 3.0
-    } else {
-        0.0
-    };
-    let at = |x: f32, y: f32| rect.min + vec2(x, y) * s;
-    // The head moves more than the feet.
-    let up = |x: f32, y: f32| at(x + lean, y + bob);
-    let rim = Stroke::new((1.4 * s).max(1.0), look.rim);
-    let oval = |c: Pos2, rx: f32, ry: f32, fill: Color32, line: Stroke| {
-        p.add(egui::epaint::EllipseShape {
-            center: c,
-            radius: vec2(rx, ry) * s,
-            fill,
-            stroke: line,
-            angle: 0.0,
-        });
-    };
-    let shape = |points: &[Pos2], fill: Color32, line: Stroke| {
-        p.add(Shape::convex_polygon(points.to_vec(), fill, line));
-    };
-    let stroke = |points: [Pos2; 4], color: Color32, width: f32| {
-        p.add(CubicBezierShape::from_points_stroke(
-            points,
-            false,
-            Color32::TRANSPARENT,
-            Stroke::new(width * s, color),
-        ));
-    };
-
-    // Tail, behind everything.
-    let swish = match pose.mood {
-        Mood::Tail if pose.moving => (pose.k * std::f32::consts::TAU).sin() * 9.0,
-        Mood::Happy | Mood::Dance if pose.moving => (pose.t * 9.0).sin() * 8.0,
-        _ => 0.0,
-    };
-    let tail = if asleep {
-        [
-            at(74.0, 84.0),
-            at(96.0, 92.0),
-            at(70.0, 100.0),
-            at(40.0, 92.0),
-        ]
-    } else {
-        [
-            at(68.0, 86.0),
-            at(94.0, 92.0),
-            at(96.0 + swish, 66.0),
-            at(82.0 + swish * 1.4, 52.0),
-        ]
-    };
-    stroke(tail, look.rim, 11.0);
-    stroke(tail, look.fur, 8.4);
-
-    // Body.
-    let body_y = if asleep { 78.0 } else { 73.0 };
-    let tall = if asleep { 17.0 } else { 22.0 };
-    oval(
-        at(50.0 + lean * 0.4, body_y + bob * 0.5),
-        27.0,
-        tall,
-        look.fur,
-        rim,
-    );
-    if let Some(c) = look.patch {
-        oval(at(66.0, body_y - 6.0), 8.0, 9.0, c, Stroke::NONE);
-    }
-    oval(
-        at(50.0 + lean * 0.5, body_y + 6.0 + bob * 0.5),
-        13.0,
-        tall - 8.0,
-        look.light,
-        Stroke::NONE,
-    );
-    // Paws.
-    for (side, phase) in [(38.0, 0.0), (62.0, std::f32::consts::PI)] {
-        let step = if walking {
-            (pose.t * 14.0 + phase).sin().max(0.0) * -4.0
-        } else {
-            0.0
-        };
-        oval(at(side, 93.0 + step), 9.0, 5.0, look.light, rim);
-    }
-    if pose.mood == Mood::Eat {
-        // A small fish.
-        shape(
-            &[at(18.0, 90.0), at(30.0, 85.0), at(30.0, 96.0)],
-            rgb(130, 190, 235),
-            Stroke::NONE,
-        );
-        oval(at(14.0, 90.5), 8.0, 4.5, rgb(130, 190, 235), Stroke::NONE);
-    }
-
-    // Ears.
-    let drop = if asleep { 4.0 } else { 0.0 };
-    let head_y = if asleep { 50.0 } else { 42.0 };
-    for dir in [-1.0, 1.0] {
-        let e = |x: f32, y: f32| up(50.0 + dir * x, head_y + y);
-        let mut outer = vec![e(25.0, -6.0), e(27.0, -32.0 + drop), e(6.0, -20.0)];
-        let mut inner = vec![e(21.5, -11.0), e(23.5, -26.0 + drop), e(11.0, -18.0)];
-        if dir < 0.0 {
-            outer.reverse();
-            inner.reverse();
-        }
-        let ear_fur = match look.patch {
-            Some(c) if dir > 0.0 => c,
-            _ => look.fur,
-        };
-        shape(&outer, ear_fur, rim);
-        shape(&inner, look.ear, Stroke::NONE);
-    }
-
-    // Head.
-    oval(up(50.0, head_y), 29.0, 25.0, look.fur, rim);
-    if let Some(c) = look.patch {
-        oval(up(62.0, head_y - 11.0), 12.0, 10.0, c, Stroke::NONE);
-    }
-    // Blaze and muzzle.
-    shape(
-        &[
-            up(50.0, head_y - 14.0),
-            up(55.0, head_y + 6.0),
-            up(45.0, head_y + 6.0),
-        ],
-        look.light,
-        Stroke::NONE,
-    );
-    oval(
-        up(50.0, head_y + 12.0),
-        15.0,
-        10.0,
-        look.light,
-        Stroke::NONE,
-    );
-
-    // Eyes.
-    let closed = matches!(
-        pose.mood,
-        Mood::Sleep | Mood::Happy | Mood::Blink | Mood::Eat
-    );
-    let dark = rgb(24, 20, 30);
-    let lid = if look.fur.intensity() > 0.5 {
-        dark
-    } else {
-        rgb(225, 225, 232)
-    };
-    for dir in [-1.0, 1.0] {
-        let c = up(50.0 + dir * 13.0, head_y - 1.0);
-        if closed {
-            let happy = matches!(pose.mood, Mood::Happy | Mood::Eat);
-            let bend = if happy { -5.0 } else { 3.5 };
-            stroke(
-                [
-                    c + vec2(-6.0, 0.0) * s,
-                    c + vec2(-2.0, bend) * s,
-                    c + vec2(2.0, bend) * s,
-                    c + vec2(6.0, 0.0) * s,
-                ],
-                lid,
-                2.0,
-            );
-        } else {
-            oval(c, 6.6, 7.4, look.eyes, Stroke::new(s, look.rim));
-            let pupil = c + pose.gaze * 1.8 * s;
-            oval(
-                pupil,
-                if look.cute { 4.0 } else { 2.6 },
-                5.4,
-                dark,
-                Stroke::NONE,
-            );
-            oval(
-                pupil + vec2(1.4, -2.2) * s,
-                1.7,
-                1.7,
-                Color32::WHITE,
-                Stroke::NONE,
-            );
-            if look.cute {
-                oval(
-                    pupil + vec2(-1.5, 2.2) * s,
-                    0.9,
-                    0.9,
-                    Color32::WHITE,
-                    Stroke::NONE,
-                );
-            }
-        }
-    }
-    if look.cute {
-        for dir in [-1.0, 1.0] {
-            let c = up(50.0 + dir * 20.0, head_y + 9.0);
-            oval(c, 5.0, 2.8, alpha(rgb(255, 120, 170), 0.55), Stroke::NONE);
-        }
-    }
-
-    // Nose, mouth and whiskers.
-    shape(
-        &[
-            up(47.0, head_y + 7.0),
-            up(53.0, head_y + 7.0),
-            up(50.0, head_y + 10.5),
-        ],
-        look.nose,
-        Stroke::NONE,
-    );
-    let mouth = rgb(70, 55, 70);
-    for dir in [-1.0, 1.0] {
-        stroke(
-            [
-                up(50.0, head_y + 10.5),
-                up(50.0, head_y + 14.5),
-                up(50.0 + dir * 3.0, head_y + 15.5),
-                up(50.0 + dir * 6.0, head_y + 13.0),
-            ],
-            mouth,
-            1.1,
-        );
-        for (from, to) in [(9.0, 6.0), (13.0, 14.0)] {
-            p.line_segment(
-                [
-                    up(50.0 + dir * 17.0, head_y + from),
-                    up(50.0 + dir * 35.0, head_y + to),
-                ],
-                Stroke::new(s.max(0.7), alpha(look.rim, 0.9)),
-            );
-        }
-    }
-
-    // What it wears.
-    let gold = rgb(255, 208, 92);
-    match look.accessory {
-        Accessory::Collar => {
-            stroke(
-                [
-                    up(30.0, head_y + 20.0),
-                    up(40.0, head_y + 29.0),
-                    up(60.0, head_y + 29.0),
-                    up(70.0, head_y + 20.0),
-                ],
-                look.band,
-                5.0,
-            );
-            oval(
-                up(50.0, head_y + 29.0),
-                4.5,
-                4.5,
-                gold,
-                Stroke::new(s, dark),
-            );
-        }
-        Accessory::Bow => {
-            let c = |x: f32, y: f32| up(50.0 + x, head_y + 26.0 + y);
-            shape(
-                &[c(0.0, 0.0), c(-13.0, -7.0), c(-13.0, 7.0)],
-                look.band,
-                rim,
-            );
-            shape(&[c(0.0, 0.0), c(13.0, 7.0), c(13.0, -7.0)], look.band, rim);
-            oval(c(0.0, 0.0), 3.6, 3.6, look.band, rim);
-            if look.cute {
-                // A heart charm.
-                for dir in [-1.0, 1.0] {
-                    oval(c(dir * 1.9, 7.0), 2.4, 2.4, gold, Stroke::NONE);
-                }
-                shape(
-                    &[c(-4.2, 7.8), c(4.2, 7.8), c(0.0, 13.0)],
-                    gold,
-                    Stroke::NONE,
-                );
-            }
-        }
-        Accessory::Glasses => {
-            let frame = Stroke::new((1.8 * s).max(1.0), gold);
-            for dir in [-1.0, 1.0] {
-                p.circle_stroke(up(50.0 + dir * 13.0, head_y - 1.0), 9.5 * s, frame);
-            }
-            p.line_segment([up(46.5, head_y - 1.0), up(53.5, head_y - 1.0)], frame);
-        }
-        Accessory::Crown => {
-            let c = |x: f32, y: f32| up(50.0 + x, head_y - 26.0 + y);
-            for x in [-9.0, 0.0, 9.0] {
-                shape(
-                    &[c(x - 5.0, 0.0), c(x, -11.0), c(x + 5.0, 0.0)],
-                    gold,
-                    Stroke::NONE,
-                );
-            }
-            shape(
-                &[c(-14.0, -1.0), c(14.0, -1.0), c(13.0, 5.0), c(-13.0, 5.0)],
-                gold,
-                Stroke::NONE,
-            );
-        }
-        Accessory::None | Accessory::Theme => {}
-    }
-
-    // What it says without words.
-    let accent = if look.cute {
-        rgb(255, 130, 190)
-    } else {
-        theme::red()
-    };
-    if pose.mood == Mood::Happy {
-        for (i, x) in [18.0, 80.0, 50.0].into_iter().enumerate() {
-            let rise = if pose.moving {
-                (pose.k * 1.4 - i as f32 * 0.2).clamp(0.0, 1.0)
-            } else {
-                0.4
-            };
-            let c = at(x, 22.0 - rise * 20.0);
-            let color = alpha(accent, 1.0 - rise * 0.7);
-            let h = |dx: f32, dy: f32| c + vec2(dx, dy) * s;
-            oval(h(-2.2, 0.0), 2.8, 2.8, color, Stroke::NONE);
-            oval(h(2.2, 0.0), 2.8, 2.8, color, Stroke::NONE);
-            shape(
-                &[h(-4.9, 0.9), h(4.9, 0.9), h(0.0, 6.6)],
-                color,
-                Stroke::NONE,
-            );
-        }
-    }
-    if asleep {
-        for (i, size) in [11.0, 14.0, 17.0].into_iter().enumerate() {
-            let n = i as f32;
-            p.text(
-                at(76.0 + n * 8.0, 24.0 - n * 9.0),
-                egui::Align2::CENTER_CENTER,
-                "z",
-                semibold(size * s),
-                theme::muted(),
-            );
-        }
-    }
-}
-
-/// A cat that only sits there, for the settings.
+/// The pet as it sits, for the settings. It looks after the pointer.
 fn portrait(ui: &mut Ui, cfg: &PetConfig, side: f32) {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
     let pose = Pose {
         mood: Mood::Rest,
         t: 0.0,
         k: 0.0,
-        gaze: Vec2::ZERO,
+        gaze: gaze(ui.ctx(), rect),
         moving: false,
     };
-    cat(ui.painter(), rect, look(cfg, theme::current()), pose);
+    draw(ui.painter(), rect, look(cfg, theme::current()), pose);
     r.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("How your pet looks")));
+}
+
+/// Where the pointer is, seen from the pet, each way -1 to 1.
+fn gaze(ctx: &Context, rect: Rect) -> Vec2 {
+    ctx.input(|i| i.pointer.hover_pos())
+        .map_or(Vec2::ZERO, |m| {
+            let d = (m - rect.center()) / 120.0;
+            vec2(d.x.clamp(-1.0, 1.0), d.y.clamp(-1.0, 1.0))
+        })
 }
 
 // --- On screen ---
@@ -548,13 +114,11 @@ impl Companion {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 let (rect, r) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
-                let gaze = ctx
-                    .input(|i| i.pointer.hover_pos())
-                    .filter(|_| !still)
-                    .map_or(Vec2::ZERO, |m| {
-                        let d = (m - rect.center()) / 120.0;
-                        vec2(d.x.clamp(-1.0, 1.0), d.y.clamp(-1.0, 1.0))
-                    });
+                let gaze = if still || !cfg.follow {
+                    Vec2::ZERO
+                } else {
+                    gaze(ctx, rect)
+                };
                 let pose = Pose {
                     mood: self.brain.mood,
                     t: (now - self.brain.since) as f32,
@@ -562,7 +126,7 @@ impl Companion {
                     gaze,
                     moving: !still,
                 };
-                cat(ui.painter(), rect, look(&cfg, theme::current()), pose);
+                draw(ui.painter(), rect, look(&cfg, theme::current()), pose);
                 if cx.updates.available().is_some() {
                     let c = rect.right_top() + vec2(-10.0, 12.0);
                     ui.painter().circle_filled(c, 7.0, theme::amber());
@@ -670,6 +234,15 @@ impl Companion {
             if pill(ui, icon::FISH, tr("Treat"), false).clicked() {
                 self.brain.touch(Mood::Eat, now);
             }
+            for (glyph, label, mood) in [
+                (icon::BASKETBALL, tr("Play ball"), Mood::Play),
+                (icon::ARROW_FAT_UP, tr("Jump"), Mood::Jump),
+                (icon::HAND_WAVING, tr("Wave"), Mood::Wave),
+            ] {
+                if pill(ui, glyph, label, false).clicked() {
+                    self.brain.touch(mood, now);
+                }
+            }
             if pb.current.is_some() {
                 let (glyph, label) = if pb.state.paused {
                     (icon::PLAY, tr("Play"))
@@ -741,7 +314,7 @@ impl Companion {
         if (ask || entered) && !busy && !self.question.trim().is_empty() {
             let question: String = self.question.trim().chars().take(2000).collect();
             let mut system = format!(
-                "You are {}, a small cat companion in GStream, a Jellyfin media player for Windows. \
+                "You are {}, a small animal companion in GStream, a Jellyfin media player for Windows. \
                  Answer briefly and in the language of the question. You can't control the app.",
                 cx.cfg.pet.name
             );
@@ -784,7 +357,7 @@ impl Page {
         switch(
             ui,
             tr("Pet"),
-            tr("A small cat on the screen. Click it or press Ctrl+P for shortcuts and status."),
+            tr("A small animal on the screen. Click it or press Ctrl+P for shortcuts and status."),
             &mut pet.enabled,
         );
         if pet.enabled {
@@ -795,16 +368,43 @@ impl Page {
             pet.name = pet.name.chars().take(24).collect();
             select(
                 ui,
+                tr("Animal"),
+                "",
+                &mut pet.species,
+                &[
+                    (tr("Cat"), Species::Cat),
+                    (tr("Bunny"), Species::Bunny),
+                    (tr("Dog"), Species::Dog),
+                    (tr("Fox"), Species::Fox),
+                    (tr("Panda"), Species::Panda),
+                ],
+            );
+            select(
+                ui,
+                tr("Character"),
+                tr("How often it gets up to something."),
+                &mut pet.personality,
+                &[
+                    (tr("Calm"), Personality::Calm),
+                    (tr("Curious"), Personality::Curious),
+                    (tr("Playful"), Personality::Playful),
+                ],
+            );
+            select(
+                ui,
                 tr("Coat"),
                 "",
                 &mut pet.coat,
                 &[
-                    (tr("Theme's cat"), Coat::Theme),
+                    (tr("Theme's choice"), Coat::Theme),
                     (tr("Black and white"), Coat::Tuxedo),
                     (tr("White"), Coat::Snow),
                     (tr("Ginger"), Coat::Ginger),
                     (tr("Gray"), Coat::Gray),
                     (tr("Midnight"), Coat::Midnight),
+                    (tr("Sakura pink"), Coat::Sakura),
+                    (tr("Calico"), Coat::Calico),
+                    (tr("Siamese"), Coat::Siamese),
                 ],
             );
             select(
@@ -833,6 +433,10 @@ impl Page {
                     (tr("Bow"), Accessory::Bow),
                     (tr("Glasses"), Accessory::Glasses),
                     (tr("Crown"), Accessory::Crown),
+                    (tr("Scarf"), Accessory::Scarf),
+                    (tr("Flower"), Accessory::Flower),
+                    (tr("Headphones"), Accessory::Headphones),
+                    (tr("Party hat"), Accessory::PartyHat),
                 ],
             );
             select(
@@ -859,6 +463,8 @@ impl Page {
                 tr("Also off while “Reduce motion” is on."),
                 &mut pet.animate,
             );
+            switch(ui, tr("Looks after the pointer"), "", &mut pet.follow);
+            switch(ui, tr("Shadow"), "", &mut pet.shadow);
             switch(ui, tr("Walks around"), "", &mut pet.wander);
             switch(ui, tr("Takes naps"), "", &mut pet.naps);
             switch(ui, tr("Dances to music"), "", &mut pet.react);

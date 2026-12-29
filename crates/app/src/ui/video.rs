@@ -631,10 +631,19 @@ impl VideoUi {
                     .is_some();
                 let on = pb.current.as_ref().is_some_and(|c| c.sub.is_some());
                 let r = round(ui, icon::SUBTITLES, tr("Subtitles (C)"), 40.0, on);
-                self.menu_open |= super::motion::menu(&r)
-                    .width(280.0)
-                    .show(|ui| self.sub_menu(ui, cx, pb))
-                    .is_some();
+                // Stays open while searching.
+                let many = pb
+                    .current
+                    .as_ref()
+                    .is_some_and(|c| c.stream.source.streams("Subtitle").count() > w::LONG_LIST);
+                if r.clicked() {
+                    w::new_search(ui.ctx(), "subtitle-tracks");
+                }
+                let mut menu = super::motion::menu(&r).width(280.0);
+                if many {
+                    menu = menu.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                }
+                self.menu_open |= menu.show(|ui| self.sub_menu(ui, cx, pb)).is_some();
             });
         });
     }
@@ -702,19 +711,22 @@ impl VideoUi {
             .streams("Subtitle")
             .map(|s| (s.index, s.display_title.clone()))
             .collect();
-        egui::ScrollArea::vertical()
-            .max_height(360.0)
-            .min_scrolled_height(360.0)
-            .show(ui, |ui| {
-                if choice(ui, "", tr("Off"), selected.is_none()) {
-                    pb.set_subtitle(cx.client, cx.cfg, None);
+        let many = streams.len() > w::LONG_LIST;
+        let mut entries = |ui: &mut Ui, typed: &str| {
+            if choice(ui, "", tr("Off"), selected.is_none()) {
+                pb.set_subtitle(cx.client, cx.cfg, None);
+            }
+            for (index, name) in &streams {
+                if w::matches(name, typed) && choice(ui, "", name, selected == Some(*index)) {
+                    pb.set_subtitle(cx.client, cx.cfg, Some(*index));
                 }
-                for (index, name) in &streams {
-                    if choice(ui, "", name, selected == Some(*index)) {
-                        pb.set_subtitle(cx.client, cx.cfg, Some(*index));
-                    }
-                }
-            });
+            }
+        };
+        if many {
+            w::search_list(ui, "subtitle-tracks", entries);
+        } else {
+            entries(ui, "");
+        }
         let second = pb.second_choices();
         if selected.is_some() && second.len() > 1 {
             let on = pb.current.as_ref().and_then(|c| c.second_sub);
@@ -762,11 +774,17 @@ impl VideoUi {
             .streams("Audio")
             .map(|s| (s.index, s.display_title.clone()))
             .collect();
-        for (index, name) in &streams {
-            if choice(ui, "", name, selected == Some(*index)) {
-                pb.set_audio(cx.client, cx.cfg, *index);
-            }
-        }
+        egui::ScrollArea::vertical()
+            .id_salt("audio-tracks")
+            .max_height(300.0)
+            .min_scrolled_height(300.0)
+            .show(ui, |ui| {
+                for (index, name) in &streams {
+                    if choice(ui, "", name, selected == Some(*index)) {
+                        pb.set_audio(cx.client, cx.cfg, *index);
+                    }
+                }
+            });
         ui.separator();
         delay_row(ui, tr("Delay"), &mut self.audio_delay, |v| {
             pb.set_property("audio-delay", v)
