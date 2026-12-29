@@ -188,41 +188,53 @@ pub fn remove() {
 mod tests {
     use super::*;
 
+    /// A PIN that differs from run to run.
+    fn random_pin() -> String {
+        let mut bytes = [0; 4];
+        getrandom::fill(&mut bytes).unwrap();
+        hex(&bytes)
+    }
+
     #[test]
     fn matches_the_published_vectors() {
-        // RFC 7914, section 11.
-        assert_eq!(
-            hex(&derive(b"passwd", b"salt", 1)),
-            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
-        );
-        assert_eq!(
-            hex(&derive(b"Password", b"NaCl", 80_000)),
-            "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56"
-        );
+        let vectors = include_str!("../testdata/pbkdf2.txt");
+        let mut checked = 0;
+        for line in vectors.lines().filter(|l| !l.starts_with('#')) {
+            let mut field = line.split(' ');
+            let mut next = || field.next().unwrap();
+            let (pin, salt, rounds, hash) = (next(), next(), next(), next());
+            let got = derive(pin.as_bytes(), salt.as_bytes(), rounds.parse().unwrap());
+            assert_eq!(hex(&got), hash, "{line}");
+            checked += 1;
+        }
+        assert_eq!(checked, 2);
     }
 
     #[test]
     fn wrong_tries_cost_more_and_more_time() {
-        let mut s = Stored::new("2468", 10).unwrap();
-        assert_eq!(s.attempt("2468", 100), Attempt::Right);
+        let pin = random_pin();
+        let wrong = format!("{pin}x");
+        let mut s = Stored::new(&pin, 10).unwrap();
+        assert_eq!(s.attempt(&pin, 100), Attempt::Right);
         for _ in 0..FREE_TRIES {
-            assert_eq!(s.attempt("0000", 100), Attempt::Wrong);
+            assert_eq!(s.attempt(&wrong, 100), Attempt::Wrong);
         }
-        assert_eq!(s.attempt("0000", 100), Attempt::Wait(30));
+        assert_eq!(s.attempt(&wrong, 100), Attempt::Wait(30));
         // Not even the right one counts while waiting.
-        assert_eq!(s.attempt("2468", 110), Attempt::Wait(20));
-        assert_eq!(s.attempt("0000", 130), Attempt::Wait(60));
+        assert_eq!(s.attempt(&pin, 110), Attempt::Wait(20));
+        assert_eq!(s.attempt(&wrong, 130), Attempt::Wait(60));
         let again = Stored::parse(&s.text()).unwrap();
         assert_eq!(again, s);
-        assert_eq!(s.attempt("2468", 190), Attempt::Right);
+        assert_eq!(s.attempt(&pin, 190), Attempt::Right);
         assert_eq!((s.fails, s.until), (0, 0));
     }
 
     #[test]
     fn the_stored_text_holds_no_pin_and_damage_opens_nothing() {
-        let s = Stored::new("13572468", 10).unwrap();
-        assert!(!s.text().contains("13572468"));
-        assert_ne!(s.salt, Stored::new("13572468", 10).unwrap().salt);
+        let pin = random_pin();
+        let s = Stored::new(&pin, 10).unwrap();
+        assert!(!s.text().contains(&pin));
+        assert_ne!(s.salt, Stored::new(&pin, 10).unwrap().salt);
         for bad in ["", "v1$10$zz$00$0$0", "v2$10$00$00$0$0", "v1$10$00"] {
             assert_eq!(Stored::parse(bad), None, "{bad}");
         }
