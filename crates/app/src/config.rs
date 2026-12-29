@@ -1,6 +1,7 @@
 //! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
 
 use crate::i18n::Language;
+use crate::lock::Security;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -62,7 +63,10 @@ pub struct Config {
     pub skip_forward: u32,
     pub language: Language,
     pub theme: Theme,
+    /// Paws, hearts and ears in the Nekora theme.
+    pub cat_effects: bool,
     pub pet: PetConfig,
+    pub security: Security,
     pub ai: AiConfig,
     /// Explains things a second time, very simply.
     pub stupid: bool,
@@ -179,7 +183,9 @@ impl Default for Config {
             skip_forward: 30,
             language: Language::English,
             theme: Theme::Amoled,
+            cat_effects: true,
             pet: PetConfig::default(),
+            security: Security::default(),
             ai: AiConfig::default(),
             stupid: false,
             ui_scale: 1.0,
@@ -312,6 +318,7 @@ impl Config {
         if std::env::var_os("GSTREAM_PROFILE").is_none() {
             crate::secrets::delete_all();
         }
+        crate::lock::remove();
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(cache_dir());
         let _ = std::fs::remove_dir_all(tor_dir());
@@ -332,6 +339,8 @@ impl Config {
             theme: self.theme,
             // Must never go online directly just because of this.
             tor: self.tor.clone(),
+            // A reset must not lower the protection.
+            security: self.security.clone(),
             // Off like at the start, but with the own templates and everything that was private.
             discord: Discord {
                 enabled: false,

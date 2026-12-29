@@ -5,6 +5,7 @@
 //! connections close, sockets disconnect. Without a route nothing leaves the app at all.
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
@@ -64,6 +65,18 @@ static NET: LazyLock<Net> = LazyLock::new(|| Net {
     }),
     changed: watch::Sender::new(0),
 });
+
+static ENCRYPTED_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// From now on, nothing without encryption leaves the home network.
+pub fn set_encrypted_only(on: bool) {
+    ENCRYPTED_ONLY.store(on, Ordering::Relaxed);
+}
+
+/// Whether the user's own choice forbids this address.
+fn insecure(url: &Url) -> bool {
+    ENCRYPTED_ONLY.load(Ordering::Relaxed) && exposed(url) && !is_local(url.as_str())
+}
 
 /// Takes effect at once. Setting the same route again changes nothing.
 pub fn set_route(route: Route) -> Result<()> {
@@ -156,7 +169,7 @@ impl Http {
             _ => true,
         };
         let get = reqwest::redirect::Policy::custom(move |a| {
-            if !plain && exposed(a.url()) {
+            if (!plain && exposed(a.url())) || insecure(a.url()) {
                 return a.error(Exposed);
             }
             if a.previous().len() > 8 {
@@ -169,7 +182,8 @@ impl Http {
                 .previous()
                 .last()
                 .is_some_and(|p| p.host() == a.url().host());
-            if !same || a.previous().len() > 3 || (!plain && exposed(a.url())) {
+            if !same || a.previous().len() > 3 || (!plain && exposed(a.url())) || insecure(a.url())
+            {
                 return a.error(TooMany);
             }
             a.follow()
@@ -278,6 +292,9 @@ impl Request {
         during(epoch, async {
             let (client, request) = self.inner.build_split();
             let request = request?;
+            if insecure(request.url()) {
+                return Err(Error::Insecure);
+            }
             match route() {
                 Route::Closed => return Err(Error::Blocked),
                 Route::Proxy(_) if is_local(request.url().as_str()) => return Err(Error::Local),
@@ -328,6 +345,9 @@ impl Answer {
 pub(crate) async fn connect(
     url: &Url,
 ) -> Result<(TcpStream, Option<tokio_tungstenite::Connector>)> {
+    if insecure(url) {
+        return Err(Error::Insecure);
+    }
     let host = url.host_str().ok_or(Error::Unreachable)?;
     let port = url.port_or_known_default().ok_or(Error::Unreachable)?;
     let wait = |s| Duration::from_secs(s);
@@ -468,6 +488,25 @@ pub fn is_exposed(base: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encrypted_only_spares_the_home_network() {
+        let url = |s| Url::parse(s).unwrap();
+        assert!(!insecure(&url("http://media.example.com/")));
+        set_encrypted_only(true);
+        assert!(insecure(&url("http://media.example.com/")));
+        assert!(insecure(&url("ws://203.0.113.7:8096/socket")));
+        for fine in [
+            "https://media.example.com/",
+            "http://192.168.1.10:8096/",
+            "http://127.0.0.1:8098/",
+            "http://nas.local/",
+            "http://abc.onion/",
+        ] {
+            assert!(!insecure(&url(fine)), "{fine}");
+        }
+        set_encrypted_only(false);
+    }
 
     #[test]
     fn only_harmless_links_are_public() {

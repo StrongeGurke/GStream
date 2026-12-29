@@ -65,22 +65,22 @@ const AMOLED: Palette = Palette {
 };
 
 const NEKORA: Palette = Palette {
-    bg: rgb(14, 8, 16),
-    surface: rgb(25, 15, 29),
-    raised: rgb(40, 24, 46),
-    hover: rgb(60, 36, 68),
-    line: rgb(66, 41, 76),
-    text: rgb(255, 237, 247),
-    muted: rgb(208, 178, 212),
-    faint: rgb(154, 123, 162),
-    accent: rgb(255, 147, 201),
-    on_accent: rgb(48, 8, 33),
-    primary: [rgb(255, 158, 208), rgb(196, 170, 255)],
-    lilac: rgb(196, 170, 255),
+    bg: rgb(30, 8, 22),
+    surface: rgb(48, 14, 36),
+    raised: rgb(70, 22, 53),
+    hover: rgb(96, 32, 73),
+    line: rgb(112, 42, 86),
+    text: rgb(255, 238, 248),
+    muted: rgb(242, 188, 219),
+    faint: rgb(188, 122, 162),
+    accent: rgb(255, 110, 184),
+    on_accent: rgb(48, 4, 30),
+    primary: [rgb(255, 128, 194), rgb(255, 170, 222)],
+    lilac: rgb(236, 172, 255),
     red: rgb(255, 102, 128),
     amber: rgb(255, 205, 150),
     green: rgb(160, 232, 200),
-    round: 4,
+    round: 8,
 };
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);

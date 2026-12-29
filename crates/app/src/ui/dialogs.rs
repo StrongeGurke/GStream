@@ -962,6 +962,7 @@ fn shortcuts(ui: &mut Ui) {
         (tr("Tab, arrows, Enter"), tr("Move and open")),
         ("F11", tr("Full screen")),
         ("Ctrl P", tr("Pet menu")),
+        ("Ctrl L", tr("Lock GStream")),
         (tr("Media keys"), tr("Always work")),
     ];
     let right = [

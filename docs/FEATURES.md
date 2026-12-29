@@ -27,8 +27,9 @@ plugins that change the web interface, which no native client can run · deletin
 
 ## Themes, pet and reporting
 
+- **App lock and protection:** PIN, only encrypted connections, hidden from screen capture, sign-out and clean-up on exit.
 - **Themes:** AMOLED (default) and Nekora. Colors come from one palette in `theme.rs`.
-- **Pet:** drawn by the app, no images. Customization, naps, dancing to music, reactions, shortcuts and status, all without
+- **Pet:** cat, bunny, dog, fox or panda, drawn by the app with light and shade, no images. Customization, naps, dancing to music, reactions, shortcuts and status, all without
   network. Draws a few frames every few seconds while awake and none while asleep or with reduced motion.
 - **Assistant (optional, off):** a server with the OpenAI chat protocol (`/chat/completions`), on this PC or online over
   HTTPS, or an `.exe` that reads the question and prints the answer. One question at a time, no history, no control of the app.

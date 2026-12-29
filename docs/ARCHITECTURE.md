@@ -15,7 +15,9 @@
 - Trakt: `crates/api/src/trakt.rs` the plugin's endpoints, `ui/trakt.rs` page and rating. The plugin's configuration holds the tokens of all accounts: read it, change only the own entry, never log it.
 - `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
 - Themes: `theme.rs` holds one palette per theme; colors are functions (`theme::text()`), so never cache them in constants.
-- Pet: `pet.rs` behaviour (no drawing), `ui/pet.rs` drawing, menu and settings. Assistant: `ai.rs` settings, keys and programs,
+- Security: `lock.rs` choices and PIN (PBKDF2 in the Credential Manager), `ui/security.rs` page and lock screen, `App::guard` and `App::show_lock` in `app.rs`. Why: `docs/decisions/0009-app-lock.md`.
+- `ui/cute.rs` paws, ears and click effects of Nekora. Long menus use `widgets::search_list`.
+- Pet: `pet.rs` behaviour (no drawing), `ui/critter.rs` drawing, `ui/pet.rs` menu and settings. Assistant: `ai.rs` settings, keys and programs,
   `crates/api/src/ai.rs` HTTP through `net`. Why: `docs/decisions/0008-assistant.md`.
 - Problem reports: `ui/report.rs`, issue form `.github/ISSUE_TEMPLATE/problem.yml`; diagnostics come from `local::report`.
 - Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.

@@ -152,6 +152,9 @@ pub fn error(e: &Error) -> String {
         Error::TooLarge => tr("This file is too large to open here."),
         Error::Blocked => tr("Blocked until Tor is connected."),
         Error::Interrupted => tr("The connection was changed. Try again."),
+        Error::Insecure => {
+            tr("This server isn't encrypted, and only encrypted connections are allowed.")
+        }
         Error::Exposed => tr(
             "This server isn't encrypted. Over Tor, strangers could read your password and everything else.",
         ),

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.0
+
+**Subtitles**
+- Long lists scroll and can be searched: subtitle and audio languages, and the tracks in the player
+- **None** above **Any** turns subtitles off for your account
+
+**Pets**
+- Drawn to look round: light, shade, a shadow on the ground, and the face turns towards the pointer
+- Cat, bunny, dog, fox and panda, with three characters from calm to playful
+- New animations: stretching, yawning, washing, jumping, waving and playing with a ball of yarn
+- More coats (sakura pink, calico, siamese) and accessories (scarf, flower, headphones, party hat)
+
+**Nekora**
+- Pinker, with cat ears on the navigation, paws in switches and spinners, paws and hearts on the background and from every click. **Cat effects** under Settings › Interface turns them off
+
+**Security** (Settings › Security)
+- App lock with a PIN: at start, with Ctrl+L, after idle time or when minimized
+- Only encrypted connections outside the home network
+- Hide the window from screenshots and screen sharing
+- Sign out, or delete artwork and log, when closing
+
 ## 1.1.0
 
 **Nekora**
