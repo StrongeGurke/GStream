@@ -56,6 +56,8 @@ pub(super) struct Flyer {
     /// Where the visible content wants it, set anew every frame.
     pub slot: Option<Rect>,
     now: Option<[Spring; 3]>,
+    /// Where the way began and where it leads.
+    way: Option<(egui::Pos2, egui::Pos2)>,
 }
 
 impl Flyer {
@@ -80,7 +82,16 @@ impl Flyer {
                 false
             }
         };
-        let [x, y, size] = self.now?.map(|s| s.pos);
+        let [x, mut y, size] = self.now?.map(|s| s.pos);
+        let here = pos2(x, y);
+        let from = match self.way {
+            Some((from, goal)) if goal == to.center() => from,
+            _ => here,
+        };
+        self.way = moving.then_some((from, to.center()));
+        if moving {
+            y -= super::motion::arc((here - from).length(), (to.center() - here).length());
+        }
         let room = bounds.shrink(size / 2.0 + 4.0);
         let (x, y) = if moving && room.is_positive() {
             (

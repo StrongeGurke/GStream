@@ -112,14 +112,14 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, number: &str, text: &str, sub: &st
     let room = width - 40.0;
     let center = pos2(x + 10.0, r.top() + 28.0);
     symbol::paint(p, center, glyph, regular(20.0), theme::muted());
-    w::line(
-        p,
-        pos2(x, r.top() + 42.0),
-        number,
-        display(28.0),
-        theme::text(),
-        room,
-    );
+    let g = w::layout(p, number, display(28.0), theme::text(), room, 1);
+    let at = pos2(x, r.top() + 42.0 + g.size().y / 2.0);
+    if g.size().x < room - 4.0 {
+        let id = egui::Id::unique(("statistic", text));
+        super::motion::odometer(p, id, at, number, display(28.0), theme::text(), true);
+    } else {
+        p.galley(pos2(x, r.top() + 42.0), g, theme::text());
+    }
     w::line(
         p,
         pos2(x, r.top() + 80.0),

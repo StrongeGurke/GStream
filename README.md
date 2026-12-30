@@ -80,6 +80,7 @@ download with `SHA256SUMS.txt` in the release.
 
 **Yours**
 - Three themes: AMOLED true black, Nekora in pink with cat ears, Biscuit in brown with dog ears
+- A search for the settings that also understands other words, like *GPU* or *cat*
 - A pixel art cat, or Poring, that you can carry, throw and play with. The Pet Studio shows every animation and takes [packs of your own](docs/PETS.md). It has shortcuts and status, and can ask a local or online model, if you turn that on
 - An app lock with a PIN
 
@@ -110,7 +111,7 @@ not been tested yet, and neither have HDR displays and controllers ([what was te
 | --- | --- | --- | --- |
 | `Space` / `K` | Play, pause | `Ctrl+F` or `/` | Search |
 | `←` `→` / `J` `L` | Seek | `Ctrl+H` | Home |
-| `↑` `↓` | Volume | `Ctrl+,` | Settings |
+| `↑` `↓` | Volume | `Ctrl+,` | Settings, `Ctrl+F` there searches them |
 | `M` | Mute | `Esc`, `Backspace`, `Alt+←` | Back |
 | `F` / `F11` | Fullscreen | `N` / `B` | Next, previous |
 | `C` / `A` | Next subtitle, audio track | `S` | Skip intro or credits |
@@ -124,7 +125,7 @@ not been tested yet, and neither have HDR displays and controllers ([what was te
 
 GStream talks to your Jellyfin server and, if update checks are on or you install an update, to GitHub. There is no
 telemetry. For rows of popular titles GStream loads lists and posters from Stremio's Cinemeta, which you can turn off under
-**Settings → Discovery**. Your search terms only go there if you allow it in the same place. Suggestions are worked out on your PC. A Seerr server is only contacted if you connect one. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
+**Settings → Discovery**. Your search terms only go there if you allow it in the same place. Suggestions are worked out on your PC. Once after signing in, GStream asks whether a Seerr answers beside your Jellyfin server, at a handful of addresses on your own domain and without sending anything of you. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
 handed to the Discord app on your PC, if you turn it on.
 The pet's assistant is off until you turn it on; then your questions go to the model you chose. **Report a problem**
 opens GitHub, Telegram, Signal or your mail program and sends nothing by itself. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords

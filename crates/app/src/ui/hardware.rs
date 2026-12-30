@@ -115,15 +115,8 @@ fn profiles(ui: &mut Ui, cfg: &mut Config) {
         let below = at + vec2(0.0, title.size().y + 5.0);
         painter.galley(at, title, theme::text());
         painter.galley(below, hint, theme::muted());
-        if on {
-            symbol::paint(
-                painter,
-                rect.right_top() + vec2(-22.0, 22.0),
-                icon::CHECK_CIRCLE,
-                theme::filled(18.0),
-                theme::text(),
-            );
-        }
+        let at = rect.right_top() + vec2(-22.0, 22.0);
+        super::motion::check(painter, r.id, at, 8.0, on, theme::accent());
         w::focus_ring(painter, &r, rect, 16.0);
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, p.name()));
         if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

@@ -10,8 +10,8 @@ suggestions from.
 | --- | --- | --- |
 | Windows 11, NVIDIA RTX 5060 Ti, SDR displays | yes | Everything below |
 | Jellyfin 12.4 | yes | Real server, generated media |
-| Gelato 0.26.33.0 | partly | Real plugin, stand-in addon |
-| Seerr | no | Stand-in that answers like its API |
+| Gelato 0.26.33.0 | partly | Real plugin, stand-in addon. 0.26.32.0 recognized on a real server |
+| Seerr 3.5.2 | partly | Found on a real server. Signing in, searching and requesting with a stand-in that answers like its API |
 | Cinemeta | partly | Real answers for popular titles and search, seen once by hand |
 | AMD and Intel graphics | **no** | Unit tests of the choice of decoder. Same D3D11VA path |
 | HDR displays | **no** | Tone mapping to SDR only |
@@ -44,7 +44,12 @@ back with B. Put another window in front: GStream must not react.
 **Notifications:** Settings → Windows → turn on, *Show one*. Put another window in front and add a film to the library: one message after
 about two minutes.
 
-**Pets:** drag, throw, shake, stroke, leave it alone for two minutes. In the studio add a pack, use it, remove it.
+**Pets:** drag, throw softly and hard, against every edge, shake, stroke, leave it alone for two minutes with a pointer that stands still, minimize and
+restore. In a debug build `scripts/pet_frames.py target/drive/pet` tells how evenly it moves. In the studio add a pack, use it, remove it.
+
+**Search of the settings:** Ctrl+F, `HDR`, Enter: the row is in view and marked. Try a setting that is hidden, such as *Lock when idle* without a PIN.
+
+**Seerr:** disconnect it, *Check again*: it is found. Connect with the Jellyfin account, then with a password.
 
 **Tor mode:** turn it on, then use Discover, the search with Seerr, music with fading. `scripts/connections.sh HOST` must show no
 connection past the Tor gateway.

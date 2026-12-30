@@ -8,7 +8,7 @@ use gstream_api::Client;
 use gstream_api::models::{Item, Kind, Link as Page};
 use gstream_api::net;
 
-use super::settings::{row, select, switch};
+use super::settings::{heading, row, select, switch};
 use super::status::{self, Sign};
 use super::widgets::{self as w, chip, pill};
 use super::{motion, symbol};
@@ -830,11 +830,6 @@ fn application(ui: &mut Ui, cfg: &mut Discord) -> bool {
         },
     );
     go
-}
-
-fn heading(ui: &mut Ui, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)));
 }
 
 // --- Pages ---

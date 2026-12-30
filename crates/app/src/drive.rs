@@ -2,7 +2,8 @@
 //!
 //! Commands are lines appended to the file named by `GSTREAM_DRIVE`:
 //! `click X Y`, `move X Y`, `down X Y`, `up X Y`, `right X Y`, `wheel DY`, `type TEXT`,
-//! `key [ctrl+|alt+|shift+]NAME`, `slow N` for N times slower animations. Coordinates are UI points.
+//! `key [ctrl+|alt+|shift+]NAME`, `slow N` for N times slower animations,
+//! `focus off` for a window that isn't in front. Coordinates are UI points.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -14,6 +15,9 @@ use eframe::egui::{
 
 /// Drawn frames, written to the file `frames` for `scripts/perf.ps1`.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
+
+/// `focus off` shows the window as it really is: behind another one.
+static UNFOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static SLOW: AtomicU64 = AtomicU64::new(1);
 
@@ -34,6 +38,30 @@ pub fn symbol(p: &eframe::egui::Painter, glyph: &str, at: eframe::egui::Pos2, si
         size * scale
     );
     SYMBOLS.lock().unwrap().push(line);
+}
+
+/// Every time a pet is drawn: when, which one, its animation and frame, and where. For
+/// `scripts/pet_frames.py`, which looks for jerks. Appended to the file `pet`.
+pub fn pet(who: &str, animation: usize, frame: usize, at: eframe::egui::Pos2) {
+    use std::io::Write;
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let Some(path) = std::env::var_os("GSTREAM_DRIVE") else {
+        return;
+    };
+    let t = START.get_or_init(std::time::Instant::now).elapsed();
+    let file = std::path::Path::new(&path).with_file_name("pet");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+    {
+        let ms = t.as_secs_f64() * 1000.0;
+        let _ = writeln!(
+            f,
+            "{ms:.2} {who} {animation} {frame} {:.2} {:.2}",
+            at.x, at.y
+        );
+    }
 }
 
 pub struct Driver {
@@ -97,6 +125,11 @@ impl Driver {
         }
         // The driven window stays in the background, but has to behave like the active one.
         input.focused |= self.events.is_some();
+        if self.events.is_some() && !UNFOCUSED.load(Ordering::Relaxed) {
+            for v in input.viewports.values_mut() {
+                v.focused = Some(true);
+            }
+        }
         if self.events.is_some()
             && let Some(t) = input.time
         {
@@ -129,6 +162,10 @@ fn parse(line: &str) -> Vec<Vec<Event>> {
         "outage" => {
             gstream_tor::OUTAGE.store(rest != "off", std::sync::atomic::Ordering::Relaxed);
             crate::tor::retry();
+            vec![]
+        }
+        "focus" => {
+            UNFOCUSED.store(rest == "off", Ordering::Relaxed);
             vec![]
         }
         "move" => vec![moved],

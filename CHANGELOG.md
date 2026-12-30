@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.1.0
+
+**Search the settings**
+- A field at the top of the settings finds every setting, by its name, its description or other words for it, in all four languages and with small typos. `Ctrl+F` or `/` starts it, arrows and Enter choose, Escape clears it
+- A hit opens the section, scrolls to the setting and marks it for a moment
+
+**Seerr and Gelato**
+- Your Seerr is found under the usual names beside your Jellyfin server too, for example `request.example.com` next to `media.example.com`, not only on port 5055. Nothing of you is sent while looking, and nobody else's domain is asked
+- Connect Seerr with one click and without a password, through Quick Connect of your server. Needs a Seerr that offers it; the password still works
+- An error page of a proxy or a refused sign-in no longer says something about Gelato
+
+**Pets**
+- Pets walk smoothly without the mouse moving, and go on when another window is in front. They stop while GStream is minimized and continue where they were
+- They glance at the pointer only when it stays close, instead of flipping to every side
+- Carrying and throwing feel like weight: a small crouch before they come up, a throw that falls, bounces and slides, and dust, a ring or sparks where they hit, as strong as the hit
+- *Sleep 5* and the jumps are gone. Poring still hops
+
+**Motion**
+- Buttons and switches give way softly, symbols turn into each other, numbers roll, and the edge of a cover catches light at the pointer. **Reduce motion** turns all of it off
+
+**Fixed**
+- The first message after a start could be in English
+
 ## 3.0.0
 
 **Pets are real pixel art now**

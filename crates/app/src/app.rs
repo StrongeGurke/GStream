@@ -886,11 +886,14 @@ impl App {
         }
     }
 
-    fn keys(&mut self, ctx: &egui::Context, session: &Session) {
+    fn keys(&mut self, ctx: &egui::Context, session: &mut Session) {
         if self.dialog.as_ref().is_some_and(|d| !d.is_closing())
             || (self.pb.is_video() && self.place != Place::Mini)
         {
             return;
+        }
+        if let Some(s) = session.settings() {
+            s.finder.keys(ctx);
         }
         let typing = ctx.egui_wants_keyboard_input();
         let focused = ctx.memory(|m| m.focused().is_some());

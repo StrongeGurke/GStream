@@ -64,7 +64,6 @@ pub enum Role {
     Play,
     Wave,
     Greet,
-    Jump,
     Trick,
     Held,
     Dizzy,
@@ -73,7 +72,7 @@ pub enum Role {
 }
 
 impl Role {
-    const ALL: [(&'static str, Self); 20] = [
+    const ALL: [(&'static str, Self); 19] = [
         ("rest", Self::Rest),
         ("idle", Self::Idle),
         ("walk", Self::Walk),
@@ -89,7 +88,6 @@ impl Role {
         ("play", Self::Play),
         ("wave", Self::Wave),
         ("greet", Self::Greet),
-        ("jump", Self::Jump),
         ("trick", Self::Trick),
         ("held", Self::Held),
         ("dizzy", Self::Dizzy),
@@ -111,7 +109,6 @@ impl Role {
             Self::Trick => Self::Greet,
             Self::Greet | Self::Wave | Self::Dance | Self::Talk => Self::Happy,
             Self::Happy | Self::Play | Self::Groom | Self::Yawn | Self::Eat => Self::Idle,
-            Self::Jump => Self::Idle,
             Self::Idle | Self::Walk | Self::Sleep | Self::Held | Self::Dizzy => Self::Rest,
         })
     }
@@ -895,7 +892,7 @@ mod tests {
         assert!(poring.facing(&walk, Side::Left).1);
         if packs.len() == 2 {
             let cats = &packs[0].manifest;
-            for role in [Role::Walk, Role::Run, Role::Sleep, Role::Jump] {
+            for role in [Role::Walk, Role::Run, Role::Sleep] {
                 let list = cats.of(role);
                 for side in [Side::Left, Side::Right] {
                     let (i, mirrored) = cats.facing(&list, side);

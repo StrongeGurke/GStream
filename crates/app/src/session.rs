@@ -356,6 +356,14 @@ impl Session {
         }
     }
 
+    /// The settings, if they are the open page.
+    pub fn settings(&mut self) -> Option<&mut Settings> {
+        match self.pages.last_mut().map(|p| &mut p.view) {
+            Some(View::Settings(s)) => Some(s),
+            _ => None,
+        }
+    }
+
     pub fn can_go_back(&self) -> bool {
         self.pages.len() > 1
     }

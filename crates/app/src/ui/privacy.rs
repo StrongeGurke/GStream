@@ -4,7 +4,7 @@ use crate::i18n::{tr, tr_count, tr_with};
 use eframe::egui::{self, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 
-use super::settings::{row, select, switch};
+use super::settings::{heading, row, select, switch};
 use super::symbol;
 use super::widgets::{self as w, busy_pill, pill, toggle};
 use crate::cx::{Action, Cx, Dialog};
@@ -25,11 +25,6 @@ fn off_thread<T: Send + 'static>(cx: &Cx, f: impl FnOnce() -> T + Send + 'static
             .await
             .map_err(|_| gstream_api::Error::Playback(tr("That didn't work.").into()))
     })
-}
-
-fn heading(ui: &mut Ui, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)));
 }
 
 pub fn privacy(ui: &mut Ui, cx: &mut Cx) {

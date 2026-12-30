@@ -87,6 +87,8 @@ fn main() -> eframe::Result {
     }
     start_log();
     let cfg = config::Config::load();
+    // Before anything is said, for example that somebody has to sign in again.
+    i18n::set(cfg.language);
     let icon = image::load_from_memory(include_bytes!("../../../assets/icon-256.png"))
         .map(|i| i.into_rgba8())
         .ok();

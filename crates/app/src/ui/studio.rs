@@ -1,13 +1,12 @@
 //! The Pet Studio, a page of the settings: which pet, what it does on its own, and the packs.
 //! Everything can be watched here before it is chosen. Also the pet's optional assistant.
 
-use eframe::egui::{
-    self, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
-};
+use eframe::egui::{self, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2};
 use egui_phosphor::regular as icon;
 
+use super::motion;
 use super::pet::{Clock, effects};
-use super::settings::{row, select, switch};
+use super::settings::{heading, row, select, switch};
 use super::sprite::{self, Place};
 use super::widgets::{self as w, busy_pill, pill};
 use crate::ai::{AiConfig, Kind, PRESETS};
@@ -19,7 +18,7 @@ use crate::task::Load;
 use crate::theme::{self, regular, semibold};
 
 /// Names from the built-in packs. Those of other packs are shown as they are.
-const _: [&str; 40] = [
+const _: [&str; 38] = [
     mark("Black cat"),
     mark("Ginger cat"),
     mark("White cat"),
@@ -32,7 +31,6 @@ const _: [&str; 40] = [
     mark("Sleep 2"),
     mark("Sleep 3"),
     mark("Sleep 4"),
-    mark("Sleep 5"),
     mark("Sleep, turned away"),
     mark("Walk"),
     mark("Run"),
@@ -54,7 +52,6 @@ const _: [&str; 40] = [
     mark("Yawn"),
     mark("Eat"),
     mark("Hiss"),
-    mark("Jump"),
     mark("On hind legs"),
     mark("Carried"),
     mark("Wobble"),
@@ -98,6 +95,8 @@ pub struct Page {
     clock: Clock,
     /// What was picked to watch, and which of its directions comes next.
     watching: Option<(String, usize)>,
+    /// When it was picked, so that it starts with its first frame.
+    from: f64,
     picking: Load<Option<std::path::PathBuf>>,
     adding: Load<Result<Manifest, Problem>>,
     message: Option<Result<String, &'static str>>,
@@ -191,7 +190,11 @@ impl Page {
         // Something picked goes on until something else is.
         if let Some(i) = self.watched(&m) {
             let a = &m.animations[i];
-            let t = if still { a.round() / 2.0 } else { now };
+            let t = if still {
+                a.round() / 2.0
+            } else {
+                now - self.from
+            };
             let (f, next) = a.at(t, true);
             (clip.animation, clip.mirrored, frame) = (i, false, f);
             wait = next.filter(|_| !still);
@@ -217,6 +220,8 @@ impl Page {
             ..Place::standing(feet, scale)
         };
         let p = p.with_clip_rect(clip_to);
+        #[cfg(debug_assertions)]
+        crate::drive::pet("studio", clip.animation, frame, feet);
         sprite::draw(
             &p,
             cx.pets,
@@ -233,11 +238,8 @@ impl Page {
             };
             effects(&p, self.brain.mood, t, feet, (right - left) * scale);
         }
-        if ui.is_rect_visible(rect)
-            && let Some(s) = wait
-        {
-            let s = s * 100.0 / f64::from(cfg.speed);
-            ctx.request_repaint_after_secs(s.max(1.0 / 60.0) as f32);
+        if ui.is_rect_visible(rect) {
+            self.clock.ask(&ctx, wait);
         }
 
         let title = m.pet(pet).map_or("", |x| tr(&x.name));
@@ -331,10 +333,9 @@ impl Page {
                     let g = w::layout(p, name, semibold(12.5), color, CARD.x - 12.0, 1);
                     let at = egui::pos2(rect.center().x - g.size().x / 2.0, rect.bottom() - 28.0);
                     p.galley(at, g, color);
-                    if chosen.as_ref() == Some(&who) {
-                        let c = rect.right_top() + vec2(-15.0, 15.0);
-                        super::symbol::paint(p, c, icon::CHECK, regular(14.0), theme::accent());
-                    }
+                    let c = rect.right_top() + vec2(-16.0, 16.0);
+                    let on = chosen.as_ref() == Some(&who);
+                    motion::check(p, r.id, c, 8.0, on, theme::accent());
                     w::info(&r, name);
                     if r.clicked() {
                         self.watching = None;
@@ -360,8 +361,7 @@ impl Page {
 
     fn animations(&mut self, ui: &mut Ui, cx: &mut Cx, pack: &Pack) {
         let m = &pack.manifest;
-        ui.add_space(8.0);
-        ui.label(RichText::new(tr("Watch an animation")).font(semibold(16.0)));
+        heading(ui, tr("Watch an animation"));
         ui.horizontal_wrapped(|ui| {
             for g in groups(m, |_| true) {
                 let on = self.watching.as_ref().is_some_and(|(n, _)| *n == g.name);
@@ -372,11 +372,11 @@ impl Page {
                         _ => 0,
                     };
                     self.watching = Some((g.name, turn));
+                    self.from = self.clock.now;
                 }
             }
         });
-        ui.add_space(8.0);
-        ui.label(RichText::new(tr("What it does on its own")).font(semibold(16.0)));
+        heading(ui, tr("What it does on its own"));
         w::wrapped(
             ui,
             tr("Click to allow or forbid something."),
@@ -399,8 +399,7 @@ impl Page {
     }
 
     fn packs(&mut self, ui: &mut Ui, cx: &mut Cx, packs: &[Pack]) {
-        ui.add_space(10.0);
-        ui.label(RichText::new(tr("Pet packs")).font(semibold(16.0)));
+        heading(ui, tr("Pet packs"));
         for pack in packs {
             let m = &pack.manifest;
             let mut about = Vec::new();
@@ -478,8 +477,7 @@ impl Page {
     }
 
     fn assistant(&mut self, ui: &mut Ui, ai: &mut AiConfig) {
-        ui.add_space(10.0);
-        ui.label(RichText::new(tr("Assistant (optional)")).font(semibold(16.0)));
+        heading(ui, tr("Assistant (optional)"));
         switch(
             ui,
             tr("Let the pet answer questions"),
@@ -637,7 +635,12 @@ fn behaviour(ui: &mut Ui, pet: &mut PetConfig) {
         tr("Also off while “Reduce motion” is on."),
         &mut pet.animate,
     );
-    switch(ui, tr("Looks after the pointer"), "", &mut pet.follow);
+    switch(
+        ui,
+        tr("Glances at the pointer"),
+        tr("Only when it stays close, and never in a hurry."),
+        &mut pet.follow,
+    );
     switch(ui, tr("Shadow"), "", &mut pet.shadow);
     switch(
         ui,

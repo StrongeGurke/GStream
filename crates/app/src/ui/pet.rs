@@ -7,11 +7,13 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 
+use super::impact::Impacts;
 use super::sprite::{self, Place, Shelf};
 use super::widgets::{self as w, pill};
-use super::{cute, symbol};
+use super::{cute, motion, symbol};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_with};
+use crate::pet::gaze::Gaze;
 use crate::pet::pack::{self, Manifest, Pack, Side};
 use crate::pet::physics::Physics;
 use crate::pet::{Brain, Choice, Mood, PetConfig, World};
@@ -37,7 +39,11 @@ pub struct Companion {
     open: bool,
     /// Where a walk has it right now.
     x: Option<(f32, f32)>,
+    /// The side it looked to at the last frame.
+    looked: Side,
     physics: Physics,
+    gaze: Gaze,
+    impacts: Impacts,
     stroke: Stroking,
     /// Something happened that it reacts to.
     news: Option<Mood>,
@@ -46,18 +52,39 @@ pub struct Companion {
     said: Option<Result<String, String>>,
 }
 
-/// Time that runs as fast as the animations should.
+/// Time that runs as fast as the animations should, and only while they can be seen.
 #[derive(Default)]
 pub struct Clock {
     real: f64,
     pub now: f64,
+    percent: f64,
+    /// Real seconds until the frame that was asked for last.
+    due: Option<f64>,
 }
 
 impl Clock {
     pub fn tick(&mut self, real: f64, percent: u32) -> f64 {
-        self.now += (real - self.real).max(0.0) * f64::from(percent) / 100.0;
+        let mut passed = (real - self.real).max(0.0);
+        // Minimized or on another page there are no frames. It goes on where it was then.
+        if let Some(due) = self.due
+            && passed > due + 0.25
+        {
+            passed = due;
+        }
+        self.percent = f64::from(percent) / 100.0;
+        self.now += passed * self.percent;
         self.real = real;
         self.now
+    }
+
+    /// Asks for the frame that is needed in `wait` of its seconds, see `Brain::tick`.
+    pub fn ask(&mut self, ctx: &Context, wait: Option<f64>) {
+        self.due = wait.map(|w| w / self.percent.max(0.01));
+        match self.due {
+            Some(0.0) => ctx.request_repaint(),
+            Some(s) => ctx.request_repaint_after_secs(s.max(0.001) as f32),
+            None => {}
+        }
     }
 }
 
@@ -148,15 +175,20 @@ impl Companion {
             .map_or(cfg.x, |(_, x)| x);
         let home = |x: f32| scene.area.min + vec2(free.x * x, free.y * cfg.y);
         let middle = home(at) + Vec2::splat(side / 2.0);
+        let (look, turns) = if still || !cfg.follow {
+            self.gaze = Gaze::default();
+            (Side::Front, None)
+        } else {
+            let pointer = ctx.input(|i| i.pointer.hover_pos());
+            let from = pointer.map(|p| (p - middle) / side);
+            self.gaze.look(from.map(|v| (v.x, v.y)), now)
+        };
         let world = World {
             music: pb.is_audio() && !pb.state.paused,
-            moving: !still && ctx.input(|i| i.viewport().focused) != Some(false),
+            moving: !still,
+            aside: ctx.input(|i| i.viewport().focused) == Some(false),
             room: free.x / scale,
-            look: if still || !cfg.follow {
-                Side::Front
-            } else {
-                gaze(ctx, middle, side)
-            },
+            look,
             company: if at < 0.5 { Side::Right } else { Side::Left },
         };
         if let Some(mood) = self.news.take()
@@ -164,7 +196,18 @@ impl Companion {
         {
             self.brain.touch(mood, now, &m, world);
         }
+        let before = self.brain.frame(now, &m, !still).0;
         let mut wait = self.brain.tick(now, at, world, &m, &cfg);
+        if self.brain.mood == Mood::Rest {
+            let after = self.brain.frame(now, &m, !still).0;
+            if self.looked != look && before != after && !still {
+                self.physics.nod();
+            }
+            if let Some(turns) = turns {
+                wait = Some(wait.map_or(turns, |w| w.min(turns)));
+            }
+        }
+        self.looked = look;
         if let Some(x) = self.brain.place(now) {
             self.x = Some((cfg.x, x));
         }
@@ -172,10 +215,8 @@ impl Companion {
             .x
             .filter(|(home, _)| *home == cfg.x)
             .map_or(cfg.x, |(_, x)| x);
-        if !self.physics.moving() {
-            self.physics.rest(home(x));
-        }
-        let pos = if still { home(x) } else { self.physics.pos };
+        self.physics.stand(home(x));
+        let pos = if still { home(x) } else { self.physics.place() };
         let area = egui::Area::new(Id::unique("pet"))
             .order(Order::Foreground)
             .constrain(false)
@@ -185,19 +226,19 @@ impl Companion {
                 // Frames reach out of the body, for example a tail.
                 let p = ui.painter().with_clip_rect(ctx.content_rect());
                 let feet = rect.center_bottom();
+                let (pivot, slip) = self.physics.pivot(side);
                 let place = Place {
                     tilt: self.physics.tilt,
-                    pivot: self
-                        .physics
-                        .grab_point(side)
-                        .map_or(feet, |g| rect.min + g * side),
+                    pivot: rect.min + pivot + slip,
                     squash: self.physics.squash,
-                    ..Place::standing(feet, scale)
+                    ..Place::standing(feet + slip, scale)
                 };
-                let held = self.brain.mood == Mood::Held;
-                if cfg.shadow && !held {
-                    let r = vec2((right - left) * 0.42, 3.5) * scale;
-                    sprite::ground(&p, feet, r, 1.0);
+                let stands = self.brain.mood != Mood::Held;
+                let id = r.id.with("shadow");
+                let shadow = ctx.animate_bool_with_time(id, stands, motion::secs(0.16));
+                if cfg.shadow && shadow > 0.0 {
+                    let r = vec2((right - left) * 0.42, 3.5) * scale * (0.6 + 0.4 * shadow);
+                    sprite::ground(&p, feet, r, shadow);
                 }
                 if cfg.friend && self.brain.mood == Mood::Play && !still {
                     let t = self.brain.time(now);
@@ -216,6 +257,8 @@ impl Companion {
                     mirrored: clip.mirrored,
                     ..place
                 };
+                #[cfg(debug_assertions)]
+                crate::drive::pet("screen", clip.animation, frame, feet);
                 sprite::draw(
                     &p,
                     cx.pets,
@@ -231,6 +274,9 @@ impl Companion {
                         self.brain.time(now) as f32
                     };
                     effects(&p, self.brain.mood, t, feet, side);
+                }
+                if self.impacts.draw(&p, ctx.input(|i| i.time), scale) {
+                    ctx.request_repaint();
                 }
                 if cx.updates.available().is_some() {
                     let c = rect.right_top() + vec2(-6.0, 6.0);
@@ -262,10 +308,7 @@ impl Companion {
             if self.physics.moving() {
                 ctx.request_repaint();
             }
-            if let Some(s) = wait {
-                let s = s * 100.0 / f64::from(cfg.speed);
-                ctx.request_repaint_after_secs(s.max(1.0 / 60.0) as f32);
-            }
+            self.clock.ask(ctx, wait);
         }
     }
 
@@ -279,24 +322,40 @@ impl Companion {
             && let Some(p) = ctx.input(|i| i.pointer.press_origin())
         {
             self.open = false;
-            self.physics.pick_up(p);
+            self.physics.pick_up(p, side);
             // Ends a walk.
             self.x = None;
             self.brain.touch(Mood::Held, now, on.m, on.world);
         }
         if r.drag_stopped() && self.physics.held() {
-            let dizzy = self.physics.drop_it();
-            let mood = if dizzy { Mood::Dizzy } else { Mood::Jump };
-            self.brain.touch(mood, now, on.m, on.world);
+            self.physics.drop_it(side);
+            if on.still {
+                self.physics.rest(self.physics.place());
+                self.physics.landed();
+                self.brain.settle(now, on.m, on.world, &cx.cfg.pet);
+            }
         }
         let carried = self.physics.moving();
-        self.physics.step(dt, pointer, area, side);
-        if carried && free.x > 0.0 && free.y > 0.0 {
+        if on.still {
             // Without motion it simply follows the hand.
-            if on.still && !self.physics.held() {
-                self.physics.rest(self.physics.pos);
+            self.physics.carry(pointer, area, side);
+        } else {
+            self.physics.step(dt, pointer, area, side);
+        }
+        let time = ctx.input(|i| i.time);
+        for hit in self.physics.hits() {
+            if cx.cfg.pet.effects {
+                self.impacts.add(hit, time);
             }
-            let at = (self.physics.pos - area.min) / free;
+        }
+        // It hangs limp until it is back on the ground.
+        match self.physics.landed() {
+            Some(true) => self.brain.touch(Mood::Dizzy, now, on.m, on.world),
+            Some(false) => self.brain.settle(now, on.m, on.world, &cx.cfg.pet),
+            None => {}
+        }
+        if carried && free.x > 0.0 && free.y > 0.0 {
+            let at = (self.physics.place() - area.min) / free;
             let (x, y) = (at.x.clamp(0.0, 1.0), at.y.clamp(0.0, 1.0));
             if (cx.cfg.pet.x, cx.cfg.pet.y) != (x, y) {
                 (cx.cfg.pet.x, cx.cfg.pet.y) = (x, y);
@@ -309,7 +368,7 @@ impl Companion {
             && self.stroke.feel(p.x, now)
         {
             self.brain.touch(Mood::Happy, now, on.m, on.world);
-            self.physics.poke(side);
+            self.physics.poke(1.0);
         }
         let wheel = r.hovered() && ctx.input(|i| i.smooth_scroll_delta().y.abs()) > 4.0;
         if r.double_clicked() || (wheel && self.brain.mood != Mood::Trick) {
@@ -414,7 +473,6 @@ impl Companion {
             }
             for (glyph, label, mood) in [
                 (icon::PAW_PRINT, tr("Play together"), Mood::Play),
-                (icon::ARROW_FAT_UP, tr("Jump"), Mood::Jump),
                 (icon::HAND_WAVING, tr("Wave"), Mood::Wave),
             ] {
                 if pill(ui, glyph, label, false).clicked() {
@@ -529,16 +587,6 @@ struct Playground<'a> {
     world: World,
 }
 
-/// The side it turns to for the pointer. Close by it looks at the viewer.
-fn gaze(ctx: &Context, middle: Pos2, side: f32) -> Side {
-    match ctx.input(|i| i.pointer.hover_pos()) {
-        Some(p) if (p.x - middle.x).abs() < side * 1.2 => Side::Front,
-        Some(p) if p.x < middle.x => Side::Left,
-        Some(_) => Side::Right,
-        None => Side::Front,
-    }
-}
-
 struct Stage {
     feet: Pos2,
     scale: f32,
@@ -631,5 +679,38 @@ pub fn effects(p: &Painter, mood: Mood, t: f32, feet: Pos2, side: f32) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_goes_on_where_it_was_after_a_pause() {
+        let (ctx, mut c) = (Context::default(), Clock::default());
+        c.tick(10.0, 100);
+        let start = c.now;
+        c.ask(&ctx, Some(0.1));
+        // Frames that come early or a little late count in full.
+        assert!((c.tick(10.05, 100) - start - 0.05).abs() < 1e-9);
+        c.ask(&ctx, Some(0.1));
+        assert!((c.tick(10.17, 100) - start - 0.17).abs() < 1e-9);
+        // Minimized for an hour.
+        c.ask(&ctx, Some(0.1));
+        assert!((c.tick(3610.0, 100) - start - 0.27).abs() < 1e-9);
+        // Nothing was due, so the whole time passed.
+        c.ask(&ctx, None);
+        assert!((c.tick(3700.0, 100) - start - 90.27).abs() < 1e-9);
+    }
+
+    #[test]
+    fn half_the_speed_asks_half_as_often() {
+        let (ctx, mut c) = (Context::default(), Clock::default());
+        c.tick(1.0, 50);
+        let start = c.now;
+        c.ask(&ctx, Some(0.1));
+        assert_eq!(c.due, Some(0.2));
+        assert!((c.tick(1.2, 50) - start - 0.1).abs() < 1e-9);
     }
 }

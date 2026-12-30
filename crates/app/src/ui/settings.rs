@@ -1,9 +1,10 @@
-use eframe::egui::{self, Ui};
+use eframe::egui::{self, RichText, Ui};
 use egui_phosphor::regular as icon;
 use gstream_player::{HwDecoder, Quality, Upscaler};
 
 use super::analyzer::Analyzer;
 use super::equalizer;
+use super::finder::{Finder, mark_place};
 use super::hardware::Optimizer;
 use super::motion;
 use super::privacy::{self, Data};
@@ -17,8 +18,8 @@ use crate::task::Load;
 use crate::theme::Theme;
 use crate::theme::{self, regular, semibold};
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Section {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Section {
     #[default]
     Playback,
     Server,
@@ -41,9 +42,63 @@ enum Section {
     About,
 }
 
+impl Section {
+    pub const ALL: [Self; 19] = [
+        Self::Playback,
+        Self::Server,
+        Self::Video,
+        Self::Audio,
+        Self::Subtitles,
+        Self::Interface,
+        Self::Desktop,
+        Self::Companion,
+        Self::Discovery,
+        Self::Requests,
+        Self::Account,
+        Self::Privacy,
+        Self::Security,
+        Self::Tor,
+        Self::Discord,
+        Self::Trakt,
+        Self::Data,
+        Self::Updates,
+        Self::About,
+    ];
+
+    /// In English.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Playback => mark("Playback"),
+            Self::Server => mark("Server"),
+            Self::Video => mark("Video & GPU"),
+            Self::Audio => mark("Audio"),
+            Self::Subtitles => mark("Subtitles"),
+            Self::Interface => mark("Interface"),
+            Self::Desktop => "Windows",
+            Self::Companion => mark("Pet Studio"),
+            Self::Discovery => mark("Discovery"),
+            Self::Requests => mark("Requests"),
+            Self::Account => mark("Account"),
+            Self::Privacy => mark("Privacy"),
+            Self::Security => mark("Security"),
+            Self::Tor => "Tor",
+            Self::Discord => "Discord",
+            Self::Trakt => "Trakt",
+            Self::Data => mark("Data"),
+            Self::Updates => mark("Updates"),
+            Self::About => mark("About"),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        tr(self.label())
+    }
+}
+
 #[derive(Default)]
 pub struct Settings {
     section: Section,
+    pub finder: Finder,
     companion: super::studio::Page,
     taste: super::taste::Page,
     requests: super::requests::Page,
@@ -117,35 +172,43 @@ impl Settings {
         }
     }
 
+    /// The title and the search, side by side where there is room.
+    fn head(&mut self, ui: &mut Ui) {
+        const FIELD: f32 = 320.0;
+        let width = ui.available_width();
+        if width < 2.0 * FIELD {
+            page_title(ui, tr("Settings"));
+            self.finder.field(ui, width);
+            ui.add_space(4.0);
+            return;
+        }
+        ui.horizontal(|ui| {
+            page_title(ui, tr("Settings"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.finder.field(ui, FIELD);
+            });
+        });
+    }
+
     /// `decoder` describes what the last video used.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         let before = cx.cfg.clone();
         w::page(ui, "settings", |ui| {
-            page_title(ui, tr("Settings"));
+            self.head(ui);
             let before = self.section;
-            let tabs = [
-                (Section::Playback, tr("Playback")),
-                (Section::Server, tr("Server")),
-                (Section::Video, tr("Video & GPU")),
-                (Section::Audio, tr("Audio")),
-                (Section::Subtitles, tr("Subtitles")),
-                (Section::Interface, tr("Interface")),
-                (Section::Desktop, "Windows"),
-                (Section::Companion, tr("Pet Studio")),
-                (Section::Discovery, tr("Discovery")),
-                (Section::Requests, tr("Requests")),
-                (Section::Account, tr("Account")),
-                (Section::Privacy, tr("Privacy")),
-                (Section::Security, tr("Security")),
-                (Section::Tor, "Tor"),
-                (Section::Discord, "Discord"),
-                (Section::Trakt, "Trakt"),
-                (Section::Data, tr("Data")),
-                (Section::Updates, tr("Updates")),
-                (Section::About, tr("About")),
-            ];
+            let tabs = Section::ALL.map(|s| (s, s.name()));
             motion::tabs(ui, "settings", &mut self.section, &tabs);
             ui.set_max_width(ui.available_width().min(860.0));
+            if self.section != before {
+                self.finder = Finder::default();
+            }
+            if self.finder.is_open() {
+                ui.add_space(8.0);
+                match self.finder.results(ui) {
+                    Some(section) => self.section = section,
+                    None => return,
+                }
+            }
             // New content comes from the side its tab is on.
             let side = if self.section as u8 >= before as u8 {
                 1.0
@@ -202,7 +265,7 @@ impl Settings {
 
 /// A labelled row with its control on the right.
 pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
-    egui::Frame::NONE
+    let frame = egui::Frame::NONE
         .fill(theme::surface())
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(20, 10))
@@ -250,6 +313,14 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             let center = egui::Layout::right_to_left(egui::Align::Center);
             control(&mut ui.new_child(egui::UiBuilder::new().max_rect(right).layout(center)));
         });
+    mark_place(ui, title, frame.response.rect);
+}
+
+/// Above the settings of one kind.
+pub fn heading(ui: &mut Ui, text: &str) {
+    ui.add_space(10.0);
+    let r = ui.label(RichText::new(text).font(semibold(16.0)));
+    mark_place(ui, text, r.rect.expand2(egui::vec2(10.0, 4.0)));
 }
 
 pub fn switch(ui: &mut Ui, title: &str, hint: &str, value: &mut bool) {

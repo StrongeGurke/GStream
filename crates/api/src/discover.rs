@@ -5,7 +5,7 @@ use reqwest::{Method, Url, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::client::decode;
+use crate::client::{Client, decode};
 use crate::error::{Error, Result};
 use crate::net::{self, is_local};
 
@@ -308,9 +308,8 @@ impl Seerr {
         &self.cookies
     }
 
-    /// With the Jellyfin account, or with a local account of Seerr for an e-mail address. The
-    /// password is used once and not kept.
-    pub async fn sign_in(base: &str, user: &str, password: &str) -> Result<Self> {
+    /// Nobody is signed in yet.
+    async fn meet(base: &str) -> Result<Self> {
         let base = seerr_address(base).map_err(|e| Error::Playback(e.into()))?;
         let mut seerr = Self {
             base,
@@ -318,9 +317,47 @@ impl Seerr {
         };
         // Gives the CSRF cookie where that protection is on; failing only means it is off.
         let url = format!("{}/api/v1/status", seerr.base);
-        if let Ok(res) = net::request(Method::GET, &url).send().await {
+        if let Ok(res) = net::request_here(&url).send().await {
             seerr.cookies = merge("", &res.headers_all(header::SET_COOKIE));
         }
+        Ok(seerr)
+    }
+
+    /// As the user of `jellyfin`, without a password: Seerr asks Jellyfin for a Quick Connect code
+    /// and this session allows it. Seerr then has a sign-in of its own there, as after typing the
+    /// password, so only for an address the user agreed to.
+    pub async fn sign_in_with(base: &str, jellyfin: &Client) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct Code {
+            code: String,
+            secret: String,
+        }
+        const PATH: &str = "/auth/jellyfin/quickconnect";
+        let mut seerr = Self::meet(base).await?;
+        let begin = seerr.request(Method::POST, &format!("{PATH}/initiate"));
+        let res = begin.send().await?;
+        seerr.cookies = merge(&seerr.cookies, &res.headers_all(header::SET_COOKIE));
+        let Code { code, secret } = decode(&read(res, MAX_LIST).await?)?;
+        // Quick Connect codes are six digits. Nothing else is worth asking the server for.
+        if !(4..=12).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(Error::Unauthorized);
+        }
+        jellyfin.quick_connect_authorize(&code).await?;
+        let finish = seerr.request(Method::POST, &format!("{PATH}/authenticate"));
+        let res = finish.json(&json!({ "secret": secret })).send().await?;
+        let cookies = merge(&seerr.cookies, &res.headers_all(header::SET_COOKIE));
+        read(res, MAX_LIST).await?;
+        if !cookies.contains("connect.sid=") {
+            return Err(Error::Unauthorized);
+        }
+        seerr.cookies = cookies;
+        Ok(seerr)
+    }
+
+    /// With the Jellyfin account, or with a local account of Seerr for an e-mail address. The
+    /// password is used once and not kept.
+    pub async fn sign_in(base: &str, user: &str, password: &str) -> Result<Self> {
+        let mut seerr = Self::meet(base).await?;
         let jellyfin = (
             "jellyfin",
             json!({ "username": user, "password": password }),
@@ -461,7 +498,7 @@ impl Seerr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::tests::serve;
+    use crate::client::tests::{serve, serve_raw};
 
     #[tokio::test]
     async fn reads_the_popular_catalogue() {
@@ -591,5 +628,43 @@ mod tests {
         );
         assert!(seerr_address("http://seerr.example.com").is_err());
         assert!(seerr_address("https://user:pw@example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn signs_in_through_jellyfin_without_handing_out_its_token() {
+        let answer = |cookie: &str, body: &str| {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n{cookie}Connection: close\r\n\r\n{body}",
+                body.len()
+            )
+        };
+        let cookie = "Set-Cookie: connect.sid=mine; Path=/\r\n";
+        let code = r#"{"code":"123456","secret":"s3cret"}"#;
+        let (seerr, mut asked) = serve_raw(answer(cookie, code)).await;
+        let (jellyfin, mut allowed) = serve_raw(answer("", "")).await;
+        let device = crate::DeviceInfo {
+            name: "t".into(),
+            id: "t".into(),
+            version: "0",
+        };
+        let client = Client::new(&jellyfin, device.clone()).unwrap();
+        let client = client.with_session("jellyfin-token", "u1");
+        let session = Seerr::sign_in_with(&seerr, &client).await.unwrap();
+        assert_eq!(session.cookies(), "connect.sid=mine");
+        let allowed = allowed.recv().await.unwrap();
+        assert!(allowed.starts_with("POST /QuickConnect/Authorize?"));
+        assert!(allowed.contains("code=123456") && allowed.contains("jellyfin-token"));
+        for expected in ["status", "initiate", "authenticate"] {
+            let request = asked.recv().await.unwrap();
+            assert!(request.lines().next().unwrap().contains(expected));
+            assert!(!request.contains("jellyfin-token"));
+        }
+
+        // Something else than a code is never passed on.
+        let (odd, _o) = serve_raw(answer(cookie, r#"{"code":"1&userId=x","secret":"s"}"#)).await;
+        let (jellyfin, mut allowed) = serve_raw(answer("", "")).await;
+        let client = Client::new(&jellyfin, device).unwrap();
+        assert!(Seerr::sign_in_with(&odd, &client).await.is_err());
+        assert!(allowed.try_recv().is_err());
     }
 }

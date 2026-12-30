@@ -3,7 +3,7 @@
 use eframe::egui::{self, Key, RichText, Ui, vec2};
 use egui_phosphor::regular as icon;
 
-use super::settings::{row, select, switch};
+use super::settings::{heading, row, select, switch};
 use super::symbol;
 use super::widgets::{self as w, busy_pill, pill};
 use crate::cx::{Action, Cx};
@@ -149,11 +149,6 @@ impl Page {
             &mut s.clear_on_exit,
         );
     }
-}
-
-fn heading(ui: &mut Ui, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)));
 }
 
 fn wait_text(seconds: u64) -> String {
