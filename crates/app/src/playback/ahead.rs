@@ -246,19 +246,25 @@ impl Playback {
                 paused: true,
                 ..self.load_request(client, stream)
             };
+            let route = gstream_api::net::epoch();
             let options = cfg.player.clone();
             let ctx = self.rt.ctx.clone();
             let agent = format!("GStream/{}", env!("CARGO_PKG_VERSION"));
             // Starting an engine takes a moment, which nobody should notice.
             self.ahead.spare = self.rt.load(async move {
+                // When Tor is switched on meanwhile, the address belongs to the old way.
+                let same_way = move || gstream_api::net::epoch() == route;
                 let start = move || {
                     let p = Player::new(None, &options, &agent, move || ctx.request_repaint())
                         .map_err(|e| gstream_api::Error::Playback(e.to_string()))?;
                     p.set_volume(0.0);
+                    if !same_way() {
+                        return Err(gstream_api::Error::Interrupted);
+                    }
                     p.load(&request);
                     // It says when the song is open.
                     let end = Instant::now() + Duration::from_secs(20);
-                    while Instant::now() < end {
+                    while Instant::now() < end && same_way() {
                         match p.poll() {
                             Some(Event::Loaded) => return Ok(p),
                             Some(Event::Ended(EndReason::Error(_))) => break,

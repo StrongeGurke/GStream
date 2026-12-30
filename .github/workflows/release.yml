@@ -21,7 +21,7 @@ jobs:
           save-if: false
       - run: cargo test --workspace --locked
 
-  # Runs the code of the repository and of every dependency, so it gets no secret.
+  # Runs the code of the repository and of every dependency, so it gets no key or token.
   build:
     runs-on: windows-latest
     steps:
@@ -39,6 +39,15 @@ jobs:
         with:
           shared-key: release
           save-if: false
+      # Pictures that may only be passed on inside of GStream.exe. Not a credential.
+      - run: ./scripts/ci-cats.sh --needed
+        shell: bash
+        env:
+          PET_CATS_1: ${{ secrets.PET_CATS_1 }}
+          PET_CATS_2: ${{ secrets.PET_CATS_2 }}
+          PET_CATS_3: ${{ secrets.PET_CATS_3 }}
+          PET_CATS_4: ${{ secrets.PET_CATS_4 }}
+          PET_CATS_5: ${{ secrets.PET_CATS_5 }}
       - run: cargo build --release -p gstream --locked
       - run: ./scripts/fetch-mpv.ps1
         shell: pwsh

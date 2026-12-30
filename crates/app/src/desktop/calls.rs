@@ -103,7 +103,7 @@ async fn serve(name: String, tx: Sender<Call>, wake: impl Fn()) -> std::io::Resu
         server.connect().await?;
         let next = options(false).create(&name)?;
         let mut client = std::mem::replace(&mut server, next);
-        let mut buf = vec![0; LONGEST + 1];
+        let mut buf = [0; LONGEST + 1];
         let mut len = 0;
         // Whoever connects and says nothing must not block the others for long.
         let read = async {

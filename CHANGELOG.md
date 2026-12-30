@@ -1,5 +1,40 @@
 # Changelog
 
+## 3.0.0
+
+**Pets are real pixel art now**
+- Three cats with 56 animations each, and Poring. They walk, run, sleep, wash, meow, eat, jump, hiss when shaken, and sit down before they lie down
+- **Pet Studio** (Settings): watch every animation, try a pet before you take it, choose what it does on its own, size, speed and effects
+- Add packs of your own and remove them. The format is in [docs/PETS.md](docs/PETS.md)
+- Poring comes along when you choose **Play together**
+- The drawn animals, their coats and accessories are gone. Your choice becomes the closest new pet
+
+**Discover**
+- Suggestions follow what you watch, like and mark as favorite, worked out on your PC. New rows: new in your library, more with people you like, hidden gems, requested
+- Right-click a title → **Suggestions**: more or less like this, not interested, hide, already watched, hide a genre. With undo
+- A **Discover** page with filters for genre, decade, resolution, HDR, audio language, watched and availability
+- Every title from outside says whether it is in your library, comes through Gelato, was requested or can be
+- Choose and order the rows of the home page under **Settings › Discovery**
+
+**Search**
+- Your library, Gelato and Seerr in one search. Every title once, each source as soon as it answers
+- Stremio's public catalogue can join in, off by default
+
+**Player**
+- Titles with several versions: GStream picks the one that suits your screen, graphics card, languages and connection, and says why
+- Two subtitles of any kind, pictures (PGS, VobSub) included, with their own delay, size and distance
+- Playback info with more details, which tells unknown from zero, and a report to save
+- A version picked on the page of an episode is the one that plays
+
+**Music**
+- Songs follow each other without a gap
+- Optional fade between songs, 1 to 12 seconds
+
+**Windows**
+- Menu of the taskbar button with titles to go on with
+- Xbox and PlayStation controllers
+- Optional notifications for updates, arrived requests and new titles
+
 ## 2.1.0
 
 **Gelato and Seerr are optional**

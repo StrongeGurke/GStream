@@ -10,6 +10,8 @@ GStream itself is released under the [MIT License](LICENSE). It ships with:
 | **Arti** | MIT or Apache 2.0 | [The Tor Project](https://gitlab.torproject.org/tpo/core/arti), Tor client in Rust |
 | **AWS-LC** | ISC, Apache 2.0, MIT and BSD 3-Clause | [aws/aws-lc](https://github.com/aws/aws-lc), cryptography for TLS, through `aws-lc-rs` |
 | **SQLite** | public domain | [sqlite.org](https://sqlite.org), used by Arti, through `rusqlite` |
+| **Pixel Cats**, the pets | Free for use in projects, commercial ones too; the pictures may not be passed on as files | [Last tick](https://last-tick.itch.io/animated-pixel-cats-64x64). Only inside of `GStream.exe`, not in this repository and not under its MIT License |
+| **Poring**, a pet | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | “[Poring](https://gbzoid.itch.io/poring)” © 2021 by Gbzoid, frames arranged on one sheet. Fan art of a character from Ragnarok Online |
 | **Rust libraries** | mostly MIT and Apache 2.0 | full list with license texts in `licenses/rust-crates.txt` of every release |
 
 libmpv is loaded at run time from the separate file `libmpv-2.dll` next to `GStream.exe`. You can replace
@@ -17,4 +19,4 @@ it with your own compatible build, as the LGPL intends. The exact archive used f
 checksum, is pinned in [`scripts/fetch-mpv.ps1`](scripts/fetch-mpv.ps1). The license texts are in the
 `licenses` folder.
 
-GStream is an independent project. It is not affiliated with or endorsed by the Jellyfin project, the Tor Project or Discord.
+GStream is an independent project. It is not affiliated with or endorsed by the Jellyfin project, the Tor Project, Discord or Gravity.

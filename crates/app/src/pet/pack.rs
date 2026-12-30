@@ -654,7 +654,7 @@ fn arrange(m: &Manifest, sheet: &image::RgbaImage) -> Atlas {
     let height = y + row + GAP;
     let mut out = vec![Color32::TRANSPARENT; (width * height) as usize];
     for ((size, pixels), at) in &known {
-        for (i, p) in pixels.chunks_exact(4).enumerate() {
+        for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
             let (px, py) = (i as u32 % size[0], i as u32 / size[0]);
             out[((at[1] + py) * width + at[0] + px) as usize] =
                 Color32::from_rgba_unmultiplied(p[0], p[1], p[2], p[3]);
@@ -853,7 +853,7 @@ mod tests {
                 let files = p.origin.files().unwrap();
                 let sheet = decode(&files[&pet.sheet]).unwrap();
                 let atlas = atlas(p, &pet.id).unwrap();
-                let [w, h] = atlas.image.size();
+                let [w, h] = atlas.image.resolution();
                 // Much smaller than the sheet, and every frame looks as it was drawn.
                 assert!(
                     w * h * 3 < (sheet.width() * sheet.height()) as usize,

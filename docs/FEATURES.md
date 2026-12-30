@@ -5,17 +5,17 @@ State of the current code, compared with the official Jellyfin web client and th
 | Area | Works | Missing or limited |
 | --- | --- | --- |
 | Accounts | Password, Quick Connect, several servers and accounts, password and picture, language and subtitle preferences | Display preferences of the web client |
-| Video | Direct play, remux and transcoding by permission, versions, chapters, timeline previews, media segments, next episode, speed, section repeat, picture saving, sleep timer | Disc folders need a converting server |
+| Video | Direct play, remux and transcoding by permission, choice of the best version with reasons, chapters, timeline previews, media segments, next episode, speed, section repeat, picture saving, sleep timer | Disc folders need a converting server |
 | Troubleshooting | Playback recovery, server analysis for every account, playback info. Files relayed by TorBoxfin and Protonfin | |
 | Audio | Track choice, output device, exclusive mode, passthrough, downmix, loudness, ten band equalizer with preamp and own presets, delay | No equalizer with passthrough |
-| Subtitles | Embedded and external, second track, style, delay, search and download through the server | Image subtitles can't be the second track. No teletext, the engine has no decoder for it |
+| Subtitles | Embedded and external, a second track at the top with its own delay, size and distance, text and pictures (PGS, VobSub) in any mix, style, search and download through the server | Pictures keep their font and color. No teletext, the engine has no decoder for it |
 | Library | Movies, shows, collections, playlists, people, genres, favorites, recommendations, history, statistics, filters, sorting | Editing metadata other than that of collections, deleting media. Name, description, order and picture of a collection need an administrator, that is a rule of the server |
-| Music | Queue, shuffle, repeat, lyrics, instant mix, continues with similar music | Crossfade |
+| Music | Queue, shuffle, repeat, lyrics, instant mix, continues with similar music, gapless, crossfade | No crossfade with passthrough or exclusive mode. Between different sample formats Windows may open the output again |
 | Books | EPUB, PDF, CBZ, CBR, audiobooks, position shared with the web client | CB7, MOBI. PDF without search and outline. PDF and CBR with a password, CBR in several parts or with RAR 7 compression. Reading needs the download permission |
 | Photos | Viewer, zoom, slideshow, videos | |
 | Live TV | Channels, guide, recordings, timers, deinterlacing | Not tested with a real tuner |
 | Together | SyncPlay with named groups and one-click joining into what the group watches, remote control in both directions, volume, messages | Renaming only while alone in the group, the server has no command for it |
-| Windows | Media controls, taskbar progress, picture-in-picture, reduced motion and text size | Jump list |
+| Windows | Media controls, taskbar progress and menu, controllers, optional notifications, picture-in-picture, reduced motion and text size | No code signature yet |
 | Tor mode | One switch for everything GStream loads, playback included. Kill switch, check of the real exit, new route, onion addresses | Servers in the home network can't be reached through Tor. Slow start of films. No bridges, so it doesn't work where Tor is blocked |
 | Updates | Inside the app: check, signature and checksum, installation, restart, return to the old version if it fails. Version history | Versions up to 0.4.0 need the installer once. Only complete packages, about the size of the portable zip |
 | Trakt | Through the plugin of the server: connect, scrobbling, sync, libraries, schedule, ratings, recommendations | Everything but ratings and recommendations needs an administrator. No lists, comments or check-ins, the plugin has none |
@@ -29,13 +29,25 @@ plugins that change the web interface, which no native client can run · deletin
 
 - **App lock and protection:** PIN, only encrypted connections, hidden from screen capture, sign-out and clean-up on exit.
 - **Themes:** AMOLED (default), Nekora and Biscuit. Colors come from one palette in `theme.rs`.
-- **Pet:** each theme has its own (jellyfish, cat, puppy), or cat, bunny, dog, fox, panda or jellyfish, drawn by the app with light and shade, no images. Carried and thrown with physics. Customization, naps, dancing to music, reactions, shortcuts and status, all without
-  network. Draws a few frames every few seconds while awake and none while asleep or with reduced motion.
+- **Pet:** three cats and Poring from sprite packs ([PETS.md](PETS.md)), more can be added. Each theme has its own, or pick one. Carried and
+  thrown with physics, naps, dancing to music, reactions, shortcuts and status, all without network. A repaint only when the next frame is
+  due: about one per second on average while awake, none once it sleeps, is hidden or motion is reduced.
 - **Assistant (optional, off):** a server with the OpenAI chat protocol (`/chat/completions`), on this PC or online over
   HTTPS, or an `.exe` that reads the question and prints the answer. One question at a time, no history, no control of the app.
   Keys are in the Windows Credential Manager, bound to the address. Tested with a stand-in model, not with a real service.
 - **Report a problem:** category, text and optional cleaned diagnostics, all shown first. Opens a GitHub issue form,
   Telegram, Signal or a mail; GStream sends nothing itself.
+
+## Discover
+
+- **Suggestions** come from genres, people and decades of what you watched, favorites and what you said about titles ([how](decisions/0012-taste.md)).
+  They are worked out on the PC and can be switched off. Opinions are kept by server and account in the settings file.
+- **Rows** can be chosen and ordered. Empty ones disappear. No title is in two personal rows.
+- **Availability:** in the library, through Gelato, available, partly there, on its way, requested, can be requested, not available. Without
+  a sure answer nothing is shown. The list of what the server has is loaded once and again after 20 minutes or a change.
+- **Filters:** HDR is looked up in the 600 best rated matches, as the server has no filter for it. Resolution, HDR and languages leave
+  titles from elsewhere out, because nobody knows them.
+- **Search:** the server first, Seerr and the public catalogue (off by default) after a short pause. A new term ends the old requests.
 
 ## Streaming and requests
 
@@ -156,4 +168,7 @@ reached the stand-in directly.
 **Symbols:** `scripts/symbols.py` measures on screenshots how far each symbol is from its center. All pages at 100, 125, 150 and
 175 % interface scale stay within about one pixel. The Windows display setting itself wasn't changed, it leads to the same factor.
 
-**Not tested:** a real Trakt account, an update from a real GitHub release and of a copy made by the installer, how Discord shows the status on a real profile, Tor in networks that block it, AMD and Intel graphics, HDR displays, a real tuner, real TorBox and Proton Drive accounts.
+**3.0:** taste, filters and search with a real Jellyfin and Gelato, Seerr as a stand-in. Two PGS subtitles at once in the running player, VobSub and
+text in the engine alone. Gapless on samples, gapless and fading with a real server. What needs hardware is in [TESTING.md](TESTING.md).
+
+**Not tested:** controllers, notifications of Windows, a real Seerr, a real Trakt account, an update from a real GitHub release and of a copy made by the installer, how Discord shows the status on a real profile, Tor in networks that block it, AMD and Intel graphics, HDR displays, a real tuner, real TorBox and Proton Drive accounts.

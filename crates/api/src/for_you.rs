@@ -199,10 +199,13 @@ impl Client {
         best.min_rating = Some(7);
         let mut played = query("Movie", SortBy::DatePlayed, HISTORY);
         played.played = Some(true);
+        // Nobody is compared with these, so their cast isn't needed.
+        let mut latest = query("Movie,Series", SortBy::DateAdded, 100);
+        latest.fields = "Genres,PrimaryImageAspectRatio,ProviderIds";
         let (mine, best, added, again) = tokio::join!(
             self.list_of(favourites),
             self.list_of(best),
-            self.list_of(query("Movie,Series", SortBy::DateAdded, 100)),
+            self.list_of(latest),
             self.list_of(played),
         );
         // One failed list leaves the others.

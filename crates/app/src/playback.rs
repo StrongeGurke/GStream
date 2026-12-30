@@ -260,9 +260,8 @@ impl Playback {
             self.set_property(name, value);
         }
         let mut c = self.current_for(client, &item, start);
-        // The detail page leaves only the version the user picked.
-        if let [only] = &item.media_sources[..] {
-            c.stream.source.id.clone_from(&only.id);
+        if let Some(id) = &item.picked {
+            c.stream.source.id.clone_from(id);
             c.picked = true;
         }
         self.current = Some(c);

@@ -119,6 +119,8 @@ pub struct App {
     jump_titles: Load<[Vec<Item>; 3]>,
     /// Epoch and account the titles belong to, and when they were asked for.
     jump_for: Option<(u64, String, Instant)>,
+    /// Whether there is a PIN, and when that was looked up.
+    pin: Option<(Instant, bool)>,
     toasts: Toasts,
     pads: Pads,
     #[cfg(debug_assertions)]
@@ -228,6 +230,7 @@ impl App {
             jump: Default::default(),
             jump_titles: Load::Idle,
             jump_for: None,
+            pin: None,
             toasts: Default::default(),
             pads: Default::default(),
             leaving: false,
@@ -354,6 +357,9 @@ impl App {
     }
 
     fn ask_login(&mut self, error: Option<String>) {
+        // Nothing of who was signed in stays on the taskbar.
+        self.jump.show(jump::menu(false, &[], &[], &[]));
+        (self.jump_for, self.jump_titles) = (None, Load::Idle);
         self.pet = Default::default();
         if let Gate::In(s) = &self.gate {
             self.pb.stop(&s.client);
@@ -1119,7 +1125,16 @@ impl App {
     fn jump_list(&mut self, session: &Session) {
         const REST: Duration = Duration::from_secs(60);
         let account = self.cfg.account_key();
-        let titles = self.cfg.desktop.jump_titles && self.cfg.show_titles;
+        // Whoever locks GStream doesn't want its titles beside the lock. Asked every few seconds, as
+        // a PIN can be set at any time.
+        if self
+            .pin
+            .is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(5))
+        {
+            self.pin = Some((Instant::now(), crate::lock::has_pin()));
+        }
+        let open = self.pin.is_some_and(|(_, pin)| !pin);
+        let titles = self.cfg.desktop.jump_titles && self.cfg.show_titles && open;
         if !titles {
             if self.jump_for.take().is_some() || self.jump.is_new() {
                 self.jump.show(jump::menu(false, &[], &[], &[]));
@@ -1146,10 +1161,8 @@ impl App {
             self.jump_titles = self.rt.fetch(async move { c.lately().await });
         }
         if let Some(Ok([resume, recent, favorites])) = self.jump_titles.take() {
-            // Whoever locks GStream doesn't want its titles beside the lock.
-            let open = !crate::lock::has_pin();
             self.jump
-                .show(jump::menu(open, &resume, &recent, &favorites));
+                .show(jump::menu(true, &resume, &recent, &favorites));
         }
     }
 

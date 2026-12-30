@@ -48,3 +48,20 @@ deployments**) before signing and publishing.
 
 Besides the versioned setup, a release carries it as `GStream-setup-x64.exe`: the README links to that name and
 `install.ps1` downloads it.
+
+The release build needs the secrets `PET_CATS_1` to `PET_CATS_5` with the cats' pictures ([PETS.md](PETS.md)) and stops
+without them.
+
+## Code signing (Authenticode)
+
+Not done yet: it needs a certificate that only the publisher can get, with a check of their identity. Windows SmartScreen warns
+until then. What is prepared:
+
+- `./scripts/package.ps1 -Sign THUMBPRINT` signs `GStream.exe` and the installer with a certificate from the Windows
+  certificate store, with a timestamp. `GSTREAM_SIGN_THUMBPRINT` does the same. Needs `signtool` from the Windows SDK.
+- Without a thumbprint nothing changes. The Ed25519 signature of updates is independent of it and stays.
+
+Since 2023 the keys of such certificates must be in hardware or a cloud service, so a file with a key in a GitHub secret isn't
+possible. For GitHub's builds that means a cloud signer (for example Azure Trusted Signing, or SignPath for open source projects) in a job
+of its own between `build` and `publish`, as `build` runs foreign code and must not reach a signing service. The checksums have to be
+made after signing. Add that job once there is an account; it can't be tested before.

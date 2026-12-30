@@ -539,10 +539,8 @@ impl Detail {
         let resume = from_ticks(data.playback_position_ticks);
         let play = |from_start, shuffle| {
             let mut item = item.clone();
-            // Only the picked version is left, which is what playback takes then.
-            if let Some(n) = self.version.filter(|n| *n < item.media_sources.len()) {
-                item.media_sources = vec![item.media_sources.swap_remove(n)];
-            }
+            let picked = self.version.and_then(|n| item.media_sources.get(n));
+            item.picked = picked.map(|s| s.id.clone());
             Action::Play {
                 item,
                 from_start,
