@@ -7,7 +7,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use gstream_api::discover::Title;
-use gstream_api::models::{Item, Kind, Recommendation, SyncGroup};
+use gstream_api::models::{Item, ItemList, Kind, Recommendation, SyncGroup};
 use gstream_api::taste::Feedback;
 use gstream_api::{Error, ForYou};
 
@@ -16,6 +16,7 @@ use super::widgets::{Art, carousel, failed, layout, pill, runtime, shadowed, spi
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::discover::Shelves;
 use crate::discovery::RowKind;
+use crate::pins::Pin;
 use crate::task::Load;
 use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
@@ -23,10 +24,16 @@ const ROTATE: f64 = 10.0;
 /// How long popular titles stay popular.
 const SHELVES_FRESH: Duration = Duration::from_secs(6 * 3600);
 /// Suggestions take a dozen requests, so not after every episode in a row.
+const PINNED_RETRY: Duration = Duration::from_secs(30);
 const SUGGEST_REST: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 pub struct Home {
+    /// Saved views with what they found.
+    pinned: Vec<(Pin, Load<ItemList>, Vec<Item>)>,
+    asked: Option<u64>,
+    /// When one of them couldn't be loaded.
+    pinned_failed: Option<std::time::Instant>,
     spotlight: Load<Vec<Item>>,
     resume: Load<Vec<Item>>,
     next_up: Load<Vec<Item>>,
@@ -99,6 +106,9 @@ impl Home {
         let said = cx.cfg.feedback();
         let items = |list: &mut Vec<Item>| list.retain(|i| said.allows_item(i));
         sift_mine(&mut self.mine, &said);
+        for (_, _, list) in &mut self.pinned {
+            items(list);
+        }
         self.server = self.recommended.ready().cloned().unwrap_or_default();
         for r in &mut self.server {
             items(&mut r.items);
@@ -108,6 +118,49 @@ impl Home {
         // Requests stay: asking for something says enough.
         for list in [&mut s.top, &mut s.movies, &mut s.series, &mut s.soon] {
             list.retain(|t| said.allows_title(t));
+        }
+    }
+
+    /// The saved views of this account: asked again after a change of the server or of the list.
+    fn pinned_rows(&mut self, cx: &Cx) {
+        let account = cx.cfg.account_key();
+        let wanted: Vec<&Pin> = (cx.cfg.pins.iter())
+            .filter(|p| p.account == account && cx.cfg.home.shows(RowKind::Pinned))
+            .collect();
+        let same = wanted.iter().copied().eq(self.pinned.iter().map(|p| &p.0));
+        // A row that couldn't be loaded is asked for again when somebody is on the page a while
+        // later. No clock for it: an idle app stays idle.
+        let again = self
+            .pinned_failed
+            .is_some_and(|t| t.elapsed() > PINNED_RETRY);
+        if !same || again || self.asked != Some(cx.epoch) {
+            self.pinned_failed = None;
+            let mut old = std::mem::take(&mut self.pinned);
+            for pin in wanted {
+                let client = cx.client.clone();
+                let query = pin.filter.query();
+                let load = cx.rt.fetch(async move { client.items(&query).await });
+                // What is there stays until the answer is in, so the page doesn't blink.
+                let items = (old.iter_mut())
+                    .find(|p| p.0 == *pin)
+                    .map_or_else(Vec::new, |p| std::mem::take(&mut p.2));
+                self.pinned.push((pin.clone(), load, items));
+            }
+            self.asked = Some(cx.epoch);
+        }
+        let said = cx.cfg.feedback();
+        for (pin, load, items) in &mut self.pinned {
+            match load.take() {
+                Some(Ok(list)) => {
+                    *items = list.items;
+                    items.retain(|i| said.allows_item(i));
+                }
+                Some(Err(e)) => {
+                    log::warn!("no saved view of {}: {e}", pin.filter.kinds);
+                    self.pinned_failed = Some(std::time::Instant::now());
+                }
+                None => {}
+            }
         }
     }
 
@@ -148,7 +201,10 @@ impl Home {
         if self.epoch.is_some() && self.taste != Some(taste) {
             self.sift(cx);
             self.suggest(cx);
+            // What was hidden from the saved views may be wanted again: ask once more.
+            self.asked = None;
         }
+        self.pinned_rows(cx);
         self.taste = Some(taste);
         self.epoch = Some(cx.epoch);
         if let Some(done) = self.for_you.take() {
@@ -271,6 +327,16 @@ impl Home {
             RowKind::Gems => own(ui, cx, &mine.gems),
             RowKind::Best => own(ui, cx, &mine.best),
             RowKind::Again => own(ui, cx, &mine.again),
+            RowKind::Pinned => {
+                for (pin, _, items) in &self.pinned {
+                    let art = match pin.filter.kinds.as_str() {
+                        "MusicAlbum" | "MusicArtist" | "Audio" | "Playlist" | "Photo"
+                        | "Photo,Video" => Art::Square,
+                        _ => Art::Poster,
+                    };
+                    carousel(ui, cx, &pin.name, items, art);
+                }
+            }
             RowKind::Server => {
                 for r in &self.server {
                     if let Some(title) = reason(r) {

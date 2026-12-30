@@ -235,6 +235,7 @@ impl Page {
         );
         heading(ui, tr("Rows of the home page"));
         rows(ui, &mut cx.cfg.home, cx.cfg.discovery.personal);
+        saved(ui, cx);
         self.genres(ui, cx);
         self.said(ui, cx);
     }
@@ -321,6 +322,33 @@ impl Page {
 
 fn quiet(ui: &mut Ui, text: &str) {
     w::wrapped(ui, text, regular(13.0), theme::muted());
+}
+
+/// The saved views of this account, with a way to drop them.
+fn saved(ui: &mut Ui, cx: &mut Cx) {
+    let account = cx.cfg.account_key();
+    let mine: Vec<(usize, String)> = (cx.cfg.pins.iter().enumerate())
+        .filter(|(_, p)| p.account == account)
+        .map(|(n, p)| (n, p.name.clone()))
+        .collect();
+    if mine.is_empty() {
+        return;
+    }
+    heading(ui, tr("Your saved views"));
+    let mut gone = None;
+    for (n, name) in mine {
+        ui.push_id(n, |ui| {
+            row(ui, &name, "", |ui| {
+                let tip = tr_with("Remove {name}", &[("name", &name)]);
+                if w::round(ui, icon::X, &tip, 30.0, false).clicked() {
+                    gone = Some(n);
+                }
+            });
+        });
+    }
+    if let Some(n) = gone {
+        cx.cfg.pins.remove(n);
+    }
 }
 
 fn rows(ui: &mut Ui, home: &mut Home, personal: bool) {

@@ -23,6 +23,7 @@ mod images;
 mod local;
 mod lock;
 mod pet;
+mod pins;
 mod playback;
 mod presence;
 mod recovery;

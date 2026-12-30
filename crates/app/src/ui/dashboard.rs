@@ -153,7 +153,7 @@ impl Island {
             .map(|a| a.server_name.clone())
             .unwrap_or_default();
         let mut head = ui.new_child(UiBuilder::new().id_salt("who").max_rect(rect));
-        rise(&mut head, t, 0, |ui| {
+        rise(&mut head, t, 4, |ui| {
             let p = ui.painter();
             let room = rect.width() - 72.0 - 84.0;
             let name = layout(p, &cx.me.name, theme::display(19.0), theme::text(), room, 1);
@@ -443,7 +443,7 @@ impl Island {
     }
 
     pub(super) fn libraries(&mut self, ui: &mut Ui, cx: &mut Cx, t: f32) {
-        self.header(ui, "Libraries");
+        self.header(ui, tr("Libraries"));
         let height = (ui.ctx().content_rect().height() - 220.0).clamp(120.0, 420.0);
         let views = cx.views.to_vec();
         ScrollArea::vertical()
@@ -683,6 +683,7 @@ impl Island {
     }
 
     pub fn close(&mut self) {
+        self.return_focus = self.panel.is_some() && std::mem::take(&mut self.opened_by_key);
         self.panel = None;
         self.from_profile = false;
     }
@@ -692,6 +693,8 @@ impl Island {
         self.from_profile = false;
         self.quick = false;
         self.by_key = ctx.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space));
+        self.opened_by_key = self.by_key;
+        self.return_focus = false;
     }
 
     /// Opens a tool that needs a few controls and no page of its own.

@@ -43,6 +43,7 @@ plugins that change the web interface, which no native client can run · deletin
 
 - **Suggestions** come from genres, people and decades of what you watched, favorites and what you said about titles ([how](decisions/0012-taste.md)).
   They are worked out on the PC and can be switched off. Opinions are kept by server and account in the settings file.
+- **Saved views:** a filtered or newly sorted library view can be kept as a row (up to 12 per account). The row asks the server again when the library changes.
 - **Rows** can be chosen and ordered. Empty ones disappear. No title is in two personal rows.
 - **Availability:** in the library, through Gelato, available, partly there, on its way, requested, can be requested, not available. Without
   a sure answer nothing is shown. The list of what the server has is loaded once and again after 20 minutes or a change.

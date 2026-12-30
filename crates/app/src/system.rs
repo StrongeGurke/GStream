@@ -78,6 +78,18 @@ pub fn efficiency(on: bool) {
     };
 }
 
+/// Time of day in seconds since midnight, as the clock of Windows shows it.
+pub fn time_of_day() -> u32 {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: fills the structure it is given, which is all of its output.
+    let t = unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        t
+    };
+    u32::from(t.wHour) * 3600 + u32::from(t.wMinute) * 60 + u32::from(t.wSecond)
+}
+
 /// Language of the Windows interface, like `de-DE`.
 pub fn language() -> String {
     use windows_sys::Win32::Globalization::{

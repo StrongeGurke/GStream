@@ -305,12 +305,15 @@ impl Spring {
 
     /// Advances towards `target`; returns true while still moving.
     pub fn step(&mut self, target: f32, dt: f32) -> bool {
-        const STIFFNESS: f32 = 420.0;
-        const DAMPING: f32 = 33.0;
+        self.step_with(target, dt, 420.0, 33.0)
+    }
+
+    /// The same, with a spring of its own stiffness and damping.
+    pub fn step_with(&mut self, target: f32, dt: f32, stiffness: f32, damping: f32) -> bool {
         let mut left = dt.min(0.1);
         while left > 0.0 {
             let h = left.min(1.0 / 240.0);
-            self.vel += (STIFFNESS * (target - self.pos) - DAMPING * self.vel) * h;
+            self.vel += (stiffness * (target - self.pos) - damping * self.vel) * h;
             self.pos += self.vel * h;
             left -= h;
         }

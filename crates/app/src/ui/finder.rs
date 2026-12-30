@@ -59,7 +59,7 @@ impl Entry {
 }
 
 #[rustfmt::skip]
-const ENTRIES: [Entry; 198] = [
+const ENTRIES: [Entry; 199] = [
     at(Section::Playback, "", "", "play wiedergabe lecture reproducción"),
     at(Section::Playback, mark("Streaming quality"), mark("“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert."), "bitrate bandbreite bandwidth mbit débit velocidad auflösung resolution transcode transkodieren"),
     at(Section::Playback, mark("Choose the best version"), mark("When a title has several files, GStream compares them with your screen, graphics card, languages and connection. The menu of the player says why, and you can always pick another one."), "auto version datei file fichier archivo 4k remux quelle source").under("Streaming quality"),
@@ -170,6 +170,7 @@ const ENTRIES: [Entry; 198] = [
     at(Section::Discovery, mark("Popular titles without Seerr"), mark("Loads the lists of popular films and series from Stremio's public catalogue (cinemeta). It learns your IP address, nothing about you."), "trending cinemeta stremio beliebt populaire"),
     at(Section::Discovery, mark("Search the public catalogue too"), mark("Off by default: what you type in the search then also goes to Stremio's public catalogue. Your library and history never do."), "suche cinemeta stremio recherche búsqueda"),
     at(Section::Discovery, mark("Rows of the home page"), "", "startseite home reihen order reihenfolge accueil inicio sort sortieren"),
+    at(Section::Discovery, mark("Your saved views"), "", "gespeicherte ansichten reihen pin startseite home vues vistas"),
     at(Section::Discovery, mark("Hidden genres"), "", "genre ausblenden block blockieren"),
     at(Section::Discovery, mark("What you said about titles"), "", "like dislike gefällt bewertung feedback"),
     at(Section::Discovery, mark("Forget everything"), mark("Opinions and hidden genres of this account. What you watched stays on your server."), "reset löschen zurücksetzen delete"),

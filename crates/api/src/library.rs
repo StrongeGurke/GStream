@@ -10,8 +10,9 @@ use crate::models::*;
 const LIST_FIELDS: &str = "PrimaryImageAspectRatio,ChildCount,ProviderIds";
 const DETAIL_KINDS: &str = "Primary,Backdrop,Thumb,Logo";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SortBy {
+    #[default]
     Name,
     DateAdded,
     ReleaseDate,

@@ -499,6 +499,8 @@ impl Session {
         self.catalogue.tick(&self.client, env.rt, self.epoch);
         if self.shown != page.id {
             self.shown = page.id;
+            // Whoever leaves a page doesn't wait for it any more.
+            crate::ui::poring::forget(ui.ctx());
             // Deeper pages come from the right, going back reveals the previous one from the left.
             let depth = self.pages.len();
             self.shown_from = match depth.cmp(&self.depth) {

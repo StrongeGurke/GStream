@@ -5,8 +5,8 @@
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{
-    Color32, Context, Id, LayerId, Order, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2,
-    vec2,
+    Color32, Context, Event, Id, LayerId, Order, Painter, Pos2, Rect, TextureHandle,
+    TextureOptions, Vec2, vec2,
 };
 
 use super::motion;
@@ -14,6 +14,8 @@ use super::sprite::{self, Place};
 use crate::pet::pack::{self, Atlas, Origin, Pack};
 use crate::theme::{self, alpha};
 
+/// How long it has to be there before it pops.
+const SEEN: f32 = 0.35;
 /// Its own colour, for bubbles and drops.
 const JELLY: Color32 = Color32::from_rgb(255, 146, 164);
 /// It moves in steps like this, which suits its few pictures and costs little.
@@ -183,6 +185,13 @@ fn seen() -> Id {
     Id::unique("poring-seen")
 }
 
+/// Drops the splash that is still to come: the wait ended without what it was for.
+pub fn forget(ctx: &Context) {
+    ctx.data_mut(|d| {
+        d.remove::<Seen>(seen());
+    });
+}
+
 /// Poring with its feet at `feet`, `since` seconds after the wait became worth showing.
 pub fn wait(p: &Painter, feet: Pos2, percent: u32, since: f32) {
     let ctx = p.ctx();
@@ -192,7 +201,9 @@ pub fn wait(p: &Painter, feet: Pos2, percent: u32, since: f32) {
         return;
     }
     let come = theme::ease_out(since / 0.25);
-    if draw(p, feet, scale, since, come) && come > 0.9 {
+    // Only what was on the screen long enough to be seen says goodbye. The wait may be older
+    // than that: in a small window there is no room for it.
+    if draw(p, feet, scale, since, come) && on_screen(ctx) >= SEEN {
         let now = Seen {
             feet: feet + vec2(scene(since).2 * scale, 0.0),
             scale,
@@ -202,6 +213,18 @@ pub fn wait(p: &Painter, feet: Pos2, percent: u32, since: f32) {
         ctx.data_mut(|d| d.insert_temp(seen(), now));
     }
     ctx.request_repaint_after_secs(STEP);
+}
+
+/// Seconds for which it has been drawn without a break.
+fn on_screen(ctx: &Context) -> f32 {
+    let id = Id::unique("poring-first");
+    let (now, frame) = (ctx.input(|i| i.time), ctx.cumulative_frame_nr());
+    let first = ctx
+        .data(|d| d.get_temp::<(f64, u64)>(id))
+        .filter(|(_, last)| frame <= last + 1)
+        .map_or(now, |(first, _)| first);
+    ctx.data_mut(|d| d.insert_temp(id, (first, frame)));
+    (now - first) as f32
 }
 
 /// A small one that only wobbles where it stands, for the island.
@@ -218,16 +241,31 @@ pub fn beside(p: &Painter, feet: Pos2, since: f32) {
 /// little splash.
 pub fn farewell(ctx: &Context) {
     const TIME: f64 = 0.45;
+    let frame = ctx.cumulative_frame_nr();
+    // What disappears right after a click or a key was left, not loaded.
+    let touched = Id::unique("poring-touched");
+    let input = ctx.input(|i| {
+        i.pointer.any_pressed()
+            || i.pointer.any_released()
+            || i.events
+                .iter()
+                .any(|e| matches!(e, Event::Key { pressed: true, .. }))
+    });
+    if input {
+        ctx.data_mut(|d| d.insert_temp(touched, frame));
+    }
     let Some(mut s) = ctx.data(|d| d.get_temp::<Seen>(seen())) else {
         return;
     };
-    let frame = ctx.cumulative_frame_nr();
     if s.gone.is_none() {
         if frame <= s.frame {
             return;
         }
         // Too long ago: nobody would know what this belongs to.
-        if frame > s.frame + 1 || motion::still() {
+        let left = ctx
+            .data(|d| d.get_temp::<u64>(touched))
+            .is_some_and(|at| frame <= at + 1);
+        if frame > s.frame + 1 || left || motion::still() {
             ctx.data_mut(|d| d.remove::<Seen>(seen()));
             return;
         }
@@ -318,5 +356,66 @@ mod tests {
         }
         assert!(delay > std::time::Duration::from_secs(1));
         assert!(ctx.data(|d| d.get_temp::<Seen>(seen())).is_none());
+    }
+
+    /// Frames of a page that waits from `from` to `until`, with the spinner all pages use.
+    fn waiting(ctx: &Context, frames: std::ops::Range<usize>, place: &str, click: bool) -> bool {
+        for n in frames {
+            let mut input = eframe::egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
+                time: Some(n as f64 / 60.0),
+                ..Default::default()
+            };
+            if click {
+                input.events.push(eframe::egui::Event::PointerButton {
+                    pos: Pos2::new(5.0, 5.0),
+                    button: eframe::egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                });
+            }
+            let mut out = ctx.run_ui(input, |ui| {
+                if !place.is_empty() {
+                    ui.push_id(place, crate::ui::widgets::spinner);
+                }
+                farewell(ui.ctx());
+            });
+            out.textures_delta.clear();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        ctx.data(|d| d.get_temp::<Seen>(seen())).is_some()
+    }
+
+    #[test]
+    fn only_a_wait_that_was_seen_pops() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        // The pictures are read beside this.
+        look(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        // A short wait never shows it.
+        assert!(!waiting(&ctx, 0..20, "movies", false));
+        assert!(!waiting(&ctx, 20..25, "", false));
+        // A long one does, and it pops when the content is there.
+        assert!(waiting(&ctx, 25..100, "movies", false));
+        assert!(waiting(&ctx, 100..103, "", false));
+        assert!(!waiting(&ctx, 103..160, "", false));
+        // The next wait begins anew: nothing of the last one is left.
+        assert!(!waiting(&ctx, 160..180, "music", false));
+        // Another place right after a long wait doesn't take over its time.
+        assert!(waiting(&ctx, 180..260, "music", false));
+        assert!(!waiting(&ctx, 260..280, "shows", false));
+    }
+
+    #[test]
+    fn a_wait_that_was_left_does_not_pop() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        look(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(waiting(&ctx, 0..80, "movies", false));
+        // Somebody clicks elsewhere, and the next frame shows that place.
+        assert!(waiting(&ctx, 80..81, "movies", true));
+        assert!(!waiting(&ctx, 81..82, "", false));
     }
 }

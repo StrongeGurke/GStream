@@ -11,6 +11,8 @@
 - Which file plays: `source.rs` (points and reasons, no I/O). Songs without a gap and fading: `playback/ahead.rs`. Tracks: `playback/tracks.rs`. Playback info and its report: `ui/diagnostics.rs`. Menus of the player: `ui/video/menus.rs`. Why: `docs/decisions/0013-sources-and-sound.md`.
 - `ui/finder.rs` the search of the settings. A new row or heading there needs an entry in `ENTRIES`, a test tells.
 - What was asked for in Seerr: `asking.rs`, once per title for the whole app. Signing in: `services::Link`. Pages only send `Action::Request` and `Action::ConnectSeerr` with the place of the button; `Island::send` and `answer` show how it goes (`ui/errand.rs`, pictures depend only on the time).
+- `pins.rs` filtered library views kept as rows of Home (`config.pins`, `RowKind::Pinned`).
+- `ui/motion.rs`: `spring` for anything that travels, `layers` for texts that replace each other. Numbers and titles go through them, so changes can interrupt each other.
 - `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the recommendation of Seerr.
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
@@ -73,6 +75,7 @@
 - Files from plugins say `SupportsDirectPlay: false` although their static stream works. Try it before believing the flag.
 - An idle app draws no frames, so elapsed time says nothing about whether something was visible. Compare frame numbers.
 - Automatic egui ids contain the position. Anything dragged or reordered needs `Id::unique` with the item's id.
+- A wait belongs to its `Ui`: one spinner state per place, ended by a frame without it. `poring::forget` drops the splash when a wait was left or failed.
 - Open menus with `motion::menu`, not `egui::Popup`. Dropped `task::Load`s from `Rt::fetch` cancel their request; `Rt::load` lets changes finish.
 - Never call mpv synchronously on the UI thread, never request repaints while idle.
 - Read scroll input for the island before the page consumes it. Popups with a `ScrollArea` need `min_scrolled_height`.
