@@ -6,7 +6,7 @@ use egui_phosphor::regular as icon;
 
 use super::settings::{row, switch};
 use super::symbol;
-use super::widgets::{self as w, pill};
+use super::widgets::{self as w, busy_pill};
 use crate::analyzer::{Facts, Finding, Level, Tuning, collect};
 use crate::cx::{Action, Cx};
 use crate::task::Load;
@@ -108,7 +108,7 @@ impl Analyzer {
                     } else {
                         tr("Analyze & Optimize")
                     };
-                    if pill(ui, icon::STETHOSCOPE, label, true).clicked() && !busy {
+                    if busy_pill(ui, icon::STETHOSCOPE, label, true, busy).clicked() && !busy {
                         self.start = true;
                         ui.ctx().request_repaint();
                     }

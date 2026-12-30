@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.0
+
+**Gelato and Seerr are optional**
+- GStream checks whether your server has [Gelato](https://github.com/lostb1t/Gelato) and whether [Seerr](https://seerr.dev) answers, and says what they would add. **Don't show again** turns the note off
+- Without them nothing is missing from the library, and no rows offer what couldn't be played or requested
+- **Settings › Requests** shows the state of both, with **Check again**. A Seerr beside your server is found by itself
+
+**Loading**
+- One animation everywhere: dialogs, buttons at work, covers on their way and rows still to come
+
+**Fixed**
+- Another account on the same PC no longer uses the Seerr sign-in of the one before
+- Searching with an ended Seerr sign-in no longer spins for ever, and offers to sign in again
+- One broken entry no longer empties a whole row of popular titles, and a failed row is loaded again with the page
+
 ## 2.0.0
 
 **Home**

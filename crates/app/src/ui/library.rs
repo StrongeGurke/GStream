@@ -642,7 +642,7 @@ impl Library {
         }
         let Some(f) = self.filters.ready() else {
             if self.filters.is_pending() {
-                ui.spinner();
+                w::spinner_small(ui);
             }
             return;
         };

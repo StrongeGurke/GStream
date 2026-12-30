@@ -88,6 +88,8 @@ pub struct Config {
     pub reader: Reader,
     pub home: Home,
     pub requests: Requests,
+    /// Hints about missing services that shouldn't come back.
+    pub dismissed_hints: Vec<String>,
     /// Size of posters and cards in percent.
     pub card_size: u32,
     /// Similar songs follow when the queue ends.
@@ -208,6 +210,7 @@ impl Default for Config {
             reader: Reader::default(),
             home: Home::default(),
             requests: Requests::default(),
+            dismissed_hints: Vec::new(),
             card_size: 100,
             keep_playing: false,
             slide: 6,

@@ -1,10 +1,12 @@
 use crate::i18n::{tr, tr_with};
+use crate::services::SeerrState;
 use eframe::egui::{
     Color32, CursorIcon, Direction, Rect, ScrollArea, Sense, Shape, Ui, UiBuilder, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use gstream_api::discover::Title;
 use gstream_api::models::{Item, Kind, Recommendation, SyncGroup};
+use gstream_api::services::Presence;
 use gstream_api::{Error, ForYou};
 
 use super::motion;
@@ -27,7 +29,7 @@ pub struct Home {
     for_you: Load<ForYou>,
     shelves: Load<Shelves>,
     /// What the outside lists were loaded with, to load them again after a change in settings.
-    source: Option<(String, bool)>,
+    source: Option<(bool, bool, bool, String)>,
     recommended: Load<Vec<Recommendation>>,
     // Shown until the refreshed lists arrive, so rows don't flicker.
     shown: (Vec<Item>, Vec<Item>, Vec<Item>),
@@ -73,20 +75,28 @@ impl Home {
         } else if self.epoch != Some(cx.epoch) {
             self.refresh(cx);
         }
-        self.epoch = Some(cx.epoch);
-        let rows = &cx.cfg.home;
-        let source = (
-            cx.cfg.requests.seerr.clone(),
-            cx.cfg.requests.popular && rows.discover,
-        );
-        if self.source.as_ref() != Some(&source) {
-            let (seerr, popular) = (
-                cx.cfg.requests.session().filter(|_| rows.discover),
-                source.1,
-            );
-            self.shelves = cx.rt.fetch(crate::discover::shelves(seerr, popular));
-            self.source = Some(source);
+        // Titles from outside are only of use if they can be streamed or asked for.
+        if let Some(status) = cx.services.status() {
+            let seerr = status.seerr == SeerrState::SignedIn;
+            let popular = cx.cfg.requests.popular && status.gelato != Presence::Absent;
+            let wanted = cx.cfg.home.discover;
+            let address = cx.cfg.requests.address(&cx.me.id).to_owned();
+            let source = (wanted, seerr, popular, address);
+            // A list that failed is tried again when the page refreshes.
+            let failed = matches!(self.shelves, Load::Failed(_)) && self.epoch != Some(cx.epoch);
+            if self.source.as_ref() != Some(&source) || failed {
+                let session = cx
+                    .cfg
+                    .requests
+                    .session(&cx.me.id)
+                    .filter(|_| wanted && seerr);
+                self.shelves = cx
+                    .rt
+                    .fetch(crate::discover::shelves(session, wanted && popular));
+                self.source = Some(source);
+            }
         }
+        self.epoch = Some(cx.epoch);
         self.for_you.poll();
         self.shelves.poll();
         self.spotlight.poll();
@@ -131,6 +141,7 @@ impl Home {
                     } else {
                         ui.add_space(theme::TOP);
                     }
+                    super::hints::show(ui, cx);
                     self.together(ui, cx);
                     carousel(ui, cx, tr("Continue watching"), &self.shown.0, Art::Wide);
                     if rows.reading {
@@ -141,6 +152,13 @@ impl Home {
                         carousel(ui, cx, tr("Next up"), &self.shown.1, Art::Wide);
                     }
                     self.suggestions(ui, cx, &rows);
+                    // More rows are on their way, from the server or from outside.
+                    if self.for_you.is_pending()
+                        || self.recommended.is_pending()
+                        || (rows.discover && self.shelves.is_pending())
+                    {
+                        ui.vertical_centered(super::widgets::spinner_small);
+                    }
                     super::widgets::page_end(ui);
                 });
         });

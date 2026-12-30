@@ -13,6 +13,9 @@ use crate::secrets;
 pub struct Requests {
     /// Address of Seerr, empty while it isn't connected.
     pub seerr: String,
+    /// The Jellyfin user who signed in there, so that another account doesn't ask in their name.
+    /// Empty in a file of 2.0.0, which the next account to sign in takes over.
+    pub owner: String,
     /// Popular titles from Stremio's public catalogue while there is no Seerr.
     pub popular: bool,
 }
@@ -21,6 +24,7 @@ impl Default for Requests {
     fn default() -> Self {
         Self {
             seerr: String::new(),
+            owner: String::new(),
             popular: true,
         }
     }
@@ -31,19 +35,34 @@ fn key(address: &str) -> String {
 }
 
 impl Requests {
-    /// The signed-in Seerr, if there is one.
-    pub fn session(&self) -> Option<Seerr> {
-        if self.seerr.is_empty() {
-            return None;
+    /// Where the Seerr of this account is, empty without one.
+    pub fn address(&self, account: &str) -> &str {
+        if self.owner.is_empty() || self.owner == account {
+            &self.seerr
+        } else {
+            ""
         }
-        let cookies = secrets::load(&key(&self.seerr))?;
-        Some(Seerr::resume(&self.seerr, &cookies))
     }
 
-    pub fn remember(&mut self, session: &Seerr) -> bool {
+    /// The signed-in Seerr of this account, if there is one.
+    pub fn session(&self, account: &str) -> Option<Seerr> {
+        let address = self.address(account);
+        if address.is_empty() {
+            return None;
+        }
+        let cookies = secrets::load(&key(address))?;
+        Some(Seerr::resume(address, &cookies))
+    }
+
+    /// One sign-in is kept: a new one replaces the one before.
+    pub fn remember(&mut self, session: &Seerr, account: &str) -> bool {
         let kept = secrets::store(&key(session.base()), session.cookies());
         if kept {
+            if self.seerr != session.base() {
+                self.forget();
+            }
             session.base().clone_into(&mut self.seerr);
+            account.clone_into(&mut self.owner);
         }
         kept
     }
@@ -53,6 +72,7 @@ impl Requests {
             secrets::delete(&key(&self.seerr));
             self.seerr.clear();
         }
+        self.owner.clear();
     }
 }
 
@@ -77,25 +97,15 @@ fn ranked(movies: &[Title], series: &[Title], count: usize) -> Vec<Title> {
         .collect()
 }
 
-/// Seerr's lists, or the public catalogue without it. `None` when neither is wanted.
+/// Seerr's lists, or the public catalogue without it or while it fails. Empty when neither is
+/// wanted.
 pub async fn shelves(seerr: Option<Seerr>, popular: bool) -> Result<Shelves> {
     if let Some(s) = seerr {
-        let (top, movies, series, soon) = tokio::join!(
-            s.trending(),
-            s.popular(false),
-            s.popular(true),
-            s.upcoming()
-        );
-        let movies = movies?;
-        let series = series.unwrap_or_default();
-        let mut top = top.unwrap_or_default();
-        top.truncate(10);
-        return Ok(Shelves {
-            top,
-            movies,
-            series,
-            soon: soon.unwrap_or_default(),
-        });
+        match from_seerr(&s).await {
+            Ok(shelves) => return Ok(shelves),
+            Err(e) if !popular => return Err(e),
+            Err(_) => {}
+        }
     }
     if !popular {
         return Ok(Shelves::default());
@@ -110,6 +120,24 @@ pub async fn shelves(seerr: Option<Seerr>, popular: bool) -> Result<Shelves> {
         movies,
         series,
         soon: Vec::new(),
+    })
+}
+
+async fn from_seerr(s: &Seerr) -> Result<Shelves> {
+    let (top, movies, series, soon) = tokio::join!(
+        s.trending(),
+        s.popular(false),
+        s.popular(true),
+        s.upcoming()
+    );
+    let movies = movies?;
+    let mut top = top.unwrap_or_default();
+    top.truncate(10);
+    Ok(Shelves {
+        top,
+        movies,
+        series: series.unwrap_or_default(),
+        soon: soon.unwrap_or_default(),
     })
 }
 
@@ -205,6 +233,18 @@ mod tests {
             provider_ids: [("Tmdb".to_owned(), tmdb.to_owned())].into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn another_account_has_no_seerr() {
+        let mine = Requests {
+            seerr: "https://seerr.example".into(),
+            owner: "me".into(),
+            popular: true,
+        };
+        assert_eq!(mine.address("me"), mine.seerr);
+        assert_eq!(mine.address("somebody else"), "");
+        assert!(mine.session("somebody else").is_none());
     }
 
     #[test]

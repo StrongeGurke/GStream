@@ -24,6 +24,7 @@ mod presence;
 mod recovery;
 mod resolve;
 mod secrets;
+mod services;
 mod session;
 mod stupid;
 mod sync;

@@ -73,7 +73,7 @@ download with `SHA256SUMS.txt` in the release.
 
 **Beyond your library**
 - Rows like in a streaming service: recommendations, a top ten, because you watched
-- Streams what the [Gelato](https://github.com/lostb1t/Gelato) plugin finds, and requests the rest through [Seerr](https://seerr.dev)
+- Streams what the [Gelato](https://github.com/lostb1t/Gelato) plugin finds, and requests the rest through [Seerr](https://seerr.dev). Both are optional server-side additions
 
 **Yours**
 - Three themes: AMOLED true black, Nekora in pink with cat ears, Biscuit in brown with dog ears

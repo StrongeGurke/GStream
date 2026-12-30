@@ -3,7 +3,8 @@
 #   drive.sh start            isolated profile in target/drive
 #   drive.sh do "click 100 50" "type hello" "key ctrl+F" "sleep 2" "shot a.png"
 #   drive.sh stop
-# GS=name uses another profile, for tests with two clients.
+# GS=name uses another profile, for tests with two clients; SLOT=1 places the second one.
+# The window goes to a monitor beside the primary one, if there is one.
 cd "$(dirname "$0")/.." || exit 1
 d=target/${GS:-drive}; mkdir -p $d
 case $1 in
@@ -11,8 +12,8 @@ start)
   : > $d/input; rm -f $d/pid
   GSTREAM_PROFILE="$(cygpath -wa $d)" GSTREAM_DRIVE="$(cygpath -wa $d/input)" ./target/debug/GStream.exe > $d/log 2>&1 &
   for _ in {1..40}; do [ -s $d/pid ] && break; sleep 0.25; done; sleep 2
-  # A fully covered window stops drawing, so a second client goes elsewhere.
-  [ -z "$GS" ] || powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -MoveX 0;;
+  # Off the primary monitor. A fully covered window stops drawing, so a second client gets its own place.
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 -Id "$(cat $d/pid)" -Aside -Slot "${SLOT:-0}";;
 tile) # drive.sh tile a.png b.png … -> target/drive/tile.png
   shift; w="$(cygpath -wa $d)"
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/montage.ps1 "$w\\tile.png" "${@/#/$w\\}";;

@@ -16,6 +16,7 @@
 - `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
 - Themes: `theme.rs` holds one palette per theme; colors are functions (`theme::text()`), so never cache them in constants.
 - Home and requests: `ui/home.rs` rows, `crates/api/src/for_you.rs` picks from the server, `discover.rs` (app and api) Cinemeta and Seerr, `ui/discover.rs` their cards and the search animation, `ui/requests.rs`. Why: `docs/decisions/0010-discover.md`.
+- Whether Gelato and Seerr are there: `services.rs` (api asks, app keeps the answer and decides the hints), `ui/hints.rs` the card. Outside rows and Seerr calls depend on it.
 - Security: `lock.rs` choices and PIN (PBKDF2 in the Credential Manager), `ui/security.rs` page and lock screen, `App::guard` and `App::show_lock` in `app.rs`. Why: `docs/decisions/0009-app-lock.md`.
 - `ui/cute.rs` paws, bones, ears and click effects of Nekora and Biscuit. Long menus use `widgets::search_list`.
 - Pet: `pet.rs` behaviour, `pet/physics.rs` carrying and throwing (no drawing), `ui/critter.rs` and `ui/critter/jelly.rs` drawing, `ui/pet.rs` menu and settings. Assistant: `ai.rs` settings, keys and programs,
@@ -36,6 +37,7 @@
 - `scripts/test_plugins.py [--direct]` is the same server with TorBoxfin and Protonfin, for `relayed_media_plays`. Tests of the relay through the Tor gateway are in the same group. `scripts/test_plugins_paths.py` checks that its requests stay inside their folder.
 - Waiting times: `test_server.py --speed`, `scripts/latency.py`, then the ignored test `waiting_times`. It measures and checks nothing.
 - `scripts/test_gelato.py` is a real Jellyfin with the Gelato plugin and stand-ins for AIOStreams and Seerr (port 8102, `admin` / `test`).
+- `scripts/test_chaos.py` is a proxy that delays, breaks and cuts answers, and random clicks for the app of `drive.sh`.
 - `scripts/test_update.py` stands in for GitHub Releases, `scripts/test_trakt.py` is a real Jellyfin with the Trakt plugin and a stand-in for trakt.tv.
 - Start the playback tests a few seconds apart if they run side by side: the server fails when two streams create its transcode folder at once.
 - Secrets: `gitleaks git --log-opts=--all .`, known false findings are in `.gitleaksignore`.

@@ -15,6 +15,7 @@ pub mod models;
 pub mod net;
 mod playback;
 mod relay;
+pub mod services;
 mod session;
 mod socket;
 pub mod trakt;

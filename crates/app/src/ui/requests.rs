@@ -1,15 +1,48 @@
 //! Settings → Requests: the connection with Seerr and where popular titles come from.
 
-use eframe::egui::{Key, RichText, Ui};
+use eframe::egui::{Key, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::discover::Seerr;
+use gstream_api::services::Presence;
 
 use super::settings::{row, switch};
-use super::widgets::{self as w, pill};
-use crate::cx::Cx;
+use super::widgets::{self as w, busy_pill, pill};
+use crate::cx::{Action, Cx};
 use crate::i18n::tr;
+use crate::services::{SeerrState, Status};
 use crate::task::Load;
 use crate::theme::{self, regular, semibold};
+
+/// One line for each service: whether it is there.
+fn services(ui: &mut Ui, cx: &mut Cx) {
+    let status = cx.services.status().cloned();
+    let checking = tr("Checking…");
+    let gelato = match status.as_ref().map(|s| s.gelato) {
+        None => checking,
+        Some(Presence::Present) => {
+            tr("On your server. Search and playback include what it offers.")
+        }
+        Some(Presence::Absent) => tr("Not on your server. Its owner can add the plugin."),
+        Some(Presence::Unknown) => tr("Couldn't be checked."),
+    };
+    let seerr = match status.as_ref().map(|s| &s.seerr) {
+        None => checking,
+        Some(SeerrState::SignedIn) => tr("Connected and answering."),
+        Some(SeerrState::SignedOut) => tr("Your sign-in has ended. Sign in again."),
+        Some(SeerrState::Unreachable) => tr("Connected, but it doesn't answer right now."),
+        Some(SeerrState::Found(_)) => tr("Found beside your server. Sign in below."),
+        Some(SeerrState::None) => tr("Not connected. Enter its address below."),
+    };
+    row(ui, tr("Gelato"), gelato, |ui| {
+        if status.is_none() {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+            w::spin(ui.painter(), r.center(), 10.0, theme::text());
+        } else if pill(ui, icon::ARROWS_CLOCKWISE, tr("Check again"), false).clicked() {
+            cx.act(Action::CheckServices);
+        }
+    });
+    row(ui, tr("Seerr"), seerr, |_| {});
+}
 
 #[derive(Default)]
 pub struct Page {
@@ -32,9 +65,22 @@ impl Page {
             theme::muted(),
         );
         self.signing_in.poll();
+        services(ui, cx);
+        // Found beside the server: nobody has to type it.
+        if self.address.is_empty()
+            && let Some(Status {
+                seerr: SeerrState::Found(at),
+                ..
+            }) = cx.services.status()
+        {
+            self.address.clone_from(at);
+        }
         match std::mem::take(&mut self.signing_in) {
             Load::Ready(session) => {
-                if cx.cfg.requests.remember(&session) {
+                if cx.cfg.requests.remember(&session, &cx.me.id) {
+                    let ended = crate::services::Hint::SignIn.key(cx.client.base());
+                    cx.cfg.dismissed_hints.retain(|k| *k != ended);
+                    cx.act(Action::CheckServices);
                     self.address.clear();
                     self.user.clear();
                     self.error.clear();
@@ -52,18 +98,31 @@ impl Page {
             }
             pending => self.signing_in = pending,
         }
-        if cx.cfg.requests.seerr.is_empty() {
+        let signed_out = matches!(
+            cx.services.status(),
+            Some(Status {
+                seerr: SeerrState::SignedOut,
+                ..
+            })
+        );
+        let address = cx.cfg.requests.address(&cx.me.id).to_owned();
+        if address.is_empty() {
             self.sign_in(ui, cx);
         } else {
-            let address = cx.cfg.requests.seerr.clone();
             row(ui, tr("Connected with"), &address, |ui| {
                 if pill(ui, icon::SIGN_OUT, tr("Disconnect"), false).clicked() {
-                    if let Some(s) = cx.cfg.requests.session() {
+                    if let Some(s) = cx.cfg.requests.session(&cx.me.id) {
                         cx.rt.spawn(async move { drop(s.sign_out().await) });
                     }
                     cx.cfg.requests.forget();
                 }
             });
+            if signed_out {
+                if self.address.is_empty() {
+                    self.address.clone_from(&address);
+                }
+                self.sign_in(ui, cx);
+            }
         }
         switch(
             ui,
@@ -118,7 +177,8 @@ impl Page {
             } else {
                 tr("Connect")
             };
-            if pill(ui, icon::PLUG, label, true).clicked() || (entered && ready) {
+            let busy = self.signing_in.is_pending();
+            if busy_pill(ui, icon::PLUG, label, true, busy).clicked() || (entered && ready) {
                 let (address, user) = (self.address.clone(), self.user.trim().to_owned());
                 let password = std::mem::take(&mut self.password);
                 self.error.clear();

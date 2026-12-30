@@ -5,7 +5,7 @@ use egui_phosphor::regular as icon;
 
 use super::settings::{row, select, switch};
 use super::symbol;
-use super::widgets::{self as w, pill};
+use super::widgets::{self as w, busy_pill, pill};
 use crate::cx::{Action, Cx};
 use crate::i18n::{tr, tr_with};
 use crate::lock::{self, Attempt, Security};
@@ -60,7 +60,7 @@ impl Page {
                 tr("Enter the current PIN to remove the lock. Ctrl+L locks at once."),
                 |ui| {
                     let busy = self.removing.is_pending();
-                    if pill(ui, icon::TRASH, tr("Remove"), false).clicked() && !busy {
+                    if busy_pill(ui, icon::TRASH, tr("Remove"), false, busy).clicked() && !busy {
                         let pin = self.pin.clone();
                         self.removing = work(cx.rt, move || lock::check(&pin));
                     }
@@ -97,7 +97,8 @@ impl Page {
                         && self.pin == self.repeat
                         && !self.saving.is_pending();
                     ui.add_enabled_ui(ready, |ui| {
-                        if pill(ui, icon::CHECK, tr("Save"), true).clicked() {
+                        let busy = self.saving.is_pending();
+                        if busy_pill(ui, icon::CHECK, tr("Save"), true, busy).clicked() {
                             let pin = self.pin.clone();
                             self.saving = work(cx.rt, move || lock::set_pin(&pin));
                         }
@@ -216,7 +217,8 @@ impl Screen {
                 ui.ctx().request_repaint();
             }
             ui.add_space(6.0);
-            let clicked = pill(ui, icon::LOCK_SIMPLE_OPEN, tr("Unlock"), true).clicked();
+            let unlock = tr("Unlock");
+            let clicked = busy_pill(ui, icon::LOCK_SIMPLE_OPEN, unlock, true, busy).clicked();
             if (clicked || entered) && !busy && !self.pin.is_empty() {
                 let pin = self.pin.clone();
                 self.problem.clear();

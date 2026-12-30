@@ -1,4 +1,4 @@
-param([int]$Id, [string]$Out, [int]$MoveX = -1, [int]$W, [int]$H2)
+param([int]$Id, [string]$Out, [switch]$Aside, [int]$Slot, [int]$W, [int]$H2)
 # Captures the GStream window from the screen, native video included.
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -13,7 +13,16 @@ public struct R{public int L,T,Ri,B;}}
 [void][W]::SetProcessDPIAware()
 $h = (Get-Process -Id $Id).MainWindowHandle
 if ($h -eq [IntPtr]::Zero) { "no window"; exit 1 }
-if ($MoveX -ge 0) { [void][W]::SetWindowPos($h, 0, $MoveX, 60, 0, 0, 0x15); exit }
+# Onto a monitor beside the primary one, so that tests stay out of the way. A second client
+# (Slot 1) takes the next monitor, or the other half of the same one.
+if ($Aside) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $side = @([System.Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary })
+    if (-not $side) { $side = @([System.Windows.Forms.Screen]::PrimaryScreen) }
+    $a = $side[$Slot % $side.Count].WorkingArea
+    $x = $a.X + 20 + $(if ($Slot -ge $side.Count) { [int]($a.Width / 2) } else { 0 })
+    [void][W]::SetWindowPos($h, 0, $x, $a.Y + 40, 0, 0, 0x15); exit
+}
 if ($W) { [void][W]::SetWindowPos($h, 0, 0, 0, $W, $H2, 0x16); exit }
 $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r)
 $b = New-Object Drawing.Bitmap ($r.Ri - $r.L), ($r.B - $r.T)

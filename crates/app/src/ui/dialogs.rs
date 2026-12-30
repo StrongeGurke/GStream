@@ -144,6 +144,9 @@ impl DialogState {
     /// Everything below the title.
     pub fn content(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, sync: &Sync) -> Step {
         self.body(ui, cx, pb, sync);
+        if self.action.is_pending() {
+            w::spinner_small(ui);
+        }
         if let Some(e) = &self.error {
             w::wrapped(ui, e, regular(13.0), theme::red());
         }
@@ -339,7 +342,7 @@ impl DialogState {
             }
             Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
-                ui.spinner();
+                w::spinner_small(ui);
             }
         }
         ui.add_space(6.0);
@@ -467,7 +470,7 @@ impl DialogState {
             }
             Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
-                ui.spinner();
+                w::spinner_small(ui);
             }
         }
         if item.can_delete {
@@ -597,7 +600,7 @@ impl DialogState {
             }
             Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
-                ui.spinner();
+                w::spinner_small(ui);
             }
         }
         if again {
@@ -797,7 +800,7 @@ impl DialogState {
             }
             Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
-                ui.spinner();
+                w::spinner_small(ui);
             }
         }
         join
@@ -939,7 +942,7 @@ impl DialogState {
             }
             Load::Failed(e) => w::wrapped(ui, &crate::i18n::error(e), regular(13.0), theme::red()),
             _ => {
-                ui.spinner();
+                w::spinner_small(ui);
             }
         }
         if let Some(sub) = pick {

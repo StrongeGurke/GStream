@@ -6,7 +6,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::Error;
 
 use super::symbol;
-use super::widgets::{self as w, pill};
+use super::widgets::{self as w, busy_pill};
 use crate::config::Config;
 use crate::hardware::{Hardware, Plan, Profile, detect};
 use crate::task::{Load, Rt};
@@ -51,7 +51,7 @@ impl Optimizer {
                     let busy = self.check.is_pending();
                     let label = if busy { tr("Checking…") } else { tr("Detect & Optimize") };
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if pill(ui, icon::MAGIC_WAND, label, true).clicked() {
+                        if busy_pill(ui, icon::MAGIC_WAND, label, true, busy).clicked() {
                             self.start(rt);
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

@@ -480,6 +480,9 @@ impl Trakt {
         );
         w::wrapped(ui, text, regular(13.0), theme::muted());
         let busy = self.action.is_pending();
+        if busy {
+            w::spinner_small(ui);
+        }
         let mut job = None;
         for t in &m.tasks {
             let name = if t.is_import() {

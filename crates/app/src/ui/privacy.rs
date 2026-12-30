@@ -6,7 +6,7 @@ use egui_phosphor::regular as icon;
 
 use super::settings::{row, select, switch};
 use super::symbol;
-use super::widgets::{self as w, pill, toggle};
+use super::widgets::{self as w, busy_pill, pill, toggle};
 use crate::cx::{Action, Cx, Dialog};
 use crate::local::{self, Copy, Erase, Usage, bytes};
 use crate::task::Load;
@@ -238,7 +238,7 @@ impl Data {
                 } else {
                     tr("Create")
                 };
-                if pill(ui, icon::FILE_TEXT, label, false).clicked() && !busy {
+                if busy_pill(ui, icon::FILE_TEXT, label, false, busy).clicked() && !busy {
                     let (cfg, d) = (cx.cfg.clone(), decoder.map(str::to_owned));
                     self.report = off_thread(cx, move || local::report(&cfg, d.as_deref()));
                 }

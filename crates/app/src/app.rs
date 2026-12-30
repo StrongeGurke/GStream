@@ -740,6 +740,7 @@ impl App {
                     self.pb.policy = me.policy.clone();
                     session.me = *me;
                 }
+                Action::CheckServices => session.services.again(),
                 Action::CheckUpdates => {
                     self.updates.check(&self.rt, true);
                 }
