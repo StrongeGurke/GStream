@@ -330,9 +330,8 @@ impl Home {
             RowKind::Pinned => {
                 for (pin, _, items) in &self.pinned {
                     let art = match pin.filter.kinds.as_str() {
-                        "MusicAlbum" | "Audio" | "Playlist" | "Photo" | "Photo,Video" => {
-                            Art::Square
-                        }
+                        "MusicAlbum" | "MusicArtist" | "Audio" | "Playlist" | "Photo"
+                        | "Photo,Video" => Art::Square,
                         _ => Art::Poster,
                     };
                     carousel(ui, cx, &pin.name, items, art);
