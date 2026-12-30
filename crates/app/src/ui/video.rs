@@ -580,7 +580,13 @@ impl VideoUi {
             }
             if pb.can_seek() {
                 ui.add_space(12.0);
-                let time = format!("{} / {}", clock(pb.state.position), clock(pb.duration()));
+                let mut time = format!("{} / {}", clock(pb.state.position), clock(pb.duration()));
+                let live = pb.duration() <= 0.0;
+                if !live && !pb.state.paused {
+                    let left = (pb.duration() - pb.state.position).max(0.0) / pb.speed.max(0.1);
+                    let at = ends_at(crate::system::time_of_day(), left);
+                    time = format!("{time}  ·  {}", tr_with("Ends at {time}", &[("time", &at)]));
+                }
                 ui.label(
                     RichText::new(time)
                         .font(regular(13.0))
@@ -913,8 +919,20 @@ fn tile_uv(n: u32, t: &gstream_api::models::Trickplay, [w, h]: [usize; 2]) -> Re
     Rect::from_min_size(pos2(col * size.x, row * size.y), size)
 }
 
+/// The time of day at which something with `left` seconds to go is over, when it is `now`.
+fn ends_at(now: u32, left: f64) -> String {
+    let at = (u64::from(now) + left.round() as u64) % 86_400;
+    format!("{:02}:{:02}", at / 3600, at % 3600 / 60)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_end_after_midnight_is_in_the_morning() {
+        assert_eq!(super::ends_at(22 * 3600, 3600.0 + 59.0), "23:00");
+        assert_eq!(super::ends_at(23 * 3600 + 1800, 3600.0), "00:30");
+    }
+
     use super::*;
 
     #[test]

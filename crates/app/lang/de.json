@@ -4,6 +4,7 @@
  "Connected, but it doesn't answer right now.": "Verbunden, antwortet aber gerade nicht.",
  "Couldn't be checked.": "Konnte nicht geprüft werden.",
  "Don't show again": "Nicht mehr anzeigen",
+  "Ends at {time}": "Endet um {time}",
   "Filtered views you kept from your libraries.": "Gefilterte Ansichten, die du aus deinen Bibliotheken behalten hast.",
  "Gelato": "Gelato",
  "Gelato, a plugin for your Jellyfin server, finds and streams films and series the server doesn't have. Its owner can add it.": "Gelato, ein Plugin für deinen Jellyfin-Server, findet und streamt Filme und Serien, die der Server nicht hat. Wer ihn betreibt, kann es hinzufügen.",
