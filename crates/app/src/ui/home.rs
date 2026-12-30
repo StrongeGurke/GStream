@@ -24,6 +24,7 @@ const ROTATE: f64 = 10.0;
 /// How long popular titles stay popular.
 const SHELVES_FRESH: Duration = Duration::from_secs(6 * 3600);
 /// Suggestions take a dozen requests, so not after every episode in a row.
+const PINNED_RETRY: Duration = Duration::from_secs(30);
 const SUGGEST_REST: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
@@ -31,6 +32,8 @@ pub struct Home {
     /// Saved views with what they found.
     pinned: Vec<(Pin, Load<ItemList>, Vec<Item>)>,
     asked: Option<u64>,
+    /// When one of them couldn't be loaded.
+    pinned_failed: Option<std::time::Instant>,
     spotlight: Load<Vec<Item>>,
     resume: Load<Vec<Item>>,
     next_up: Load<Vec<Item>>,
@@ -125,7 +128,13 @@ impl Home {
             .filter(|p| p.account == account && cx.cfg.home.shows(RowKind::Pinned))
             .collect();
         let same = wanted.iter().copied().eq(self.pinned.iter().map(|p| &p.0));
-        if !same || self.asked != Some(cx.epoch) {
+        // A row that couldn't be loaded is asked for again when somebody is on the page a while
+        // later. No clock for it: an idle app stays idle.
+        let again = self
+            .pinned_failed
+            .is_some_and(|t| t.elapsed() > PINNED_RETRY);
+        if !same || again || self.asked != Some(cx.epoch) {
+            self.pinned_failed = None;
             let mut old = std::mem::take(&mut self.pinned);
             for pin in wanted {
                 let client = cx.client.clone();
@@ -146,7 +155,10 @@ impl Home {
                     *items = list.items;
                     items.retain(|i| said.allows_item(i));
                 }
-                Some(Err(e)) => log::warn!("no row for {}: {e}", pin.filter.kinds),
+                Some(Err(e)) => {
+                    log::warn!("no saved view of {}: {e}", pin.filter.kinds);
+                    self.pinned_failed = Some(std::time::Instant::now());
+                }
                 None => {}
             }
         }
