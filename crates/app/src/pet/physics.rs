@@ -185,8 +185,13 @@ impl Physics {
         self.squash_speed += 1.3;
     }
 
-    /// Goes where the hand is and nothing else, for reduced motion.
+    /// Goes where the hand is and nothing else, for reduced motion. Without a hand it stands
+    /// still at once, whatever it was about to do.
     pub fn carry(&mut self, pointer: Option<Pos2>, area: Rect, side: f32) {
+        if self.grab.is_none() && self.moving() {
+            self.landed |= self.flying;
+            self.rest(self.shown);
+        }
         if let (Some(grab), Some(pointer)) = (self.grab, pointer) {
             self.pos = inside(pointer - grab, area, side).0;
             self.shown = self.pos;
@@ -609,6 +614,25 @@ mod tests {
         p.drop_it(SIDE);
         settle(&mut p, 60.0);
         assert_eq!(p.landed(), Some(true));
+    }
+
+    #[test]
+    fn with_reduced_motion_nothing_keeps_it_moving() {
+        let mut p = Physics::default();
+        p.rest(pos2(100.0, 100.0));
+        p.poke(1.0);
+        assert!(p.moving());
+        p.carry(None, AREA, SIDE);
+        assert!(!p.moving() && p.place() == pos2(100.0, 100.0));
+        // Turned on while it flies.
+        let mut p = throw(pos2(100.0, 250.0), vec2(900.0, -500.0), 0.25, 60.0);
+        p.carry(None, AREA, SIDE);
+        assert!(!p.moving());
+        assert_eq!(p.landed(), Some(false));
+        // In the hand it follows without a delay.
+        p.pick_up(p.place() + vec2(5.0, 5.0), SIDE);
+        p.carry(Some(pos2(405.0, 305.0)), AREA, SIDE);
+        assert_eq!(p.place(), pos2(400.0, 300.0));
     }
 
     #[test]
