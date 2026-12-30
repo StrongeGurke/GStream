@@ -93,7 +93,7 @@ class Seerr(Handler):
         url = urllib.parse.urlsplit(self.path)
         path = url.path.removeprefix("/api/v1")
         if path == "/status":
-            return self.data({"version": "test"})
+            return self.data({"version": "test", "commitTag": "test"})
         if not self.signed_in():
             return self.data({"message": "not signed in"}, 403)
         if path == "/auth/me":
@@ -119,8 +119,17 @@ class Seerr(Handler):
     def do_POST(self):
         path = self.path.removeprefix("/api/v1")
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        if path == "/auth/jellyfin":
-            if (body.get("username"), body.get("password")) != ("admin", "test"):
+        if path == "/auth/jellyfin/quickconnect/initiate":
+            q = t.call("POST", "/QuickConnect/Initiate")
+            return self.data({"code": q["Code"], "secret": q["Secret"]})
+        quick = path == "/auth/jellyfin/quickconnect/authenticate"
+        if quick:
+            try:
+                print("seerr quick connect:", t.call("POST", "/Users/AuthenticateWithQuickConnect", {"Secret": body["secret"]})["User"]["Name"], flush=True)
+            except OSError:
+                return self.data({"message": "not allowed"}, 403)
+        if quick or path == "/auth/jellyfin":
+            if not quick and (body.get("username"), body.get("password")) != ("admin", "test"):
                 return self.data({"message": "wrong"}, 401)
             self.send_response(200)
             self.send_header("Set-Cookie", "connect.sid=test; Path=/; HttpOnly")

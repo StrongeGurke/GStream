@@ -126,7 +126,6 @@
    "roles": [
     "walk",
     "run",
-    "jump",
     "play",
     "idle"
    ],

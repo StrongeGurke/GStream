@@ -20,7 +20,7 @@ fn text(hint: &Hint) -> String {
         )
         .into(),
         Hint::SeerrFound(at) => tr_with(
-            "Seerr answers at {address}. Sign in to request titles from here.",
+            "Your Seerr was found at {address}. Connect it to request titles from here.",
             &[("address", at)],
         ),
         Hint::SignIn => tr("Your sign-in to Seerr has ended. Sign in again to keep requesting.").into(),

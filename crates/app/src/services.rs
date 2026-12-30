@@ -38,7 +38,9 @@ impl Hint {
     pub fn key(&self, server: &str) -> String {
         let what = match self {
             Hint::NoGelato => "gelato",
-            Hint::NoSeerr | Hint::SeerrFound(_) => "seerr",
+            Hint::NoSeerr => "seerr",
+            // News for somebody who only said that there is none.
+            Hint::SeerrFound(_) => "seerr found",
             Hint::SignIn => "sign-in",
         };
         format!("{what} {server}")
@@ -131,6 +133,9 @@ mod tests {
         assert!(none.hints("s", &gone).is_empty());
         // Another server has its own.
         assert_eq!(none.hints("other", &gone).len(), 2);
+        // But one that turns up later is news.
+        let found = status(Presence::Present, SeerrState::Found("a".into()));
+        assert_eq!(found.hints("s", &gone), [Hint::SeerrFound("a".into())]);
         for quiet in [SeerrState::SignedIn, SeerrState::Unreachable] {
             assert!(status(Presence::Unknown, quiet).hints("s", &[]).is_empty());
         }

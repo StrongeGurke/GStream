@@ -13,6 +13,7 @@ pub mod explore;
 pub mod hardware;
 pub mod hints;
 pub mod home;
+mod impact;
 pub mod island;
 pub mod library;
 pub mod live;

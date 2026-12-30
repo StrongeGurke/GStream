@@ -279,6 +279,16 @@ pub(crate) fn request(method: Method, url: &str) -> Request {
     }
 }
 
+/// For reading something that has to come from this very server: a redirect to another one is an
+/// error instead of a request there.
+pub(crate) fn request_here(url: &str) -> Request {
+    let s = NET.state.read().unwrap_or_else(|e| e.into_inner());
+    Request {
+        inner: s.http.send.get(url),
+        epoch: s.epoch,
+    }
+}
+
 impl Request {
     pub fn header(mut self, name: header::HeaderName, value: impl AsRef<str>) -> Self {
         self.inner = self.inner.header(name, value.as_ref());

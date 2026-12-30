@@ -32,7 +32,8 @@ def cats():
         add(f"lie-back-{side}", "Lie, turned away", 0, cells=[[4 + i, 6]], side=side, pose="lie", ground=45, roles=["rest"])
         add(f"crouch-{side}", "Crouch", 0, cells=[[1 + i, 7]], side=side, pose="crouch", ground=45, fps=5, roles=["settle"])
         # The sleeping poses of row 6 are the first frames of rows 44 to 55.
-        for n, (row, g) in enumerate(((44, 46), (48, 42), (50, 41), (52, 44), (54, 45))):
+        # Rows 54 and 55 are left out on purpose.
+        for n, (row, g) in enumerate(((44, 46), (48, 42), (50, 41), (52, 44))):
             add(f"sleep-{n + 1}-{side}", f"Sleep {n + 1}", row + i, 2, fps=1, pose="lie", side=side, ground=g, repeat=True, roles=["sleep"])
         add(f"sleep-back-{side}", "Sleep, turned away", 46 + i, 2, fps=1, pose="lie", side=side, ground=45, repeat=True, roles=["sleep"])
     add("crouch-front", "Crouch", 0, cells=[[0, 7]], pose="crouch", ground=49, fps=5, roles=["settle"])
@@ -72,8 +73,7 @@ def cats():
     for i, side in enumerate(("left", "right")):
         # Row 60 has one stray pixel in its sixth cell, which is no frame.
         add(f"hiss-{side}", "Hiss", 60 + i, 2, fps=5, rounds=4, pose="stand", side=side, roles=["dizzy"])
-        add(f"jump-{side}", "Jump", 63 + i, 5, fps=9, pose="stand", side=side, roles=["jump", "idle"], lively=True)
-    add("jump-back", "Jump", 62, 3, fps=7, pose="stand", side="back", ground=51, roles=["idle"], lively=True)
+    # Rows 62 to 64 are jumps on the spot, which nothing asks for.
     add("hind-legs", "On hind legs", 65, cells=[[0, 65], [1, 65], [2, 65], [2, 65], [2, 65], [3, 65]], fps=6, roles=["idle", "trick", "greet"], lively=True)
     add("held", "Carried", 65, cells=[[2, 65]], roles=["held"], ground=48)
     return dict(
@@ -149,7 +149,7 @@ def make_poring(folder):
     a = [
         anim("sit", "Sit", 0, cells=[idle[0]], ground=feet(97), roles=["rest", "sleep"], **common),
         anim("jelly", "Wobble", 0, cells=idle, fps=7.7, ground=feet(98), rounds=3, repeat=True, roles=["idle", "happy", "dance", "groom", "talk", "eat"], **common),
-        anim("hop", "Hop", 0, cells=walk, fps=12.5, ground=feet(100), repeat=True, stride=5, roles=["walk", "run", "jump", "play", "idle"], lively=True, **common),
+        anim("hop", "Hop", 0, cells=walk, fps=12.5, ground=feet(100), repeat=True, stride=5, roles=["walk", "run", "play", "idle"], lively=True, **common),
         anim("blink", "Blink and flatten", 0, cells=hop[:10], fps=12.5, ground=feet(99), center=22, roles=["idle", "yawn", "wave", "greet"], **common),
         anim("settle", "Come to rest", 0, cells=hop[30:], fps=12.5, ground=feet(99), center=22, roles=["settle"], **common),
         anim("flat", "Carried", 0, cells=[walk[3]], ground=feet(100), roles=["held"], **common),

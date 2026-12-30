@@ -19,7 +19,7 @@ use crate::task::Load;
 use crate::theme::{self, regular, semibold};
 
 /// Names from the built-in packs. Those of other packs are shown as they are.
-const _: [&str; 40] = [
+const _: [&str; 38] = [
     mark("Black cat"),
     mark("Ginger cat"),
     mark("White cat"),
@@ -32,7 +32,6 @@ const _: [&str; 40] = [
     mark("Sleep 2"),
     mark("Sleep 3"),
     mark("Sleep 4"),
-    mark("Sleep 5"),
     mark("Sleep, turned away"),
     mark("Walk"),
     mark("Run"),
@@ -54,7 +53,6 @@ const _: [&str; 40] = [
     mark("Yawn"),
     mark("Eat"),
     mark("Hiss"),
-    mark("Jump"),
     mark("On hind legs"),
     mark("Carried"),
     mark("Wobble"),
@@ -98,6 +96,8 @@ pub struct Page {
     clock: Clock,
     /// What was picked to watch, and which of its directions comes next.
     watching: Option<(String, usize)>,
+    /// When it was picked, so that it starts with its first frame.
+    from: f64,
     picking: Load<Option<std::path::PathBuf>>,
     adding: Load<Result<Manifest, Problem>>,
     message: Option<Result<String, &'static str>>,
@@ -191,7 +191,11 @@ impl Page {
         // Something picked goes on until something else is.
         if let Some(i) = self.watched(&m) {
             let a = &m.animations[i];
-            let t = if still { a.round() / 2.0 } else { now };
+            let t = if still {
+                a.round() / 2.0
+            } else {
+                now - self.from
+            };
             let (f, next) = a.at(t, true);
             (clip.animation, clip.mirrored, frame) = (i, false, f);
             wait = next.filter(|_| !still);
@@ -217,6 +221,8 @@ impl Page {
             ..Place::standing(feet, scale)
         };
         let p = p.with_clip_rect(clip_to);
+        #[cfg(debug_assertions)]
+        crate::drive::pet("studio", clip.animation, frame, feet);
         sprite::draw(
             &p,
             cx.pets,
@@ -233,11 +239,8 @@ impl Page {
             };
             effects(&p, self.brain.mood, t, feet, (right - left) * scale);
         }
-        if ui.is_rect_visible(rect)
-            && let Some(s) = wait
-        {
-            let s = s * 100.0 / f64::from(cfg.speed);
-            ctx.request_repaint_after_secs(s.max(1.0 / 60.0) as f32);
+        if ui.is_rect_visible(rect) {
+            self.clock.ask(&ctx, wait);
         }
 
         let title = m.pet(pet).map_or("", |x| tr(&x.name));
@@ -372,6 +375,7 @@ impl Page {
                         _ => 0,
                     };
                     self.watching = Some((g.name, turn));
+                    self.from = self.clock.now;
                 }
             }
         });
@@ -637,7 +641,12 @@ fn behaviour(ui: &mut Ui, pet: &mut PetConfig) {
         tr("Also off while “Reduce motion” is on."),
         &mut pet.animate,
     );
-    switch(ui, tr("Looks after the pointer"), "", &mut pet.follow);
+    switch(
+        ui,
+        tr("Glances at the pointer"),
+        tr("Only when it stays close, and never in a hurry."),
+        &mut pet.follow,
+    );
     switch(ui, tr("Shadow"), "", &mut pet.shadow);
     switch(
         ui,

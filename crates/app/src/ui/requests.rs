@@ -30,7 +30,7 @@ fn services(ui: &mut Ui, cx: &mut Cx) {
         Some(SeerrState::SignedIn) => tr("Connected and answering."),
         Some(SeerrState::SignedOut) => tr("Your sign-in has ended. Sign in again."),
         Some(SeerrState::Unreachable) => tr("Connected, but it doesn't answer right now."),
-        Some(SeerrState::Found(_)) => tr("Found beside your server. Sign in below."),
+        Some(SeerrState::Found(_)) => tr("Found. Connect it below."),
         Some(SeerrState::None) => tr("Not connected. Enter its address below."),
     };
     row(ui, tr("Gelato"), gelato, |ui| {
@@ -50,6 +50,8 @@ pub struct Page {
     user: String,
     password: String,
     signing_in: Load<Seerr>,
+    /// Through Jellyfin, without a password.
+    quick: bool,
     error: String,
 }
 
@@ -90,6 +92,16 @@ impl Page {
             }
             Load::Failed(e) => {
                 self.error = match e {
+                    // An older Seerr, or Quick Connect is off on one of the two.
+                    gstream_api::Error::Unauthorized
+                    | gstream_api::Error::Forbidden
+                    | gstream_api::Error::NotFound
+                    | gstream_api::Error::Server(_)
+                        if self.quick =>
+                    {
+                        tr("That isn't possible with this Seerr or server. Use your password instead.")
+                            .into()
+                    }
                     gstream_api::Error::Unauthorized => {
                         tr("Seerr didn't accept the name and password.").into()
                     }
@@ -143,6 +155,33 @@ impl Page {
             &mut self.address,
             false,
         );
+        let busy = self.signing_in.is_pending();
+        let address = self.address.trim().to_owned();
+        row(
+            ui,
+            tr("With your Jellyfin account"),
+            tr(
+                "Without a password: your server gives this Seerr a sign-in of its own, as if you signed in there.",
+            ),
+            |ui| {
+                ui.add_enabled_ui(!busy && !address.is_empty(), |ui| {
+                    let label = if busy && self.quick {
+                        tr("Connecting…")
+                    } else {
+                        tr("Connect")
+                    };
+                    if busy_pill(ui, icon::PLUG, label, true, busy && self.quick).clicked() {
+                        let client = cx.client.clone();
+                        (self.quick, self.error) = (true, String::new());
+                        self.signing_in = cx
+                            .rt
+                            .load(async move { Seerr::sign_in_with(&address, &client).await });
+                    }
+                });
+            },
+        );
+        ui.add_space(8.0);
+        ui.label(RichText::new(tr("Or with a password")).font(semibold(14.0)));
         field(
             ui,
             "seerr-user",
@@ -164,13 +203,14 @@ impl Page {
             && !self.password.is_empty()
             && !self.signing_in.is_pending();
         ui.add_enabled_ui(ready, |ui| {
-            let label = if self.signing_in.is_pending() {
+            let busy = busy && !self.quick;
+            let label = if busy {
                 tr("Connecting…")
             } else {
                 tr("Connect")
             };
-            let busy = self.signing_in.is_pending();
-            if busy_pill(ui, icon::PLUG, label, true, busy).clicked() || (entered && ready) {
+            if busy_pill(ui, icon::PLUG, label, false, busy).clicked() || (entered && ready) {
+                self.quick = false;
                 let (address, user) = (self.address.clone(), self.user.trim().to_owned());
                 let password = std::mem::take(&mut self.password);
                 self.error.clear();

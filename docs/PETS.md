@@ -47,7 +47,7 @@ the original size and don't enlarge.
 | `roles` | What it is for, see below. Animations of the same `name` are one entry in the studio |
 
 Roles: `rest` (needed once), `idle`, `walk`, `run`, `sleep`, `settle`, `happy`, `eat`, `dance`, `yawn`, `talk`, `play`,
-`wave`, `greet`, `jump`, `trick`, `held`, `dizzy`, and `stage` for what needs a frame around it. A missing role falls back to a
+`wave`, `greet`, `trick`, `held`, `dizzy`, and `stage` for what needs a frame around it. A missing role falls back to a
 related one, in the end to `rest`. Unknown roles and fields are ignored.
 
 ## Limits

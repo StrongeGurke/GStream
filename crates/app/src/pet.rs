@@ -2,6 +2,7 @@
 //! `ui::pet`. Its looks come from pet packs, see `pet::pack`. Everything works without any
 //! assistant.
 
+pub mod gaze;
 pub mod pack;
 pub mod physics;
 
@@ -45,7 +46,7 @@ pub struct PetConfig {
     /// `None` is the one that belongs to the theme.
     pub choice: Option<Choice>,
     pub personality: Personality,
-    /// It turns towards the pointer.
+    /// It glances at the pointer when that is close.
     pub follow: bool,
     /// It casts a shadow on the ground.
     pub shadow: bool,
@@ -202,7 +203,6 @@ pub enum Mood {
     Dance,
     /// Before it falls asleep.
     Yawn,
-    Jump,
     Play,
     Wave,
     /// Has something to say, or something is ready.
@@ -226,7 +226,6 @@ impl Mood {
             Self::Eat => Role::Eat,
             Self::Dance => Role::Dance,
             Self::Yawn => Role::Yawn,
-            Self::Jump => Role::Jump,
             Self::Play => Role::Play,
             Self::Wave => Role::Wave,
             Self::Talk => Role::Talk,
@@ -259,9 +258,11 @@ pub struct World {
     pub music: bool,
     /// Animations are wanted and motion isn't reduced.
     pub moving: bool,
+    /// Another window is in front: it goes on with what it does, but doesn't set off for a walk.
+    pub aside: bool,
     /// Width it can walk over, in pixels of its pictures.
     pub room: f32,
-    /// Where the pointer is.
+    /// Where it would like to look.
     pub look: Side,
     /// Where there is room for a friend to play with.
     pub company: Side,
@@ -300,6 +301,8 @@ pub struct Brain {
     seed: u32,
     yawned: bool,
     ready: bool,
+    /// The side it was last asked to look to. A pack may have no pictures for it.
+    looked: Side,
 }
 
 impl Brain {
@@ -393,6 +396,7 @@ impl Brain {
         });
         self.mood = mood;
         self.ready = true;
+        self.looked = world.look;
         self.advance(now);
     }
 
@@ -407,7 +411,7 @@ impl Brain {
 
     /// Something to do while nobody does anything with it.
     fn pick(&mut self, x: f32, now: f64, m: &Manifest, world: World, cfg: &PetConfig) {
-        if cfg.wander && self.random() < if cfg.far { 0.3 } else { 0.15 } {
+        if cfg.wander && !world.aside && self.random() < if cfg.far { 0.3 } else { 0.15 } {
             let (low, high) = if cfg.far {
                 (0.0, 1.0)
             } else {
@@ -456,6 +460,12 @@ impl Brain {
         self.start(mood, now, m, world);
     }
 
+    /// Back to doing nothing, for example after it was put down.
+    pub fn settle(&mut self, now: f64, m: &Manifest, world: World, cfg: &PetConfig) {
+        self.touch(Mood::Rest, now, m, world);
+        self.pause(now, cfg);
+    }
+
     /// Seconds in the current mood, without the way there.
     pub fn time(&self, now: f64) -> f64 {
         if self.then.is_empty() {
@@ -494,8 +504,8 @@ impl Brain {
         self.mood == Mood::Sleep && self.time(now) > BREATHE
     }
 
-    /// Moves on to `now`. Returns in how many seconds the next frame is needed, `None` for as long
-    /// as nothing happens to it.
+    /// Moves on to `now`. Returns in how many seconds the next frame is needed: 0 is the next one
+    /// the screen can show, `None` for as long as nothing happens to it.
     pub fn tick(
         &mut self,
         now: f64,
@@ -509,12 +519,15 @@ impl Brain {
             self.start(Mood::Rest, now, m, world);
             self.pause(now, cfg);
         }
-        if now >= self.since + self.clip.seconds {
+        let end = self.since + self.clip.seconds;
+        if now >= end {
+            // A frame is always a little late. That mustn't add up from clip to clip.
+            let end = if now - end < 0.1 { end } else { now };
             if self.then.is_empty() {
-                self.start(Mood::Rest, now, m, world);
+                self.start(Mood::Rest, end, m, world);
                 self.pause(now, cfg);
             } else {
-                self.advance(now);
+                self.advance(end);
             }
         }
         let dancing = world.music && cfg.react;
@@ -534,8 +547,7 @@ impl Brain {
                 self.start(mood, now, m, world);
             }
             Mood::Rest if world.moving && now >= self.next => self.pick(x, now, m, world, cfg),
-            // Turns to the pointer.
-            Mood::Rest if m.animations[self.clip.animation].side != world.look => {
+            Mood::Rest if self.looked != world.look => {
                 self.start(Mood::Rest, now, m, world);
             }
             _ => {}
@@ -555,8 +567,9 @@ impl Brain {
             Mood::Rest => (self.next - now).max(0.02),
             // Until somebody wakes it.
             Mood::Sleep if self.dozing(now) => return None,
-            // Between two steps it moves on, so frames alone would make it jerk.
-            Mood::Walk(..) => 1.0 / 30.0,
+            // It moves on between two steps, as smoothly as the screen can show it. Anything
+            // slower only looks right while something else, like the pointer, causes frames.
+            Mood::Walk(..) if self.then.is_empty() => return Some(0.0),
             _ => end.max(0.02),
         };
         let wait = frame.map_or(until, |f| f.min(until));
@@ -571,6 +584,7 @@ mod tests {
     const STILL: World = World {
         music: false,
         moving: false,
+        aside: false,
         room: 500.0,
         look: Side::Front,
         company: Side::Right,
@@ -660,7 +674,11 @@ mod tests {
                 let mut b = Brain::default();
                 let (mut now, mut x, mut walked, mut frames) = (0.0, cfg.x, false, 0);
                 while now < 3600.0 {
-                    let wait = b.tick(now, x, MOVING, m, &cfg).unwrap();
+                    let mut wait = b.tick(now, x, MOVING, m, &cfg).unwrap();
+                    if wait == 0.0 {
+                        assert!(matches!(b.mood, Mood::Walk(..)));
+                        wait = 1.0 / 60.0;
+                    }
                     if let Some(at) = b.place(now) {
                         assert!((0.0..=1.0).contains(&at));
                         assert!(far || (at - cfg.x).abs() <= ROAM + 0.001);
@@ -671,7 +689,93 @@ mod tests {
                 }
                 assert!(walked);
                 // Nowhere near one per refresh of the screen.
-                assert!(frames < 3600 * 8, "{far} {frames}");
+                assert!(frames < 3600 * 15, "{far} {frames}");
+            }
+        });
+    }
+
+    /// The pointer stands still, so nothing but the brain's own requests causes frames.
+    #[test]
+    fn every_frame_comes_in_time_on_its_own() {
+        each(|m| {
+            for screen in [60.0, 144.0] {
+                let cfg = PetConfig {
+                    personality: Personality::Playful,
+                    far: true,
+                    naps: false,
+                    ..Default::default()
+                };
+                let mut b = Brain::default();
+                let (mut now, mut x) = (0.0, 0.5);
+                let mut last: Option<(Clip, usize, f64)> = None;
+                let mut place: Option<(f32, f64)> = None;
+                while now < 600.0 {
+                    let wait = b.tick(now, x, MOVING, m, &cfg).unwrap();
+                    let (clip, frame) = b.frame(now, m, true);
+                    let a = &m.animations[clip.animation];
+                    if let Some((c, f, since)) = last {
+                        if (c, f) == (clip, frame) {
+                            let shown = now - since;
+                            let due = 1.0 / f64::from(a.fps);
+                            let changes = a.cells.len() > 1;
+                            assert!(!changes || shown < due + 1.5 / screen, "{} {shown}", a.id);
+                        } else {
+                            // None was left out.
+                            let n = a.cells.len();
+                            assert!(c != clip || frame == (f + 1) % n, "{} {f} {frame}", a.id);
+                            last = None;
+                        }
+                    }
+                    last = last.or(Some((clip, frame, now)));
+                    // While it gets up for a walk it stays where it is.
+                    if let Some(at) = b.place(now).filter(|_| b.then.is_empty()) {
+                        if let Some((before, when)) = place {
+                            assert!(now - when < 1.5 / screen, "{}", now - when);
+                            assert!((at - before).abs() * MOVING.room < 260.0 / screen as f32);
+                        }
+                        (place, x) = (Some((at, now)), at);
+                    } else {
+                        place = None;
+                    }
+                    // The screen shows it at its next refresh.
+                    now = ((now + wait.max(1e-4)) * screen).ceil() / screen;
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn behind_another_window_it_goes_on_but_never_walks() {
+        each(|m| {
+            let cfg = PetConfig {
+                far: true,
+                naps: false,
+                ..Default::default()
+            };
+            let aside = World {
+                aside: true,
+                ..MOVING
+            };
+            let (mut b, mut now, mut idle) = (Brain::default(), 0.0, false);
+            while now < 1800.0 {
+                now += b.tick(now, 0.5, aside, m, &cfg).unwrap().max(0.001);
+                assert!(!matches!(b.mood, Mood::Walk(..)));
+                idle |= b.mood == Mood::Idle;
+            }
+            assert!(idle);
+        });
+    }
+
+    #[test]
+    fn looking_to_a_side_without_pictures_does_not_restart_it() {
+        each(|m| {
+            for look in [Side::Left, Side::Right, Side::Back, Side::Front] {
+                let world = World { look, ..MOVING };
+                let mut b = Brain::default();
+                let cfg = PetConfig::default();
+                b.tick(0.0, 0.5, world, m, &cfg);
+                b.tick(0.5, 0.5, world, m, &cfg);
+                assert_eq!(b.since, 0.0);
             }
         });
     }
@@ -732,7 +836,7 @@ mod tests {
         let mut b = Brain::default();
         let (mut now, mut seen) = (0.0, BTreeSet::new());
         for _ in 0..60_000 {
-            now += b.tick(now, cfg.x, MOVING, m, &cfg).unwrap();
+            now += b.tick(now, cfg.x, MOVING, m, &cfg).unwrap().max(0.02);
             if b.mood == Mood::Idle && b.then.is_empty() {
                 seen.insert(b.clip.animation);
             }
