@@ -201,8 +201,9 @@ pub fn wait(p: &Painter, feet: Pos2, percent: u32, since: f32) {
         return;
     }
     let come = theme::ease_out(since / 0.25);
-    // Only what was on the screen long enough to be seen says goodbye.
-    if draw(p, feet, scale, since, come) && since >= SEEN {
+    // Only what was on the screen long enough to be seen says goodbye. The wait may be older
+    // than that: in a small window there is no room for it.
+    if draw(p, feet, scale, since, come) && on_screen(ctx) >= SEEN {
         let now = Seen {
             feet: feet + vec2(scene(since).2 * scale, 0.0),
             scale,
@@ -212,6 +213,18 @@ pub fn wait(p: &Painter, feet: Pos2, percent: u32, since: f32) {
         ctx.data_mut(|d| d.insert_temp(seen(), now));
     }
     ctx.request_repaint_after_secs(STEP);
+}
+
+/// Seconds for which it has been drawn without a break.
+fn on_screen(ctx: &Context) -> f32 {
+    let id = Id::unique("poring-first");
+    let (now, frame) = (ctx.input(|i| i.time), ctx.cumulative_frame_nr());
+    let first = ctx
+        .data(|d| d.get_temp::<(f64, u64)>(id))
+        .filter(|(_, last)| frame <= last + 1)
+        .map_or(now, |(first, _)| first);
+    ctx.data_mut(|d| d.insert_temp(id, (first, frame)));
+    (now - first) as f32
 }
 
 /// A small one that only wobbles where it stands, for the island.
