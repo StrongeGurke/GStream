@@ -443,7 +443,7 @@ impl Island {
     }
 
     pub(super) fn libraries(&mut self, ui: &mut Ui, cx: &mut Cx, t: f32) {
-        self.header(ui, "Libraries");
+        self.header(ui, tr("Libraries"));
         let height = (ui.ctx().content_rect().height() - 220.0).clamp(120.0, 420.0);
         let views = cx.views.to_vec();
         ScrollArea::vertical()
