@@ -1435,7 +1435,9 @@ mod tests {
         let mut report = Vec::new();
         // Pick a few with e.g. TITLES="Bad audio".
         let only = std::env::var("TITLES").unwrap_or_default();
-        for item in items.into_iter().filter(|i| i.name.contains(&only)) {
+        // Those of `test_gelato.py` have rules of their own, one never has anything to play.
+        let ours = |i: &Item| i.name.contains(&only) && !i.name.starts_with("Gelato");
+        for item in items.into_iter().filter(ours) {
             let mut pb = Playback::new(rt.clone(), std::ptr::null_mut());
             pb.policy = policy.clone();
             let name = item.name.clone();
