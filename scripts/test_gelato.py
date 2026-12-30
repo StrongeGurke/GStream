@@ -26,9 +26,12 @@ RELEASE = f"https://github.com/lostb1t/Gelato/releases/download/v{VERSION}/gelat
 PLUGIN = "94ea4e14-8163-4989-96fe-0a2094bc2d6a"
 ADDON, SEERR = 8101, 8102
 CLIP = t.ROOT / "media" / "movies" / "H264 AAC (2001)" / "H264 AAC (2001).mp4"
+NEXT = time.localtime().tm_year + 1
 TITLES = {
     "tt9000001": {"name": "Gelato Dream", "year": 2021, "tmdb": 9000001, "streams": True},
     "tt9000002": {"name": "Gelato Ghost", "year": 2022, "tmdb": 9000002, "streams": False},
+    # Not out yet, but Gelato has an entry with sources (of something else), and Seerr calls it available.
+    "tt9000004": {"name": "Gelato Tomorrow", "year": NEXT, "tmdb": 9000004, "streams": True, "day": f"{NEXT}-04-28", "status": 5},
 }
 
 
@@ -38,6 +41,8 @@ WISHES = [
     {"name": "Wish Requested", "year": 2025, "tmdb": 9000011, "status": 2, "genres": [35]},
     {"name": "Wish Nobody Made", "year": 2023, "tmdb": 9000012, "genres": [27]},
     {"name": "H264 AAC", "year": 2001, "tmdb": 9000013, "genres": [18]},
+    {"name": "Wish for Next Year", "year": NEXT, "tmdb": 9000014, "genres": [878], "day": f"{NEXT}-05-07"},
+    {"name": "Wish Refused", "year": NEXT, "tmdb": 9000015, "genres": [27], "day": f"{NEXT}-06-01"},
 ]
 
 
@@ -78,7 +83,7 @@ class Addon(Handler):
 
 
 def listed(ident, title, status=None):
-    entry = {"id": title["tmdb"], "mediaType": "movie", "title": title["name"], "releaseDate": f"{title['year']}-03-01",
+    entry = {"id": title["tmdb"], "mediaType": "movie", "title": title["name"], "releaseDate": title.get("day", f"{title['year']}-03-01"),
              "overview": "From the stand-in for Seerr.", "voteAverage": 7.4, "genreIds": title.get("genres", [18])}
     if status:
         entry["mediaInfo"] = {"status": status}
@@ -98,7 +103,7 @@ class Seerr(Handler):
             return self.data({"message": "not signed in"}, 403)
         if path == "/auth/me":
             return self.data({"id": 1})
-        everything = [listed(i, x) for i, x in TITLES.items()] + [listed("", x, x.get("status")) for x in WISHES]
+        everything = [listed(i, x, x.get("status")) for i, x in TITLES.items()] + [listed("", x, x.get("status")) for x in WISHES]
         if path == "/request":
             # Like the real one: only numbers, and one that was declined.
             asked = [{"type": "movie", "status": 2, "media": {"tmdbId": x["tmdb"], "status": x["status"]}} for x in WISHES if x.get("status")]
@@ -139,7 +144,13 @@ class Seerr(Handler):
             return
         if path == "/request" and self.signed_in():
             print("seerr request:", json.dumps(body), flush=True)
-            return self.data({"id": 1}, 201)
+            time.sleep(1.2)
+            if body["mediaId"] == 9000015:
+                return self.data({"message": "Movie Quota exceeded."}, 403)
+            for x in [*WISHES, *TITLES.values()]:
+                if x["tmdb"] == body["mediaId"]:
+                    x["status"] = max(x.get("status", 0), 2)
+            return self.data({"id": 1, "status": 1, "media": {"status": 2}}, 201)
         if path == "/auth/logout":
             return self.data({"status": "ok"})
         self.data({"message": "not found"}, 404)

@@ -11,7 +11,7 @@ suggestions from.
 | Windows 11, NVIDIA RTX 5060 Ti, SDR displays | yes | Everything below |
 | Jellyfin 12.4 | yes | Real server, generated media |
 | Gelato 0.26.33.0 | partly | Real plugin, stand-in addon. 0.26.32.0 recognized on a real server |
-| Seerr 3.5.2 | partly | Found on a real server. Signing in, searching and requesting with a stand-in that answers like its API |
+| Seerr 3.5.2 | partly | Found, signed in to through Quick Connect and searched on a real server. Requesting with a stand-in that answers like its API |
 | Cinemeta | partly | Real answers for popular titles and search, seen once by hand |
 | AMD and Intel graphics | **no** | Unit tests of the choice of decoder. Same D3D11VA path |
 | HDR displays | **no** | Tone mapping to SDR only |
@@ -50,6 +50,10 @@ restore. In a debug build `scripts/pet_frames.py target/drive/pet` tells how eve
 **Search of the settings:** Ctrl+F, `HDR`, Enter: the row is in view and marked. Try a setting that is hidden, such as *Lock when idle* without a PIN.
 
 **Seerr:** disconnect it, *Check again*: it is found. Connect with the Jellyfin account, then with a password.
+
+**Unreleased films:** open one from *Coming soon* and from the search. Both show the day and *Request movie*, and nothing searches for sources.
+
+**Island:** request something with a stand-in (`scripts/test_gelato.py`, search for `wish`). *Wish Refused* shows how a refusal looks.
 
 **Tor mode:** turn it on, then use Discover, the search with Seerr, music with fading. `scripts/connections.sh HOST` must show no
 connection past the Tor gateway.

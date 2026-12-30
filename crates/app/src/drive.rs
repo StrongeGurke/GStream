@@ -16,7 +16,7 @@ use eframe::egui::{
 /// Drawn frames, written to the file `frames` for `scripts/perf.ps1`.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 
-/// `focus off` shows the window as it really is: behind another one.
+/// `focus off` is as if another window was in front.
 static UNFOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static SLOW: AtomicU64 = AtomicU64::new(1);
@@ -125,9 +125,9 @@ impl Driver {
         }
         // The driven window stays in the background, but has to behave like the active one.
         input.focused |= self.events.is_some();
-        if self.events.is_some() && !UNFOCUSED.load(Ordering::Relaxed) {
+        if self.events.is_some() {
             for v in input.viewports.values_mut() {
-                v.focused = Some(true);
+                v.focused = Some(!UNFOCUSED.load(Ordering::Relaxed));
             }
         }
         if self.events.is_some()

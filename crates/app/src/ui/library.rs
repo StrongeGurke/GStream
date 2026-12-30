@@ -11,7 +11,7 @@ use gstream_api::models::{Filters, Item, ItemList, Kind};
 use gstream_api::{ItemQuery, SortBy};
 
 use super::motion;
-use super::widgets::{self as w, Art, Row, chip, empty, failed, grid, page_title, pill, spinner};
+use super::widgets::{self as w, Art, Row, chip, empty, failed, grid, pill, spinner};
 use crate::cx::{Action, Cx, Route};
 use crate::task::Load;
 use crate::theme::{self};
@@ -375,16 +375,16 @@ impl Library {
     }
 
     fn header(&mut self, ui: &mut Ui, cx: &mut Cx, paged: bool) {
-        ui.horizontal(|ui| {
-            page_title(ui, &self.title);
-            if let Some(t) = self.total.filter(|_| paged) {
-                ui.label(
-                    RichText::new(t.to_string())
-                        .size(15.0)
-                        .color(theme::muted()),
-                );
-            }
+        w::page_head(ui, "library", &self.title, self.total.filter(|_| paged));
+        ui.add_space(2.0);
+        // Other tabs and filters come with another library, the place stays.
+        let title = self.title.clone();
+        motion::fresh(ui, "library-tabs", &title, vec2(0.0, 9.0), |ui| {
+            self.choices(ui, cx, paged)
         });
+    }
+
+    fn choices(&mut self, ui: &mut Ui, cx: &mut Cx, paged: bool) {
         ui.horizontal_wrapped(|ui| {
             if self.tabs.len() > 1 {
                 let names: Vec<(usize, &str)> =

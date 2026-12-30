@@ -9,6 +9,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use gstream_api::Error;
 use gstream_api::models::{Item, Kind, UserData};
+use gstream_api::taste::Ident;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -523,7 +524,7 @@ pub fn input(
 /// For pages that load. Stays away at first: most answers are there before it would be more than
 /// a flicker.
 pub fn spinner(ui: &mut Ui) {
-    const PATIENCE: f64 = 0.4;
+    const PATIENCE: f64 = 0.45;
     let now = ui.input(|i| i.time);
     let id = Id::unique("spinner");
     let (since, last) = ui.data(|d| d.get_temp(id)).unwrap_or((now, now));
@@ -541,8 +542,15 @@ pub fn spinner(ui: &mut Ui) {
     }
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.4).clamp(20.0, 320.0));
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-        spin(ui.painter(), r.center(), 14.0, theme::text());
+        // Poring where there is room for it, the ring in small dialogs.
+        if ui.available_width() > 320.0 && ui.clip_rect().height() > 330.0 {
+            let (r, _) = ui.allocate_exact_size(vec2(220.0, 110.0), Sense::hover());
+            let feet = r.center_bottom() - vec2(0.0, 10.0);
+            super::poring::wait(ui.painter(), feet, 100, (now - since - PATIENCE) as f32);
+        } else {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+            spin(ui.painter(), r.center(), 14.0, theme::text());
+        }
     });
 }
 
@@ -705,7 +713,32 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         motion::edge_glow(&p, image_rect, radius, t);
     }
     let mut play = false;
-    if playable(item.kind) && t > 0.0 {
+    // Gelato's entry for something that isn't out: there is nothing to play.
+    let soon = crate::discover::not_yet(item).is_some();
+    if soon {
+        let color = theme::text();
+        let label = layout(
+            &p,
+            tr("Not released yet"),
+            semibold(11.5),
+            color,
+            width - 24.0,
+            1,
+        );
+        let size = label.size() + vec2(12.0, 6.0);
+        let back = Rect::from_min_size(image_rect.left_top() + vec2(6.0, 6.0), size);
+        p.rect_filled(back, 9.0, Color32::from_black_alpha(215));
+        p.galley(back.min + vec2(6.0, 3.0), label, color);
+    }
+    let mut said = None;
+    if t > 0.0
+        && width >= 140.0
+        && matches!(item.kind, Kind::Movie | Kind::Series)
+        && let Some(about) = Ident::of(item)
+    {
+        said = super::taste::hovered(ui, &p, cx, &about, item, image_rect, t, r.clicked());
+    }
+    if playable(item.kind) && !soon && t > 0.0 {
         let c = pos2(image_rect.right() - 28.0, image_rect.bottom() - 28.0);
         let hit = Rect::from_center_size(c, Vec2::splat(40.0));
         let over = ui.rect_contains_pointer(hit);
@@ -753,6 +786,8 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
             from_start: false,
             shuffle: false,
         });
+    } else if let Some(say) = said {
+        cx.act(say);
     } else if r.clicked() {
         activate(cx, item);
     }
@@ -785,7 +820,22 @@ pub fn activate(cx: &mut Cx, item: &Item) {
             parent: String::new(),
             music: item.kind == Kind::MusicGenre,
         }),
-        _ => cx.go(Route::Detail(item.clone())),
+        _ => cx.go(page_of(item)),
+    }
+}
+
+/// The page of an item. Gelato has entries for films that aren't out: nothing can be played there,
+/// so that leads to where it can be asked for.
+pub fn page_of(item: &Item) -> Route {
+    match (
+        crate::discover::not_yet(item),
+        crate::discover::title_of(item),
+    ) {
+        (Some(_), Some(title)) if item.kind != Kind::Episode => Route::Find {
+            title,
+            missing: Some(crate::discover::Missing::NotYet),
+        },
+        _ => Route::Detail(item.clone()),
     }
 }
 
@@ -859,6 +909,11 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
 }
 
 pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
+    menu_of(ui, cx, item, false);
+}
+
+/// `thumbs` for a page that has buttons for "more" and "less like this".
+pub fn menu_of(ui: &mut Ui, cx: &mut Cx, item: &Item, thumbs: bool) {
     ui.set_width(250.0);
     ui.spacing_mut().item_spacing.y = 1.0;
     let data = cx.data_of(item);
@@ -976,7 +1031,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     ) {
         return;
     }
-    super::taste::item_menu(ui, cx, item);
+    super::taste::item_menu(ui, cx, item, thumbs);
     if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, tr("Edit playlist…")) {
         cx.act(Action::Dialog(Dialog::EditPlaylist(item.clone())));
     }
@@ -1546,6 +1601,40 @@ pub fn page_title(ui: &mut Ui, text: &str) {
     }
 }
 
+/// The title of pages that follow each other in the same place, such as the libraries: one title
+/// turns into the next, and the number of things rolls up once it is known. Until then there is
+/// none, never that of the page before.
+pub fn page_head(ui: &mut Ui, id: &str, title: &str, count: Option<usize>) {
+    const TIME: f32 = 0.3;
+    let id = Id::unique(("page-head", id));
+    let extra = if cute::on() { 62.0 } else { 0.0 };
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+    let p = ui
+        .painter()
+        .with_clip_rect(rect.expand2(vec2(6.0, 8.0)).intersect(ui.clip_rect()));
+    let number = count.map(|n| n.to_string()).unwrap_or_default();
+    let digits = p.layout_no_wrap(number.clone(), semibold(17.0), theme::muted());
+    // A long title makes room for the number.
+    let room = (rect.width() - extra - 24.0 - digits.size().x.max(40.0)).max(80.0);
+    let width = layout(&p, title, display(34.0), theme::text(), room, 1)
+        .size()
+        .x;
+    let at = rect.left_center();
+    motion::morph_wide(&p, id, at, title, display(34.0), theme::text(), room, TIME);
+    let end = (ui.ctx()).animate_value_with_time(id.with("end"), width, motion::secs(TIME));
+    let mut x = rect.left() + end + 14.0;
+    if extra > 0.0 {
+        cute::paw(&p, pos2(x, at.y + 2.0), 22.0, theme::accent(), -0.3);
+        cute::heart(&p, pos2(x + 26.0, at.y - 6.0), 13.0, theme::lilac());
+        x += extra - 14.0;
+    }
+    if count.is_some() {
+        let at = pos2(x, at.y + 5.0);
+        motion::odometer(&p, id, at, &number, semibold(17.0), theme::muted(), true);
+    }
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{title} {number}").trim()));
+}
+
 /// Space the mini player takes at the bottom of the window.
 pub fn set_covered(ctx: &egui::Context, height: f32) {
     ctx.data_mut(|d| d.insert_temp(Id::unique("covered-bottom"), height));
@@ -1587,6 +1676,54 @@ mod tests {
         assert_eq!(clock(-3.0), "0:00");
         assert_eq!(runtime(5400.0), "1h 30m");
         assert_eq!(runtime(1500.0), "25m");
+    }
+
+    /// Every text on the screen after `frames` frames of a page head.
+    fn head(
+        ctx: &egui::Context,
+        from: usize,
+        frames: usize,
+        title: &str,
+        count: Option<usize>,
+    ) -> Vec<String> {
+        let mut out = Vec::new();
+        for n in from..from + frames {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 200.0))),
+                time: Some(n as f64 / 60.0),
+                ..Default::default()
+            };
+            let mut shown = ctx.run_ui(input, |ui| page_head(ui, "library", title, count));
+            shown.textures_delta.clear();
+            out = (shown.shapes.iter())
+                .filter_map(|s| match &s.shape {
+                    Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+        }
+        out
+    }
+
+    #[test]
+    fn a_library_never_shows_the_number_of_the_one_before() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        head(&ctx, 0, 60, "Movies", None);
+        let settled = head(&ctx, 60, 90, "Movies", Some(137));
+        assert_eq!(settled, ["Movies", "137"]);
+        // The next one is loading: both titles, no number.
+        let changing = head(&ctx, 150, 4, "Music", None);
+        assert_eq!(changing, ["Movies", "Music"]);
+        assert_eq!(head(&ctx, 154, 40, "Music", None), ["Music"]);
+        // It rolls up from zero, not from 137.
+        let rolling = head(&ctx, 194, 3, "Music", Some(48)).join(" ");
+        assert!(rolling.contains('0') && !rolling.contains('7'), "{rolling}");
+        assert_eq!(head(&ctx, 197, 90, "Music", Some(48)), ["Music", "48"]);
+        // A long title leaves room for its number.
+        let long = "A library with a name that is much too long for the window ".repeat(3);
+        let long = head(&ctx, 287, 90, &long, Some(5));
+        assert_eq!(long.last().map(String::as_str), Some("5"));
     }
 
     #[test]

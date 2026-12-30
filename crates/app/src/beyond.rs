@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use gstream_api::Error;
 use gstream_api::discover::{self, Seerr, Title};
+use gstream_api::taste::plain;
 
 use crate::discover::merge;
 use crate::i18n::mark;
@@ -155,11 +156,13 @@ impl Beyond {
     fn sort(&mut self) {
         let lists = self.answers.iter().flatten().flatten().cloned();
         self.titles = merge(lists);
+        // The catalogue also answers with what only sounds a little like it.
+        self.titles.sort_by_key(|t| relevance(&t.name, &self.term));
         self.version += 1;
     }
 
     pub fn busy(&self) -> bool {
-        self.sources().iter().any(|(_, s)| *s == State::Asking)
+        self.sources().iter().any(|(_, s, _)| *s == State::Asking)
     }
 
     /// Asks the sources that failed again.
@@ -172,8 +175,16 @@ impl Beyond {
         }
     }
 
-    /// The sources that take part, by the name people know, and how far each is.
-    pub fn sources(&self) -> Vec<(&'static str, State)> {
+    /// How many titles a source answered with, before the same ones of others are put together.
+    fn count(&self, source: Source) -> usize {
+        match &self.answers[source as usize] {
+            Some(Ok(list)) => list.len(),
+            _ => 0,
+        }
+    }
+
+    /// The sources that take part, by the name people know, how far each is and how much it found.
+    pub fn sources(&self) -> Vec<(&'static str, State, usize)> {
         if self.term.chars().count() < SHORTEST {
             return Vec::new();
         }
@@ -193,12 +204,34 @@ impl Beyond {
             _ => 2,
         });
         [
-            (mark("Seerr"), state(Source::Seerr)),
-            (mark("Public catalogue"), public),
+            (
+                mark("Seerr"),
+                state(Source::Seerr),
+                self.count(Source::Seerr),
+            ),
+            (
+                mark("Public catalogue"),
+                public,
+                self.count(Source::Films) + self.count(Source::Shows),
+            ),
         ]
         .into_iter()
-        .filter_map(|(name, s)| Some((name, s?)))
+        .filter_map(|(name, s, count)| Some((name, s?, count)))
         .collect()
+    }
+}
+
+/// 0 is exactly what was typed, 3 has nothing of it in its name, for example a translated title.
+fn relevance(name: &str, term: &str) -> u8 {
+    let (name, term) = (plain(name), plain(term));
+    if name == term {
+        0
+    } else if name.starts_with(&term) {
+        1
+    } else if term.split(' ').all(|w| name.contains(w)) {
+        2
+    } else {
+        3
     }
 }
 
@@ -304,6 +337,11 @@ mod tests {
         frames(&mut b, &rt, "dune", &all(&base), 900);
         let names: Vec<&str> = b.titles.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Dune", "Dune Drifter"]);
+        // Who knows it stays known when the same titles are put together.
+        let origins: Vec<(bool, bool)> = (b.titles.iter())
+            .map(|t| (t.origin.seerr, t.origin.catalogue))
+            .collect();
+        assert_eq!(origins, [(true, true), (false, true)]);
         // One entry with what both know.
         assert_eq!(
             (b.titles[0].tmdb, b.titles[0].imdb.as_deref()),
@@ -312,8 +350,8 @@ mod tests {
         assert_eq!(
             b.sources(),
             [
-                ("Seerr", State::Answered),
-                ("Public catalogue", State::Failed)
+                ("Seerr", State::Answered, 1),
+                ("Public catalogue", State::Failed, 2)
             ]
         );
         assert_eq!(seen.lock().unwrap().len(), 3);
@@ -321,6 +359,16 @@ mod tests {
         frames(&mut b, &rt, "dune", &all(&base), 300);
         // Only the one that failed was asked again.
         assert_eq!(seen.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn what_was_typed_comes_before_what_only_sounds_like_it() {
+        let mut names = ["Puss in Boots", "The Last Wish", "Wish Dragon", "Wish"];
+        names.sort_by_key(|n| relevance(n, "wish"));
+        assert_eq!(
+            names,
+            ["Wish", "Wish Dragon", "The Last Wish", "Puss in Boots"]
+        );
     }
 
     #[test]

@@ -103,6 +103,26 @@ impl Ident {
     }
 }
 
+impl Ident {
+    /// Certainly the same, good enough to play it. `same` is for things that may be a little wrong,
+    /// like suggestions. A number both know decides; without one, name and year have to be equal.
+    pub fn surely(&self, other: &Self) -> bool {
+        if self.series != other.series {
+            return false;
+        }
+        let imdb = self.imdb.as_ref().zip(other.imdb.as_ref());
+        let tmdb = self.tmdb.zip(other.tmdb);
+        let imdb = imdb.map(|(a, b)| a == b);
+        let tmdb = tmdb.map(|(a, b)| a == b);
+        if imdb.is_some() || tmdb.is_some() {
+            return imdb == Some(true) || tmdb == Some(true);
+        }
+        let name = plain(&self.name);
+        let years = self.year.zip(other.year).is_some_and(|(a, b)| a == b);
+        years && !name.is_empty() && name == plain(&other.name)
+    }
+}
+
 /// Finds titles quickly by any of their names.
 #[derive(Clone, Debug, Default)]
 pub struct Index<T> {
@@ -140,7 +160,7 @@ impl<T> Index<T> {
         let tmdb = (ident.tmdb).and_then(|t| self.tmdb.get(&(ident.series, t)).copied());
         let n = imdb.or(tmdb).or_else(|| {
             let list = self.names.get(&(ident.series, plain(&ident.name)))?;
-            list.iter().copied().find(|n| self.all[*n].0.same(ident))
+            list.iter().copied().find(|n| self.all[*n].0.surely(ident))
         })?;
         Some(&self.all[n].1)
     }
@@ -525,7 +545,8 @@ mod tests {
         ]);
         assert_eq!(index.get(&ident("x", 0, Some("tt1"), None)), Some(&"new"));
         assert_eq!(index.get(&ident("x", 0, None, Some(2))), Some(&"old"));
-        assert_eq!(index.get(&ident("dune", 1985, None, None)), Some(&"old"));
+        assert_eq!(index.get(&ident("dune", 1984, None, None)), Some(&"old"));
+        assert_eq!(index.get(&ident("dune", 1985, None, None)), None);
         assert_eq!(
             index.get(&ident("HEAT", 1995, None, Some(9))),
             Some(&"heat")

@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, Kind, MediaSource};
+use gstream_api::taste::Ident;
 use gstream_api::{ItemQuery, SortBy, from_ticks};
 
 use super::home::{facts, scrim};
@@ -240,6 +241,22 @@ impl Detail {
             return;
         }
         let item = self.item.ready().unwrap_or(&self.seed).clone();
+        // Opened with little more than its id, only now it turns out not to be released.
+        if let find @ Route::Find { .. } = w::page_of(&item) {
+            cx.act(Action::Instead(find));
+            return;
+        }
+        // Everything is known, and there is no source: better said now than after "Play".
+        if self.item.ready().is_some()
+            && !crate::discover::confirmed(&item)
+            && let Some(title) = crate::discover::title_of(&item)
+        {
+            cx.act(Action::Instead(Route::Find {
+                title,
+                missing: Some(crate::discover::Missing::NoSource),
+            }));
+            return;
+        }
         ScrollArea::vertical()
             .id_salt(("detail", &self.seed.id))
             .auto_shrink(false)
@@ -632,9 +649,13 @@ impl Detail {
         if round(ui, icon::HEART, tip, 42.0, data.is_favorite).clicked() {
             cx.act(Action::Favorite(item.clone(), !data.is_favorite));
         }
+        let about = Ident::of(item);
+        if let Some(about) = &about {
+            super::taste::thumbs(ui, cx, about, &item.genres, 42.0);
+        }
         let more = round(ui, icon::DOTS_THREE, tr("More options"), 42.0, false);
         motion::menu(&more).show(|ui| {
-            w::item_menu(ui, cx, item);
+            w::menu_of(ui, cx, item, about.is_some());
             let p = &cx.me.policy;
             if (p.is_administrator || p.enable_subtitle_management)
                 && matches!(item.kind, Kind::Movie | Kind::Episode)

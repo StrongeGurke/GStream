@@ -236,6 +236,12 @@ where
     t.format_localized(format, locale).to_string()
 }
 
+/// A day without a time, in full.
+pub fn day(day: chrono::NaiveDate) -> String {
+    let noon = day.and_time(chrono::NaiveTime::MIN).and_utc();
+    date(&noon, Date::Day)
+}
+
 /// Marks a text in a constant that is translated where it is shown.
 pub const fn mark(text: &'static str) -> &'static str {
     text

@@ -1,10 +1,12 @@
 //! Whether Gelato and Seerr are there, asked once after signing in and again when the connection
 //! with Seerr changes. Everything works without them; this only decides what is offered.
 
-use gstream_api::Client;
+use gstream_api::discover::Seerr;
 use gstream_api::services::{Presence, SeerrAnswer, find_seerr};
+use gstream_api::{Client, Error};
 
 use crate::config::Config;
+use crate::i18n::tr;
 use crate::task::{Load, Rt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +65,88 @@ impl Status {
             .flatten()
             .filter(|h| !dismissed.contains(&h.key(server)))
             .collect()
+    }
+}
+
+/// How somebody signs in to Seerr.
+#[derive(Clone)]
+pub enum SignIn {
+    /// With the Jellyfin session there is, through Quick Connect.
+    Jellyfin,
+    Password {
+        user: String,
+        password: String,
+    },
+}
+
+impl std::fmt::Debug for SignIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Jellyfin => "Jellyfin",
+            Self::Password { .. } => "Password",
+        })
+    }
+}
+
+/// Signing in to Seerr, from wherever somebody started it.
+#[derive(Default)]
+pub struct Link {
+    load: Load<Seerr>,
+    quick: bool,
+    /// What went wrong the last time.
+    pub error: String,
+}
+
+impl Link {
+    /// The kind of sign-in that is under way.
+    pub fn busy(&self) -> Option<bool> {
+        self.load.is_pending().then_some(self.quick)
+    }
+
+    pub fn start(&mut self, rt: &Rt, client: &Client, address: &str, how: SignIn) -> bool {
+        if self.load.is_pending() {
+            return false;
+        }
+        self.error.clear();
+        self.quick = matches!(how, SignIn::Jellyfin);
+        let (client, address) = (client.clone(), address.trim().to_owned());
+        self.load = rt.load(async move {
+            match how {
+                SignIn::Jellyfin => Seerr::sign_in_with(&address, &client).await,
+                SignIn::Password { user, password } => {
+                    Seerr::sign_in(&address, &user, &password).await
+                }
+            }
+        });
+        true
+    }
+
+    /// Call once per frame. Keeps the session and returns what to tell once it is decided.
+    pub fn poll(&mut self, cfg: &mut Config, account: &str) -> Option<Result<(), String>> {
+        let kept = match self.load.take()? {
+            Ok(session) if cfg.requests.remember(&session, account) => Ok(()),
+            Ok(_) => Err(tr("Windows didn't keep the sign-in.").to_owned()),
+            Err(e) => Err(self.why(&e)),
+        };
+        if let Err(e) = &kept {
+            self.error.clone_from(e);
+        }
+        Some(kept)
+    }
+
+    fn why(&self, e: &Error) -> String {
+        match e {
+            // An older Seerr, or Quick Connect is off on one of the two.
+            Error::Unauthorized | Error::Forbidden | Error::NotFound | Error::Server(_)
+                if self.quick =>
+            {
+                tr("That isn't possible with this Seerr or server. Use your password instead.")
+                    .into()
+            }
+            Error::Unauthorized => tr("Seerr didn't accept the name and password.").into(),
+            Error::Unreachable | Error::Timeout => tr("Seerr doesn't answer right now.").into(),
+            e => crate::i18n::error(e),
+        }
     }
 }
 

@@ -5,7 +5,7 @@ use eframe::egui::{self, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget
 use egui_phosphor::regular as icon;
 
 use super::motion;
-use super::pet::{Clock, effects};
+use super::pet::{Clock, effects, in_front};
 use super::settings::{heading, row, select, switch};
 use super::sprite::{self, Place};
 use super::widgets::{self as w, busy_pill, pill};
@@ -170,7 +170,9 @@ impl Page {
         let floor = Rect::from_min_max(egui::pos2(rect.left(), feet.y - 14.0), rect.max);
         p.rect_filled(floor, 18.0, theme::raised());
 
-        let now = self.clock.tick(ctx.input(|i| i.time), cfg.speed);
+        let now = self
+            .clock
+            .tick(ctx.input(|i| i.time), cfg.speed, in_front(&ctx));
         let world = World {
             moving: !still,
             look: Side::Front,
@@ -217,6 +219,7 @@ impl Page {
         }
         let place = Place {
             mirrored: clip.mirrored,
+            low: !still && self.watching.is_none() && self.brain.breath(now).0,
             ..Place::standing(feet, scale)
         };
         let p = p.with_clip_rect(clip_to);
@@ -238,7 +241,7 @@ impl Page {
             };
             effects(&p, self.brain.mood, t, feet, (right - left) * scale);
         }
-        if ui.is_rect_visible(rect) {
+        if ui.is_rect_visible(rect) && in_front(&ctx) {
             self.clock.ask(&ctx, wait);
         }
 

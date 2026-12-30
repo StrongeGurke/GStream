@@ -1,6 +1,7 @@
 //! Titles that are not necessarily on the server yet: the public catalogue of Stremio (Cinemeta)
 //! and Seerr, where the user can also ask for them. Everything goes through `net`.
 
+use chrono::{Datelike, NaiveDate};
 use reqwest::{Method, Url, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,6 +28,32 @@ pub enum Availability {
     Available,
 }
 
+/// Who knows a title. Says nothing about whether it can be watched, see `Availability`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    pub seerr: bool,
+    pub catalogue: bool,
+}
+
+impl Origin {
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            seerr: self.seerr || other.seerr,
+            catalogue: self.catalogue || other.catalogue,
+        }
+    }
+}
+
+/// Whether something can exist to be watched at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Release {
+    Out,
+    /// Not yet, with the day if that is known.
+    Coming(Option<NaiveDate>),
+    /// A year alone doesn't tell within that year.
+    Unknown,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Title {
     pub name: String,
@@ -39,8 +66,34 @@ pub struct Title {
     pub tmdb: Option<u64>,
     pub imdb: Option<String>,
     pub availability: Availability,
+    /// Somebody asked Seerr for it, whatever became of that.
+    pub asked: bool,
     /// English names, as far as the source has them.
     pub genres: Vec<String>,
+    /// First day it was or will be shown.
+    pub released: Option<NaiveDate>,
+    /// The database says that it is still being made.
+    pub unfinished: bool,
+    pub origin: Origin,
+}
+
+impl Title {
+    pub fn release(&self, today: NaiveDate) -> Release {
+        match (self.released, self.year) {
+            (Some(day), _) if day > today => Release::Coming(Some(day)),
+            (Some(_), _) => Release::Out,
+            (None, _) if self.unfinished => Release::Coming(None),
+            (None, Some(year)) if year > today.year() => Release::Coming(None),
+            (None, Some(year)) if year < today.year() => Release::Out,
+            _ => Release::Unknown,
+        }
+    }
+}
+
+/// The day of "2027-05-07" or "2027-05-07T00:00:00.000Z".
+pub fn day(text: &str) -> Option<NaiveDate> {
+    let day = NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()?;
+    (day.year() > 1800).then_some(day)
 }
 
 /// The first four digits of "2024", "2024–2026" or "2024-05-01".
@@ -99,6 +152,7 @@ fn meta(v: &Value, series: bool) -> Option<Title> {
         tmdb: text(&v["moviedb_id"]).and_then(|t| t.parse().ok()),
         imdb: text(&v["id"]).filter(|i| i.starts_with("tt")),
         availability: Availability::Unknown,
+        asked: false,
         genres: ["genres", "genre"]
             .iter()
             .find_map(|k| v[*k].as_array())
@@ -107,6 +161,12 @@ fn meta(v: &Value, series: bool) -> Option<Title> {
             .filter_map(text)
             .take(8)
             .collect(),
+        released: text(&v["released"]).as_deref().and_then(day),
+        unfinished: false,
+        origin: Origin {
+            catalogue: true,
+            seerr: false,
+        },
         name,
     })
 }
@@ -222,13 +282,11 @@ fn entry(v: &Value, fallback: Option<bool>) -> Option<Title> {
     if name.is_empty() {
         return None;
     }
-    let availability = match v["mediaInfo"]["status"].as_u64() {
-        Some(2) => Availability::Requested,
-        Some(3) => Availability::Processing,
-        Some(4) => Availability::Partial,
-        Some(5) => Availability::Available,
-        _ => Availability::Unknown,
-    };
+    let availability = availability(&v["mediaInfo"]["status"]);
+    let unfinished = matches!(
+        v["status"].as_str(),
+        Some("Rumored" | "Planned" | "In Production" | "Post Production")
+    );
     Some(Title {
         year: year(&text(["releaseDate", "firstAirDate"])),
         series,
@@ -243,8 +301,16 @@ fn entry(v: &Value, fallback: Option<bool>) -> Option<Title> {
             .filter(|r| *r > 0.0)
             .map(|r| r as f32),
         tmdb: v["id"].as_u64(),
-        imdb: v["mediaInfo"]["imdbId"].as_str().map(str::to_owned),
+        imdb: ["mediaInfo", "externalIds"]
+            .iter()
+            .find_map(|k| v[*k]["imdbId"].as_str())
+            .or_else(|| v["imdbId"].as_str())
+            .filter(|i| i.starts_with("tt"))
+            .map(str::to_owned),
         availability,
+        // Waiting, approved and settled ones. Declined and failed ones can be asked for again.
+        asked: (v["mediaInfo"]["requests"].as_array().into_iter().flatten())
+            .any(|r| matches!(r["status"].as_u64(), Some(1 | 2 | 5))),
         genres: v["genreIds"]
             .as_array()
             .into_iter()
@@ -256,8 +322,25 @@ fn entry(v: &Value, fallback: Option<bool>) -> Option<Title> {
             .take(8)
             .map(str::to_owned)
             .collect(),
+        released: day(&text(["releaseDate", "firstAirDate"])),
+        unfinished,
+        origin: Origin {
+            seerr: true,
+            catalogue: false,
+        },
         name,
     })
+}
+
+/// Seerr's numbers for how far something is.
+fn availability(status: &Value) -> Availability {
+    match status.as_u64() {
+        Some(2) => Availability::Requested,
+        Some(3) => Availability::Processing,
+        Some(4) => Availability::Partial,
+        Some(5) => Availability::Available,
+        _ => Availability::Unknown,
+    }
 }
 
 /// Seerr wants spaces as `%20`, not as `+`.
@@ -474,8 +557,39 @@ impl Seerr {
         Ok(entry(&v, Some(series)))
     }
 
-    /// Asks for a movie, or all seasons of a series.
-    pub async fn ask_for(&self, tmdb: u64, series: bool) -> Result<()> {
+    /// Seerr's own entry for a title from somewhere else, with everything it knows.
+    pub async fn lookup(&self, t: &Title) -> Result<Option<Title>> {
+        let number = match t.tmdb {
+            Some(n) => Some(n),
+            None => {
+                let wanted = crate::taste::Ident::from_title(t);
+                let mut found = None;
+                if let Some(id) = &t.imdb {
+                    // Seerr finds these numbers, whatever the title is called there.
+                    let list = self.search(&format!("imdb:{id}")).await?;
+                    found = (list.iter().find(|f| f.series == t.series)).and_then(|f| f.tmdb);
+                }
+                if found.is_none() {
+                    let list = self.search(&t.name).await?;
+                    let same = |f: &&Title| crate::taste::Ident::from_title(f).surely(&wanted);
+                    found = list.iter().find(same).and_then(|f| f.tmdb);
+                }
+                found
+            }
+        };
+        let Some(number) = number else {
+            return Ok(None);
+        };
+        match self.title(number, t.series).await {
+            // Not in the database it uses.
+            Err(Error::Server(404) | Error::NotFound) => Ok(None),
+            other => other,
+        }
+    }
+
+    /// Asks for a movie, or all seasons of a series that nobody asked for yet. Returns how far it
+    /// is then: some people's requests are approved at once.
+    pub async fn ask_for(&self, tmdb: u64, series: bool) -> Result<Availability> {
         let body = if series {
             json!({ "mediaType": "tv", "mediaId": tmdb, "seasons": "all" })
         } else {
@@ -486,7 +600,18 @@ impl Seerr {
             .json(&body)
             .send()
             .await?;
-        read(res, MAX_LIST).await.map(|_| ())
+        match res.status().as_u16() {
+            // Somebody was faster, or nothing is left to ask for. That is what was wanted.
+            409 | 202 => return Ok(Availability::Requested),
+            // Signed in, but not allowed to or over the limit.
+            403 => return Err(Error::Forbidden),
+            _ => {}
+        }
+        let answer: Value = serde_json::from_slice(&read(res, MAX_LIST).await?).unwrap_or_default();
+        Ok(match availability(&answer["media"]["status"]) {
+            Availability::Unknown => Availability::Requested,
+            known => known,
+        })
     }
 
     pub async fn sign_out(&self) -> Result<()> {
@@ -666,5 +791,99 @@ mod tests {
         let client = Client::new(&jellyfin, device).unwrap();
         assert!(Seerr::sign_in_with(&odd, &client).await.is_err());
         assert!(allowed.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_release_is_told_by_its_day_and_not_by_the_year_alone() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let film = |released: &str, year, unfinished| Title {
+            released: day(released),
+            year,
+            unfinished,
+            ..Default::default()
+        };
+        let see = |t: Title| t.release(today);
+        assert_eq!(see(film("2026-12-30", Some(2026), false)), Release::Out);
+        let soon = day("2026-12-31");
+        assert_eq!(
+            see(film("2026-12-31", Some(2026), false)),
+            Release::Coming(soon)
+        );
+        // This year without a day can be both.
+        assert_eq!(see(film("", Some(2026), false)), Release::Unknown);
+        assert_eq!(see(film("", None, false)), Release::Unknown);
+        assert_eq!(see(film("", Some(2027), false)), Release::Coming(None));
+        assert_eq!(see(film("", Some(2025), false)), Release::Out);
+        assert_eq!(see(film("", Some(2026), true)), Release::Coming(None));
+        assert_eq!(day("2027-05-07T00:00:00.000Z"), day("2027-05-07"));
+        for odd in ["", "2027", "0001-01-01T00:00:00", "é2027-01-01"] {
+            assert_eq!(day(odd), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn looks_a_title_up_by_its_number_and_knows_what_was_asked_for() {
+        let (base, mut seen) = serve(
+            "200 OK",
+            r#"{"id":9,"title":"Zelda","releaseDate":"2027-04-28","status":"Post Production","externalIds":{"imdbId":"tt9"},
+                "mediaInfo":{"status":5,"requests":[{"status":3},{"status":5}]}}"#,
+        )
+        .await;
+        let seerr = Seerr::resume(&base, "x=y");
+        let title = Title {
+            tmdb: Some(9),
+            ..Default::default()
+        };
+        let got = seerr.lookup(&title).await.unwrap().unwrap();
+        assert!(
+            seen.recv()
+                .await
+                .unwrap()
+                .starts_with("GET /api/v1/movie/9 ")
+        );
+        assert_eq!((got.released, got.unfinished), (day("2027-04-28"), true));
+        assert_eq!((got.imdb.as_deref(), got.asked), (Some("tt9"), true));
+        assert!(got.origin.seerr && !got.origin.catalogue);
+
+        // Without a number a similar name isn't enough.
+        let (base, _s) = serve(
+            "200 OK",
+            r#"{"results":[{"id":1,"mediaType":"movie","title":"Zelda Concert","releaseDate":"2027-01-01"},
+                {"id":2,"mediaType":"movie","title":"Zelda","releaseDate":"2008-01-01"}]}"#,
+        )
+        .await;
+        let title = Title {
+            name: "Zelda".into(),
+            year: Some(2027),
+            ..Default::default()
+        };
+        let seerr = Seerr::resume(&base, "x=y");
+        assert_eq!(seerr.lookup(&title).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn answers_to_a_request_are_told_apart() {
+        for (status, body, expected) in [
+            (
+                "201 Created",
+                r#"{"media":{"status":3}}"#,
+                Ok(Availability::Processing),
+            ),
+            (
+                "201 Created",
+                r#"{"media":{"status":2}}"#,
+                Ok(Availability::Requested),
+            ),
+            // Asked for by somebody else, or no season is left.
+            ("409 Conflict", "{}", Ok(Availability::Requested)),
+            ("202 Accepted", "{}", Ok(Availability::Requested)),
+            ("403 Forbidden", "{}", Err(Error::Forbidden)),
+            ("401 Unauthorized", "{}", Err(Error::Unauthorized)),
+            ("500 Internal Server Error", "{}", Err(Error::Server(500))),
+        ] {
+            let (base, _s) = serve(status, body).await;
+            let got = Seerr::resume(&base, "x=y").ask_for(1, false).await;
+            assert_eq!(format!("{got:?}"), format!("{expected:?}"), "{status}");
+        }
     }
 }

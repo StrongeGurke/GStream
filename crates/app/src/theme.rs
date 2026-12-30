@@ -298,6 +298,11 @@ impl Spring {
         Self { pos, vel: 0.0 }
     }
 
+    /// A push that it has to recover from.
+    pub fn kick(&mut self, speed: f32) {
+        self.vel += speed;
+    }
+
     /// Advances towards `target`; returns true while still moving.
     pub fn step(&mut self, target: f32, dt: f32) -> bool {
         const STIFFNESS: f32 = 420.0;

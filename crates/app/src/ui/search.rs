@@ -1,7 +1,7 @@
 use crate::i18n::{mark, tr, tr_with};
 use std::time::Instant;
 
-use eframe::egui::{Id, RichText, ScrollArea, Ui};
+use eframe::egui::{Id, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::discover::{Seerr, Title};
 use gstream_api::models::{Item, Kind};
@@ -13,7 +13,7 @@ use crate::cx::{Cx, Route};
 use crate::finder::Finder;
 use crate::services::SeerrState;
 use crate::task::Load;
-use crate::theme::{self, MARGIN};
+use crate::theme::{self, MARGIN, regular, semibold};
 
 /// The query text itself lives in the island.
 #[derive(Default)]
@@ -63,32 +63,39 @@ impl Search {
         if self.finder.version != version {
             self.sort();
         }
-        if let Some(e) = self.finder.error.clone() {
-            if failed(ui, &e) {
-                self.finder.retry();
-            }
-            return;
-        }
         if query.is_empty() {
             self.idle(ui, cx);
             return;
         }
         self.look_beyond(ui, cx, query);
-        if self.groups.iter().all(Vec::is_empty) && self.outside.is_empty() {
+        let nothing = self.groups.iter().all(Vec::is_empty) && self.outside.is_empty();
+        if nothing && let Some(e) = self.finder.error.clone() {
+            // Not the same as finding nothing. The others may still have something.
+            if !self.beyond.busy() && failed(ui, &e) {
+                self.finder.retry();
+            }
+            if self.beyond.busy() {
+                spinner(ui);
+            }
+            return;
+        }
+        if nothing {
+            ui.add_space(theme::TOP + 6.0);
+            self.sources(ui, cx);
             if self.finder.busy() || self.beyond.busy() {
                 spinner(ui);
-            } else {
-                empty(
-                    ui,
-                    icon::MAGNIFYING_GLASS,
-                    tr("No results"),
-                    &tr_with(
-                        "Nothing on your server matches “{query}”.",
-                        &[("query", &query)],
-                    ),
-                );
-                self.sources(ui, cx);
+                return;
             }
+            let unsure = self.beyond.sources().iter().any(|s| s.1 != State::Answered);
+            let text = if unsure {
+                tr("Not every source answered, so there may be more.").to_owned()
+            } else {
+                tr_with(
+                    "Nothing matches “{query}”, neither on your server nor beyond it.",
+                    &[("query", &query)],
+                )
+            };
+            empty(ui, icon::MAGNIFYING_GLASS, tr("No results"), &text);
             return;
         }
         ScrollArea::vertical()
@@ -96,7 +103,8 @@ impl Search {
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.add_space(theme::TOP + 6.0);
+                ui.add_space(theme::TOP + 2.0);
+                self.sources(ui, cx);
                 for (n, (title, _, art)) in GROUPS.iter().enumerate() {
                     let items = &self.groups[n];
                     // Rows fade in as they arrive.
@@ -113,8 +121,8 @@ impl Search {
                         });
                     }
                 }
-                super::discover::row(ui, cx, tr("Beyond your library"), &self.outside, false);
-                self.sources(ui, cx);
+                let beyond = tr("Beyond your library");
+                super::discover::row(ui, cx, beyond, &self.outside, false, true);
                 super::widgets::page_end(ui);
             });
     }
@@ -152,41 +160,49 @@ impl Search {
             self.outside.clone_from(&self.beyond.titles);
             self.outside.retain(|t| {
                 let ident = Ident::from_title(t);
-                !here.iter().any(|h| h.same(&ident))
+                !here.iter().any(|h| h.surely(&ident))
             });
         }
     }
 
-    /// Who was asked besides the server, and what became of it.
+    /// Who was asked, how far each is and how much it found.
     fn sources(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let sources = self.beyond.sources();
-        if sources.is_empty() {
+        let beyond = self.beyond.sources();
+        if beyond.is_empty() && self.finder.error.is_none() {
             return;
         }
+        let server = if self.finder.error.is_some() {
+            State::Failed
+        } else if self.finder.busy() {
+            State::Asking
+        } else {
+            State::Answered
+        };
+        let here = self.groups.iter().map(Vec::len).sum();
+        let mut all = vec![(mark("Your server"), server, here)];
+        all.extend(beyond);
         ui.horizontal_wrapped(|ui| {
             ui.add_space(MARGIN);
-            ui.label(RichText::new(tr("Also asked:")).color(theme::muted()));
-            let mut failed = false;
-            for (name, state) in sources {
-                let (text, color) = match state {
-                    State::Asking => (tr("searching…"), theme::muted()),
-                    State::Answered => (tr("answered"), theme::green()),
-                    State::SignedOut => (tr("signed out"), theme::amber()),
-                    State::Failed => (tr("doesn't answer"), theme::amber()),
-                };
-                ui.label(RichText::new(format!("{} · {text}", tr(name))).color(color));
-                failed |= state == State::Failed;
-                if state == State::SignedOut
-                    && pill(ui, icon::PLUG, tr("Sign in to Seerr again"), false).clicked()
-                {
-                    cx.go(Route::Requests);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (name, state, count) in &all {
+                source(ui, tr(name), *state, *count);
+            }
+            let has = |wanted| all.iter().any(|(_, s, _)| *s == wanted);
+            if has(State::SignedOut)
+                && pill(ui, icon::PLUG, tr("Sign in to Seerr again"), false).clicked()
+            {
+                cx.go(Route::Requests);
+            }
+            if has(State::Failed)
+                && pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked()
+            {
+                self.beyond.retry(cx.rt);
+                if server == State::Failed {
+                    self.finder.retry();
                 }
             }
-            if failed && pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked() {
-                self.beyond.retry(cx.rt);
-            }
         });
-        ui.add_space(8.0);
+        ui.add_space(6.0);
     }
 
     /// Once per answer instead of once per frame.
@@ -224,4 +240,36 @@ impl Search {
             });
         });
     }
+}
+
+/// One source as a small capsule: a ring while it is asked, then the number of titles it knows.
+fn source(ui: &mut Ui, name: &str, state: State, count: usize) {
+    let (text, color) = match state {
+        State::Asking => (String::new(), theme::muted()),
+        State::Answered => (count.to_string(), theme::text()),
+        State::SignedOut => (tr("signed out").into(), theme::amber()),
+        State::Failed => (tr("doesn't answer").into(), theme::amber()),
+    };
+    let p = ui.painter();
+    let label = p.layout_no_wrap(name.to_owned(), regular(12.5), theme::muted());
+    let value = p.layout_no_wrap(text.clone(), semibold(12.5), color);
+    let width = label.size().x + value.size().x.max(14.0) + 32.0;
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 14.0, theme::surface());
+    let y = rect.center().y;
+    let at = pos2(rect.left() + 12.0, y - label.size().y / 2.0);
+    let x = at.x + label.size().x + 8.0;
+    p.galley(at, label, theme::muted());
+    if state == State::Asking {
+        super::widgets::spin(p, pos2(x + 6.0, y), 5.0, theme::muted());
+    } else {
+        super::motion::odometer(p, r.id, pos2(x, y), &text, semibold(12.5), color, false);
+    }
+    let known = if state == State::Asking {
+        tr("searching…")
+    } else {
+        &text
+    };
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{name}: {known}")));
 }

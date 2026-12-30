@@ -12,6 +12,8 @@ use gstream_api::models::Item;
 
 use super::dashboard::{PAD, face};
 use super::dialogs::DialogState;
+use super::errand::{self, Errands};
+use super::motion;
 use super::symbol;
 use super::widgets::{self as w, layout, line, round};
 use crate::cx::{Action, Cx, Dialog, Route};
@@ -25,6 +27,8 @@ enum Mode {
     Nav,
     Compact,
     Toast,
+    /// Something that was sent off, see `errand`.
+    Errand,
     Search,
     Panel(Panel),
 }
@@ -90,7 +94,7 @@ impl Flyer {
         };
         self.way = moving.then_some((from, to.center()));
         if moving {
-            y -= super::motion::arc((here - from).length(), (to.center() - here).length());
+            y -= motion::arc((here - from).length(), (to.center() - here).length());
         }
         let room = bounds.shrink(size / 2.0 + 4.0);
         let (x, y) = if moving && room.is_positive() {
@@ -134,6 +138,7 @@ pub struct Island {
     pub search: String,
     focus_search: bool,
     nav_width: f32,
+    errands: Errands,
 }
 
 /// Where we are, for highlighting and the compact title.
@@ -175,6 +180,7 @@ impl Default for Island {
             search: String::new(),
             focus_search: false,
             nav_width: 600.0,
+            errands: Errands::default(),
         }
     }
 }
@@ -192,6 +198,25 @@ impl Island {
         // Never let old news pile up.
         while self.toasts.len() > 3 {
             self.toasts.remove(1);
+        }
+    }
+
+    /// Something is sent off with the button at `from`, whose symbol flies up here. `answer` ends
+    /// it. For things that matter and take a moment, not for every click.
+    pub fn send(&mut self, key: &str, doing: String, from: Option<Rect>, now: f64) {
+        self.errands.send(key, doing, from, now);
+    }
+
+    pub fn answer(&mut self, key: &str, answer: Result<String, String>) {
+        if !self.errands.answer(key, answer.clone()) {
+            self.say(answer);
+        }
+    }
+
+    fn say(&mut self, answer: Result<String, String>) {
+        match answer {
+            Ok(text) => self.toast(text, icon::CHECK_CIRCLE),
+            Err(text) => self.toast(text, icon::WARNING_CIRCLE),
         }
     }
 
@@ -233,7 +258,7 @@ impl Island {
         false
     }
 
-    fn pick_mode(&mut self, toast: bool, place: &Place, audio: bool) -> Mode {
+    fn pick_mode(&mut self, toast: bool, errand: bool, place: &Place, audio: bool) -> Mode {
         if place.video || (self.panel == Some(Panel::Music) && !audio) {
             self.close();
         }
@@ -243,6 +268,7 @@ impl Island {
                 self.compact = false;
                 Mode::Panel(p)
             }
+            None if errand && !place.video => Mode::Errand,
             None if toast => Mode::Toast,
             None if place.video => Mode::Hidden,
             None if place.searching => Mode::Search,
@@ -265,7 +291,17 @@ impl Island {
         // Whoever navigates by keyboard needs to see where the focus goes.
         self.compact &= !ctx.input(|i| i.key_pressed(egui::Key::Tab));
         let toast = self.toast_showing(now);
-        let mode = self.pick_mode(toast, place, pb.is_audio());
+        for unseen in self.errands.step(now, self.panel.is_some() || place.video) {
+            self.say(unseen);
+        }
+        self.errands.wake(ctx, now);
+        let errand = self.errands.shown(now).is_some();
+        let mode = self.pick_mode(toast, errand, place, pb.is_audio());
+        if self.errands.lands(now) && !still {
+            // It gives way where it is hit and gets wider for a moment.
+            self.height.kick(190.0);
+            self.width.kick(420.0);
+        }
         if mode != self.mode {
             self.leaving = (!still).then_some(self.mode);
             self.mode = mode;
@@ -303,6 +339,16 @@ impl Island {
                     let g = layout(&measure, text, semibold(14.0), theme::text(), 560.0, 5);
                     vec2(g.size().x + 74.0, g.size().y + 28.0)
                 }
+                Mode::Errand => {
+                    let text = self.errands.first().map_or("", |e| e.text());
+                    let g = layout(&measure, text, semibold(14.0), theme::text(), 520.0, 3);
+                    let company = if self.errands.long(now).is_some() {
+                        44.0
+                    } else {
+                        0.0
+                    };
+                    vec2(g.size().x + 78.0 + company, g.size().y + 32.0)
+                }
                 Mode::Search => vec2(560.0, 58.0),
                 Mode::Panel(p) => vec2(p.width(), self.panel_height),
             };
@@ -330,6 +376,12 @@ impl Island {
         );
         // Content belongs to the final size and hangs from the top edge, so it never jumps.
         let content_size = size_of(shown);
+        // Aims at where the island will have its symbol, not at where that is right now.
+        let open = size_of(Mode::Errand);
+        let goal = pos2(
+            screen.center().x - open.x / 2.0 + 29.0,
+            rect.top() + open.y / 2.0,
+        );
         let inner = Rect::from_min_size(
             pos2(rect.center().x - content_size.x / 2.0, rect.top()),
             content_size,
@@ -399,6 +451,7 @@ impl Island {
                 Mode::Nav => self.nav(ui, cx, pb, sync, place),
                 Mode::Compact => self.small(ui, pb, place),
                 Mode::Toast => self.message(ui),
+                Mode::Errand => self.errand(ui, now),
                 Mode::Search => self.search_field(ui, cx),
                 Mode::Panel(p) => {
                     match p {
@@ -438,6 +491,7 @@ impl Island {
             }
             body
         });
+        self.errands.fly(ctx, goal, now);
         if toast && matches!(mode, Mode::Panel(_)) {
             self.bubble(
                 ctx,
@@ -671,6 +725,27 @@ impl Island {
             theme::text(),
             260.0,
         );
+    }
+
+    fn errand(&self, ui: &Ui, now: f64) {
+        let Some(e) = self.errands.shown(now) else {
+            return;
+        };
+        let r = ui.max_rect();
+        let p = ui.painter();
+        errand::state(p, pos2(r.left() + 29.0, r.center().y), e, now);
+        if let Some(since) = self.errands.long(now) {
+            let feet = pos2(r.right() - 34.0, r.center().y + 15.0);
+            super::poring::beside(p, feet, since);
+        }
+        let at = pos2(r.left() + 52.0, r.center().y);
+        let g = layout(p, e.text(), semibold(14.0), theme::text(), 520.0, 3);
+        if g.rows.len() > 1 {
+            p.galley(at - vec2(0.0, g.size().y / 2.0), g, theme::text());
+        } else {
+            let id = Id::unique("island-errand");
+            motion::morph(p, id, at, e.text(), semibold(14.0), theme::text());
+        }
     }
 
     fn message(&self, ui: &Ui) {

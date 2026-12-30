@@ -241,7 +241,7 @@ impl Home {
             return;
         }
         let outside = |ui: &mut Ui, cx: &mut Cx, list: fn(&Shelves) -> &[Title], ranked| {
-            super::discover::row(ui, cx, title, list(&self.outside), ranked);
+            super::discover::row(ui, cx, title, list(&self.outside), ranked, false);
         };
         let own = |ui: &mut Ui, cx: &mut Cx, items: &[Item]| {
             carousel(ui, cx, title, items, Art::Poster);

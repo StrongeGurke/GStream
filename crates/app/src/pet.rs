@@ -258,8 +258,6 @@ pub struct World {
     pub music: bool,
     /// Animations are wanted and motion isn't reduced.
     pub moving: bool,
-    /// Another window is in front: it goes on with what it does, but doesn't set off for a walk.
-    pub aside: bool,
     /// Width it can walk over, in pixels of its pictures.
     pub room: f32,
     /// Where it would like to look.
@@ -279,8 +277,9 @@ pub struct Clip {
 
 /// Without attention for this long, it dozes off.
 const DROWSY: f64 = 90.0;
-/// Asleep it breathes for this long and then lies still, so that it costs nothing any more.
-const BREATHE: f64 = 45.0;
+/// Breathing out and in while it rests. Without it, resting would be a single picture that stands
+/// still for many seconds, which looks as if the app hung.
+const BREATH: (f64, f64) = (1.05, 0.8);
 /// How far it walks from its place, as a part of the free width.
 const ROAM: f32 = 0.08;
 /// Further than this it runs.
@@ -411,7 +410,7 @@ impl Brain {
 
     /// Something to do while nobody does anything with it.
     fn pick(&mut self, x: f32, now: f64, m: &Manifest, world: World, cfg: &PetConfig) {
-        if cfg.wander && !world.aside && self.random() < if cfg.far { 0.3 } else { 0.15 } {
+        if cfg.wander && self.random() < if cfg.far { 0.3 } else { 0.15 } {
             let (low, high) = if cfg.far {
                 (0.0, 1.0)
             } else {
@@ -447,9 +446,9 @@ impl Brain {
 
     fn pause(&mut self, now: f64, cfg: &PetConfig) {
         let pause = match cfg.personality {
-            Personality::Calm => 11.0,
-            Personality::Curious => 6.0,
-            Personality::Playful => 3.0,
+            Personality::Calm => 7.0,
+            Personality::Curious => 3.0,
+            Personality::Playful => 1.4,
         };
         self.next = now + pause * (1.0 + 1.4 * f64::from(self.random()));
     }
@@ -488,10 +487,8 @@ impl Brain {
     /// The clip and the number of its frame.
     pub fn frame(&self, now: f64, m: &Manifest, moving: bool) -> (Clip, usize) {
         let a = &m.animations[self.clip.animation];
-        let t = if moving && !self.dozing(now) {
+        let t = if moving {
             now - self.since
-        } else if moving {
-            0.0
         } else {
             // Without motion, a picture from the middle says what it is.
             a.round() / 2.0
@@ -499,9 +496,18 @@ impl Brain {
         (self.clip, a.at(t, true).0)
     }
 
-    /// Asleep for so long that it lies still.
-    fn dozing(&self, now: f64) -> bool {
-        self.mood == Mood::Sleep && self.time(now) > BREATHE
+    /// Whether its body is down between two breaths, and in how many seconds that changes. Only
+    /// while it rests: everything else moves by itself.
+    pub fn breath(&self, now: f64) -> (bool, f64) {
+        if self.mood != Mood::Rest || !self.then.is_empty() {
+            return (false, f64::INFINITY);
+        }
+        let t = (now - self.begun).max(0.0) % (BREATH.0 + BREATH.1);
+        if t < BREATH.0 {
+            (false, BREATH.0 - t)
+        } else {
+            (true, BREATH.0 + BREATH.1 - t)
+        }
     }
 
     /// Moves on to `now`. Returns in how many seconds the next frame is needed: 0 is the next one
@@ -564,9 +570,7 @@ impl Brain {
         let frame = a.at(now - self.since, true).1;
         let end = self.since + self.clip.seconds - now;
         let until = match self.mood {
-            Mood::Rest => (self.next - now).max(0.02),
-            // Until somebody wakes it.
-            Mood::Sleep if self.dozing(now) => return None,
+            Mood::Rest => (self.next - now).min(self.breath(now).1).max(0.02),
             // It moves on between two steps, as smoothly as the screen can show it. Anything
             // slower only looks right while something else, like the pointer, causes frames.
             Mood::Walk(..) if self.then.is_empty() => return Some(0.0),
@@ -584,7 +588,6 @@ mod tests {
     const STILL: World = World {
         music: false,
         moving: false,
-        aside: false,
         room: 500.0,
         look: Side::Front,
         company: Side::Right,
@@ -636,29 +639,69 @@ mod tests {
         });
     }
 
+    /// What is on the screen: the clip, its frame, the breath and the place.
+    fn picture(b: &Brain, now: f64, m: &Manifest) -> (Clip, usize, bool, Option<f32>) {
+        let (clip, frame) = b.frame(now, m, true);
+        (clip, frame, b.breath(now).0, b.place(now))
+    }
+
+    /// Nobody touches the pointer, and only the frames it asks for itself are drawn.
     #[test]
-    fn asleep_it_costs_nothing_after_a_while() {
+    fn it_never_looks_frozen_awake_or_asleep() {
+        each(|m| {
+            for personality in [
+                Personality::Calm,
+                Personality::Curious,
+                Personality::Playful,
+            ] {
+                let cfg = PetConfig {
+                    personality,
+                    ..Default::default()
+                };
+                let mut b = Brain::default();
+                let (mut now, mut x, mut frames) = (0.0, cfg.x, 0);
+                let (mut last, mut changed) = (None, 0.0);
+                let mut slept = false;
+                while now < 900.0 {
+                    let wait = b.tick(now, x, MOVING, m, &cfg);
+                    x = b.place(now).unwrap_or(x);
+                    slept |= b.mood == Mood::Sleep;
+                    let seen = Some(picture(&b, now, m));
+                    if seen != last {
+                        // A pack without a second picture for sleeping can't do better.
+                        let single = m.animations[b.clip.animation].cells.len() == 1;
+                        let still = now - changed;
+                        assert!(still < 1.3 || (single && slept), "{:?} {still}", b.mood);
+                        (last, changed) = (seen, now);
+                    }
+                    now += wait.unwrap_or(1.0).max(1.0 / 60.0);
+                    frames += 1;
+                }
+                assert!(slept);
+                assert!(frames < 900 * 12, "{frames}");
+            }
+        });
+    }
+
+    #[test]
+    fn asleep_it_needs_only_a_frame_per_second() {
         each(|m| {
             let cfg = PetConfig::default();
             let mut b = Brain::default();
             b.tick(0.0, 0.5, MOVING, m, &cfg);
             b.tick(91.0, 0.5, MOVING, m, &cfg);
             assert_eq!(b.mood, Mood::Yawn);
-            b.tick(99.0, 0.5, MOVING, m, &cfg);
-            b.tick(99.1, 0.5, MOVING, m, &cfg);
-            assert_eq!(b.mood, Mood::Sleep);
-            b.start(Mood::Sleep, 1.0, m, MOVING);
-            let (mut now, mut frames) = (1.0, 0);
-            while let Some(wait) = b.tick(now, 0.5, MOVING, m, &cfg) {
-                now += wait;
+            b.start(Mood::Sleep, 100.0, m, MOVING);
+            let (mut now, mut frames) = (102.0, 0);
+            while now < 162.0 {
+                now += b.tick(now, 0.5, MOVING, m, &cfg).unwrap_or(10.0);
                 frames += 1;
-                assert!(now < 60.0);
             }
-            assert!(frames < 60, "{frames}");
+            assert!(frames <= 61, "{frames}");
             assert_eq!(b.mood, Mood::Sleep);
             // Somebody wakes it.
-            b.touch(Mood::Happy, now + 100.0, m, MOVING);
-            assert!(b.tick(now + 100.0, 0.5, MOVING, m, &cfg).is_some());
+            b.touch(Mood::Happy, now, m, MOVING);
+            assert!(b.tick(now, 0.5, MOVING, m, &cfg).is_some());
         });
     }
 
@@ -689,7 +732,7 @@ mod tests {
                 }
                 assert!(walked);
                 // Nowhere near one per refresh of the screen.
-                assert!(frames < 3600 * 15, "{far} {frames}");
+                assert!(frames < 3600 * 18, "{far} {frames}");
             }
         });
     }
@@ -741,28 +784,6 @@ mod tests {
                     now = ((now + wait.max(1e-4)) * screen).ceil() / screen;
                 }
             }
-        });
-    }
-
-    #[test]
-    fn behind_another_window_it_goes_on_but_never_walks() {
-        each(|m| {
-            let cfg = PetConfig {
-                far: true,
-                naps: false,
-                ..Default::default()
-            };
-            let aside = World {
-                aside: true,
-                ..MOVING
-            };
-            let (mut b, mut now, mut idle) = (Brain::default(), 0.0, false);
-            while now < 1800.0 {
-                now += b.tick(now, 0.5, aside, m, &cfg).unwrap().max(0.001);
-                assert!(!matches!(b.mood, Mood::Walk(..)));
-                idle |= b.mood == Mood::Idle;
-            }
-            assert!(idle);
         });
     }
 

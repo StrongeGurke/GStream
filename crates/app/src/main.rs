@@ -4,6 +4,7 @@
 mod ai;
 mod analyzer;
 mod app;
+mod asking;
 mod beyond;
 mod book;
 mod caps;

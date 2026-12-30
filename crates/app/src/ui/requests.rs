@@ -2,15 +2,13 @@
 
 use eframe::egui::{Key, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
-use gstream_api::discover::Seerr;
 use gstream_api::services::Presence;
 
 use super::settings::row;
 use super::widgets::{self as w, busy_pill, pill};
 use crate::cx::{Action, Cx};
 use crate::i18n::tr;
-use crate::services::{SeerrState, Status};
-use crate::task::Load;
+use crate::services::{SeerrState, SignIn, Status};
 use crate::theme::{self, regular, semibold};
 
 /// One line for each service: whether it is there.
@@ -49,10 +47,6 @@ pub struct Page {
     address: String,
     user: String,
     password: String,
-    signing_in: Load<Seerr>,
-    /// Through Jellyfin, without a password.
-    quick: bool,
-    error: String,
 }
 
 impl Page {
@@ -66,7 +60,6 @@ impl Page {
             regular(13.0),
             theme::muted(),
         );
-        self.signing_in.poll();
         services(ui, cx);
         // Found beside the server: nobody has to type it.
         if self.address.is_empty()
@@ -77,38 +70,9 @@ impl Page {
         {
             self.address.clone_from(at);
         }
-        match std::mem::take(&mut self.signing_in) {
-            Load::Ready(session) => {
-                if cx.cfg.requests.remember(&session, &cx.me.id) {
-                    let ended = crate::services::Hint::SignIn.key(cx.client.base());
-                    cx.cfg.dismissed_hints.retain(|k| *k != ended);
-                    cx.act(Action::CheckServices);
-                    self.address.clear();
-                    self.user.clear();
-                    self.error.clear();
-                } else {
-                    self.error = tr("Windows didn't keep the sign-in.").into();
-                }
-            }
-            Load::Failed(e) => {
-                self.error = match e {
-                    // An older Seerr, or Quick Connect is off on one of the two.
-                    gstream_api::Error::Unauthorized
-                    | gstream_api::Error::Forbidden
-                    | gstream_api::Error::NotFound
-                    | gstream_api::Error::Server(_)
-                        if self.quick =>
-                    {
-                        tr("That isn't possible with this Seerr or server. Use your password instead.")
-                            .into()
-                    }
-                    gstream_api::Error::Unauthorized => {
-                        tr("Seerr didn't accept the name and password.").into()
-                    }
-                    e => crate::i18n::error(&e),
-                };
-            }
-            pending => self.signing_in = pending,
+        // It worked: nothing of the form is needed any more.
+        if !cx.cfg.requests.address(&cx.me.id).is_empty() && cx.link.busy().is_none() {
+            self.user.clear();
         }
         let signed_out = matches!(
             cx.services.status(),
@@ -155,7 +119,7 @@ impl Page {
             &mut self.address,
             false,
         );
-        let busy = self.signing_in.is_pending();
+        let busy = cx.link.busy();
         let address = self.address.trim().to_owned();
         row(
             ui,
@@ -164,18 +128,16 @@ impl Page {
                 "Without a password: your server gives this Seerr a sign-in of its own, as if you signed in there.",
             ),
             |ui| {
-                ui.add_enabled_ui(!busy && !address.is_empty(), |ui| {
-                    let label = if busy && self.quick {
+                ui.add_enabled_ui(busy.is_none() && !address.is_empty(), |ui| {
+                    let mine = busy == Some(true);
+                    let label = if mine {
                         tr("Connecting…")
                     } else {
                         tr("Connect")
                     };
-                    if busy_pill(ui, icon::PLUG, label, true, busy && self.quick).clicked() {
-                        let client = cx.client.clone();
-                        (self.quick, self.error) = (true, String::new());
-                        self.signing_in = cx
-                            .rt
-                            .load(async move { Seerr::sign_in_with(&address, &client).await });
+                    let r = busy_pill(ui, icon::PLUG, label, true, mine);
+                    if r.clicked() {
+                        cx.act(Action::ConnectSeerr(address, SignIn::Jellyfin, r.rect));
                     }
                 });
             },
@@ -201,26 +163,25 @@ impl Page {
         let ready = !self.address.trim().is_empty()
             && !self.user.trim().is_empty()
             && !self.password.is_empty()
-            && !self.signing_in.is_pending();
+            && busy.is_none();
         ui.add_enabled_ui(ready, |ui| {
-            let busy = busy && !self.quick;
-            let label = if busy {
+            let mine = busy == Some(false);
+            let label = if mine {
                 tr("Connecting…")
             } else {
                 tr("Connect")
             };
-            if busy_pill(ui, icon::PLUG, label, false, busy).clicked() || (entered && ready) {
-                self.quick = false;
-                let (address, user) = (self.address.clone(), self.user.trim().to_owned());
-                let password = std::mem::take(&mut self.password);
-                self.error.clear();
-                self.signing_in = cx
-                    .rt
-                    .load(async move { Seerr::sign_in(&address, &user, &password).await });
+            let r = busy_pill(ui, icon::PLUG, label, false, mine);
+            if r.clicked() || (entered && ready) {
+                let how = SignIn::Password {
+                    user: self.user.trim().to_owned(),
+                    password: std::mem::take(&mut self.password),
+                };
+                cx.act(Action::ConnectSeerr(self.address.clone(), how, r.rect));
             }
         });
-        if !self.error.is_empty() {
-            w::wrapped(ui, &self.error, regular(13.0), theme::amber());
+        if !cx.link.error.is_empty() {
+            w::wrapped(ui, &cx.link.error, regular(13.0), theme::amber());
         }
     }
 }

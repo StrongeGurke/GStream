@@ -18,6 +18,57 @@ fn yes() -> bool {
     true
 }
 
+/// Some databases put HTML into their descriptions. Only tags that belong into a text go, so that
+/// "a < b" stays.
+fn prose<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(without_tags(&String::deserialize(d)?))
+}
+
+fn without_tags(text: &str) -> String {
+    const TAGS: [&str; 9] = ["br", "p", "i", "b", "em", "strong", "u", "span", "a"];
+    if !text.contains(['<', '&']) {
+        return text.to_owned();
+    }
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let tag = rest.find('>').map(|end| (&rest[1..end], end));
+        let known = tag.filter(|(t, _)| {
+            let name = t.trim_start_matches('/');
+            let name = name.split([' ', '/']).next().unwrap_or_default();
+            TAGS.iter().any(|k| k.eq_ignore_ascii_case(name))
+        });
+        let Some((tag, end)) = known else {
+            out.push('<');
+            rest = &rest[1..];
+            continue;
+        };
+        let name = tag.trim_matches('/').trim().to_ascii_lowercase();
+        if name == "br" || name == "p" {
+            out.push('\n');
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    for (entity, is) in [
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+        ("&apos;", "'"),
+        ("&nbsp;", " "),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&amp;", "&"),
+    ] {
+        out = out.replace(entity, is);
+    }
+    // At most one empty line in a row, none at the ends.
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    out.trim().to_owned()
+}
+
 dto! {
     ServerInfo { id: String, server_name: String, version: String }
     User { id: String, name: String, primary_image_tag: Option<String>, has_password: bool, policy: UserPolicy,
@@ -40,7 +91,7 @@ dto! {
     ItemList { items: Vec<Item>, total_record_count: usize }
     Item {
         id: String, name: String, original_title: String, #[serde(rename = "Type")] kind: Kind,
-        overview: String, taglines: Vec<String>, genres: Vec<String>, genre_items: Vec<NamedId>,
+        #[serde(deserialize_with = "prose")] overview: String, taglines: Vec<String>, genres: Vec<String>, genre_items: Vec<NamedId>,
         studios: Vec<NamedId>, production_year: Option<i32>, premiere_date: String, end_date: String, status: String,
         official_rating: String, community_rating: Option<f32>, critic_rating: Option<f32>,
         run_time_ticks: i64, index_number: Option<i32>, index_number_end: Option<i32>, parent_index_number: Option<i32>,
@@ -369,6 +420,19 @@ impl MediaStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn descriptions_lose_their_html_and_nothing_else() {
+        let item: Item = serde_json::from_str(
+            r#"{"Overview":"A caf\u00e9.<br><br>\n<i>Tom &amp; Jerry</i><BR/>x"}"#,
+        )
+        .unwrap();
+        assert_eq!(item.overview, "A café.\n\nTom & Jerry\nx");
+        for same in ["1 < 2 and 3 > 2", "<3", "a <unknown> tag", "plain"] {
+            assert_eq!(without_tags(same), same);
+        }
+        assert_eq!(serde_json::from_str::<Item>("{}").unwrap().overview, "");
+    }
     use crate::client::decode;
 
     fn item(json: &str) -> Item {

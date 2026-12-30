@@ -677,7 +677,16 @@ impl App {
                     self.island.on_scroll(f32::MAX);
                     session.go(Route::Search);
                 }
-                Action::Found(item) => session.found(*item),
+                Action::Instead(route) => {
+                    self.island.on_scroll(f32::MAX);
+                    session.instead(route);
+                }
+                Action::Request(title, from) => {
+                    session.request(&self.rt, &self.cfg, &mut self.island, &title, from);
+                }
+                Action::ConnectSeerr(address, how, from) => {
+                    session.connect_seerr(&self.rt, &mut self.island, &address, how, from);
+                }
                 Action::Back => {
                     self.island.on_scroll(f32::MAX);
                     session.back();
@@ -686,7 +695,18 @@ impl App {
                     item,
                     from_start,
                     shuffle,
-                } => session.play(&self.rt, item, from_start, shuffle),
+                } => match crate::discover::not_yet(&item) {
+                    // Whatever Gelato found for it would be something else.
+                    Some(_) if item.kind == gstream_api::models::Kind::Episode => {
+                        let text = tr("This episode isn't released yet.");
+                        self.island.toast(text, icon::CALENDAR_BLANK);
+                    }
+                    Some(_) => session.go(Route::Find {
+                        missing: Some(crate::discover::Missing::NotYet),
+                        title: crate::discover::title_of(&item).unwrap_or_default(),
+                    }),
+                    None => session.play(&self.rt, item, from_start, shuffle),
+                },
                 Action::PlayQueue { items, index } => {
                     session.play_queue(
                         &self.cfg,
@@ -1355,6 +1375,9 @@ impl App {
         }
         if !covered && self.place != Place::Pip && self.dialog.is_none() {
             crate::ui::update::notice(&ctx, &mut cx);
+            if session.is_home() && self.said_at.is_none() {
+                crate::ui::offer::show(&ctx, &mut cx);
+            }
             crate::ui::taste::undo(&ctx, &mut cx, &mut self.said_at);
         }
         if let Some(d) = &mut self.dialog {
@@ -1372,6 +1395,7 @@ impl App {
             }
         }
         self.run(&ctx, session);
+        crate::ui::poring::farewell(&ctx);
         crate::ui::cute::bursts(&ctx, self.cfg.reduce_motion);
         self.opening(&ctx);
     }
@@ -1387,6 +1411,7 @@ impl App {
                 log::debug!("hidden, releasing textures");
                 self.images.release();
                 self.shelf.release();
+                crate::ui::poring::release(ctx);
                 // Textures are freed by painting, so paint one last, empty frame.
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             } else if !self.asleep {
