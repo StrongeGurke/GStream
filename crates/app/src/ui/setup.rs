@@ -89,6 +89,12 @@ fn active(cfg: &Config) -> Option<(&Account, Client)> {
     Some((a, c.with_session(&token, &a.user_id)))
 }
 
+/// Keeps the sign-in to Seerr once it is there, for the account that is set up.
+fn keep(link: &mut Link, cfg: &mut Config) {
+    let user = cfg.account().map(|a| a.user_id.clone());
+    link.poll(cfg, &user.unwrap_or_default());
+}
+
 impl Setup {
     /// Returns true when the setup is over.
     pub fn show(
@@ -100,6 +106,8 @@ impl Setup {
     ) -> bool {
         let now = ui.input(|i| i.time);
         let step = cfg.setup.unwrap_or(0).min(LAST);
+        // On every step: somebody may go on while Seerr still answers.
+        keep(&mut self.link, cfg);
         if self.shown != Some(step) {
             self.forward = self.shown.is_none_or(|s| s <= step);
             self.shown = Some(step);
@@ -192,6 +200,11 @@ impl Setup {
             ui.ctx().request_repaint();
         }
         if over {
+            if self.link.busy().is_some() {
+                // Nobody waits for the answer here any more, so the home page recommends it again.
+                let key = cfg.account_key();
+                cfg.requests.answered.remove(&key);
+            }
             cfg.setup = None;
         }
         over
@@ -408,7 +421,6 @@ impl Setup {
         // Whoever saw this isn't asked again later.
         let key = cfg.account_key();
         cfg.requests.answered.insert(key);
-        self.link.poll(cfg, &user);
         let address = cfg.requests.address(&user).to_owned();
         if !address.is_empty() {
             ui.horizontal(|ui| {

@@ -404,6 +404,8 @@ impl Find {
             return;
         }
         let release = self.title.release(crate::discover::today());
+        // It came out while the page was open or waited behind others.
+        self.missing = still_missing(self.missing, release);
         if self.missing.is_none() {
             match release {
                 // Whatever turned up now would be something else.
@@ -421,6 +423,13 @@ impl Find {
         }
         self.search.poll();
         match &mut self.search {
+            // The server names a later day than the others. Its page would lead back here.
+            Load::Ready(Found::Playable(item)) if crate::discover::not_yet(item).is_some() => {
+                self.title.released = gstream_api::discover::day(&item.premiere_date);
+                self.title.year = item.production_year.or(self.title.year);
+                self.missing = Some(Missing::NotYet);
+                self.search = Load::Idle;
+            }
             Load::Ready(Found::Playable(item)) => {
                 cx.act(Action::Instead(Route::Detail((**item).clone())));
                 return;
@@ -672,6 +681,11 @@ impl Find {
     }
 }
 
+/// "Not yet" only holds until the day has come. Then it is looked for like anything else.
+fn still_missing(missing: Option<Missing>, release: Release) -> Option<Missing> {
+    missing.filter(|m| *m != Missing::NotYet || release != Release::Out)
+}
+
 /// How far asking for a title is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Standing {
@@ -835,6 +849,23 @@ mod tests {
         let later = entry(Availability::Processing, true, false);
         let standing = standing(&later, Release::Out, Some(&asked));
         assert_eq!(standing, Standing::Is(Reach::Processing));
+    }
+
+    #[test]
+    fn not_yet_ends_on_the_day_of_release() {
+        let day = NaiveDate::from_ymd_opt(2027, 4, 28).unwrap();
+        let film = Title {
+            released: Some(day),
+            ..Default::default()
+        };
+        let not_yet = Some(Missing::NotYet);
+        let before = film.release(day.pred_opt().unwrap());
+        assert_eq!(still_missing(not_yet, before), not_yet);
+        assert_eq!(still_missing(not_yet, film.release(day)), None);
+        // What the search found out has nothing to do with the day.
+        for other in [Missing::NotFound, Missing::NoSource] {
+            assert_eq!(still_missing(Some(other), Release::Out), Some(other));
+        }
     }
 
     #[test]
