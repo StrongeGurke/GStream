@@ -62,6 +62,8 @@ dto! {
         start_date: String, episode_title: String, timer_id: String, series_timer_id: String,
         is_live: bool, is_series: bool, is_folder: bool, current_program: Option<Box<Item>>,
         width: Option<i32>, height: Option<i32>, normalization_gain: Option<f32>, date_created: String,
+        /// Id of the file somebody picked by hand. Not from the server.
+        #[serde(skip)] picked: Option<String>,
     }
     UserData {
         played: bool, is_favorite: bool, playback_position_ticks: i64, played_percentage: Option<f64>,

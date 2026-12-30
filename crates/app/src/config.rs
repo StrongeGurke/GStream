@@ -1,6 +1,7 @@
 //! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
 
 use crate::discover::Requests;
+use crate::discovery::{Discovery, Home};
 use crate::i18n::Language;
 use crate::lock::Security;
 use std::collections::BTreeMap;
@@ -56,6 +57,8 @@ pub struct Config {
     /// Bits per second, `None` streams the original.
     pub max_bitrate: Option<i64>,
     pub allow_hevc: bool,
+    /// Which file plays when a title has several.
+    pub choosing: crate::source::Choosing,
     pub volume: f64,
     pub autoplay_next: bool,
     pub skip_intro: SkipMode,
@@ -75,6 +78,7 @@ pub struct Config {
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
     pub taskbar_progress: bool,
+    pub desktop: crate::desktop::Desktop,
     pub check_updates: bool,
     /// Load and check a new version without being asked. Installing always takes a click.
     pub prepare_updates: bool,
@@ -87,6 +91,7 @@ pub struct Config {
     pub setup: Option<u8>,
     pub reader: Reader,
     pub home: Home,
+    pub discovery: Discovery,
     pub requests: Requests,
     /// Hints about missing services that shouldn't come back.
     pub dismissed_hints: Vec<String>,
@@ -94,40 +99,14 @@ pub struct Config {
     pub card_size: u32,
     /// Similar songs follow when the queue ends.
     pub keep_playing: bool,
+    /// The next song starts without a gap.
+    pub gapless: bool,
+    /// Seconds for which two songs sound at once, 0 for never.
+    pub crossfade: u32,
     /// Seconds per photo.
     pub slide: u32,
     /// Chosen order per library and tab.
     pub sorting: BTreeMap<String, (SortBy, bool)>,
-}
-
-/// What the home page shows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Home {
-    pub spotlight: bool,
-    pub reading: bool,
-    pub next_up: bool,
-    pub recommendations: bool,
-    /// Popular and upcoming titles from outside of the library.
-    pub discover: bool,
-    pub my_list: bool,
-    pub genres: bool,
-    pub rewatch: bool,
-}
-
-impl Default for Home {
-    fn default() -> Self {
-        Self {
-            spotlight: true,
-            reading: true,
-            next_up: true,
-            recommendations: true,
-            discover: true,
-            my_list: true,
-            genres: true,
-            rewatch: true,
-        }
-    }
 }
 
 /// How books and comics are shown.
@@ -184,6 +163,7 @@ impl Default for Config {
             quality: None,
             max_bitrate: None,
             allow_hevc: true,
+            choosing: Default::default(),
             volume: 100.0,
             autoplay_next: true,
             skip_intro: SkipMode::Button,
@@ -201,6 +181,7 @@ impl Default for Config {
             reduce_motion: false,
             start_fullscreen: false,
             taskbar_progress: true,
+            desktop: Default::default(),
             check_updates: true,
             prepare_updates: false,
             artwork_mb: 400,
@@ -209,10 +190,13 @@ impl Default for Config {
             setup: None,
             reader: Reader::default(),
             home: Home::default(),
+            discovery: Discovery::default(),
             requests: Requests::default(),
             dismissed_hints: Vec::new(),
             card_size: 100,
             keep_playing: false,
+            gapless: true,
+            crossfade: 0,
             slide: 6,
             sorting: BTreeMap::new(),
         }
@@ -234,6 +218,11 @@ pub fn cache_dir() -> PathBuf {
 /// What Tor keeps: its list of relays and the ones it starts with. Nothing about the user.
 pub fn tor_dir() -> PathBuf {
     dir("LOCALAPPDATA").join("tor")
+}
+
+/// Pet packs somebody added.
+pub fn pets_dir() -> PathBuf {
+    dir("APPDATA").join("pets")
 }
 
 pub fn log_path() -> PathBuf {
@@ -263,6 +252,7 @@ impl Config {
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
         cfg.player.migrate();
         cfg.pet.repair();
+        cfg.home.repair();
         cfg.volume = cfg.volume.clamp(0.0, 150.0);
         cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
         if cfg.device_id.is_empty() {
@@ -328,11 +318,14 @@ impl Config {
         // Other profiles share the credential store, so tests must not empty it.
         if std::env::var_os("GSTREAM_PROFILE").is_none() {
             crate::secrets::delete_all();
+            crate::desktop::jump::forget();
+            crate::desktop::toast::forget();
         }
         crate::lock::remove();
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(cache_dir());
         let _ = std::fs::remove_dir_all(tor_dir());
+        let _ = std::fs::remove_dir_all(pets_dir());
         let _ = std::fs::remove_file(log_path());
         // These only go when nothing else is in them.
         let _ = std::fs::remove_dir(dir("APPDATA"));
@@ -348,6 +341,8 @@ impl Config {
             presets: std::mem::take(&mut self.presets),
             language: self.language,
             theme: self.theme,
+            // What was said about titles is no setting.
+            discovery: std::mem::take(&mut self.discovery),
             // Must never go online directly just because of this.
             tor: self.tor.clone(),
             // A reset must not lower the protection.
@@ -382,12 +377,23 @@ impl Config {
         self.accounts.get(self.active?)
     }
 
+    /// Key of the signed-in account, empty without one.
+    pub fn account_key(&self) -> String {
+        self.account().map(Account::key).unwrap_or_default()
+    }
+
+    /// What this account said about titles.
+    pub fn feedback(&self) -> gstream_api::taste::Feedback {
+        self.discovery.of(&self.account_key())
+    }
+
     pub fn account_mut(&mut self) -> Option<&mut Account> {
         self.accounts.get_mut(self.active?)
     }
 
     pub fn forget(&mut self, key: &str) {
         self.accounts.retain(|a| a.key() != key);
+        self.discovery.forget(key);
         self.active = None;
     }
 }

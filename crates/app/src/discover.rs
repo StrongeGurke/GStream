@@ -1,12 +1,18 @@
 //! Titles that may not be on the server yet: where the lists come from, the session with Seerr,
 //! and finding such a title on the server. No drawing, see `ui::discover`.
 
+use gstream_api::discover::Availability;
 use gstream_api::discover::{self, Seerr, Title};
+pub use gstream_api::is_streamed;
 use gstream_api::models::{Item, Kind};
+use gstream_api::services::Presence;
+use gstream_api::taste::{Ident, Index, provider};
 use gstream_api::{Client, ItemQuery, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::secrets;
+use crate::services::{SeerrState, Status};
+use crate::task::{Load, Rt};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -85,7 +91,30 @@ pub struct Shelves {
     pub series: Vec<Title>,
     /// Not released yet, only Seerr knows.
     pub soon: Vec<Title>,
+    /// Asked for lately, in Seerr.
+    pub requested: Vec<Title>,
 }
+
+/// What the settings and the services allow, for the home page and the discovery page.
+pub fn load_shelves(cx: &crate::cx::Cx) -> Load<Shelves> {
+    let Some(status) = cx.services.status() else {
+        return Load::Idle;
+    };
+    let session = cx
+        .cfg
+        .requests
+        .session(&cx.me.id)
+        .filter(|_| status.seerr == SeerrState::SignedIn);
+    cx.rt.fetch(shelves(session, popular(cx.cfg, status)))
+}
+
+/// Titles from outside are only of use if they can be streamed or asked for.
+pub fn popular(cfg: &crate::config::Config, status: &Status) -> bool {
+    cfg.requests.popular && status.gelato != Presence::Absent
+}
+
+/// Each of them costs a request.
+const REQUESTED: usize = 12;
 
 /// Films and series taking turns.
 fn ranked(movies: &[Title], series: &[Title], count: usize) -> Vec<Title> {
@@ -119,16 +148,17 @@ pub async fn shelves(seerr: Option<Seerr>, popular: bool) -> Result<Shelves> {
         top: ranked(&movies, &series, 10),
         movies,
         series,
-        soon: Vec::new(),
+        ..Default::default()
     })
 }
 
 async fn from_seerr(s: &Seerr) -> Result<Shelves> {
-    let (top, movies, series, soon) = tokio::join!(
+    let (top, movies, series, soon, requested) = tokio::join!(
         s.trending(),
         s.popular(false),
         s.popular(true),
-        s.upcoming()
+        s.upcoming(),
+        s.requested(REQUESTED),
     );
     let movies = movies?;
     let mut top = top.unwrap_or_default();
@@ -138,40 +168,177 @@ async fn from_seerr(s: &Seerr) -> Result<Shelves> {
         movies,
         series: series.unwrap_or_default(),
         soon: soon.unwrap_or_default(),
+        requested: requested.unwrap_or_default(),
     })
-}
-
-fn provider<'a>(item: &'a Item, name: &str) -> Option<&'a str> {
-    item.provider_ids
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .map(|(_, v)| v.as_str())
 }
 
 /// The one among search results that is this title.
 pub fn pick<'a>(results: &'a [Item], title: &Title) -> Option<&'a Item> {
-    let kind = if title.series {
-        Kind::Series
-    } else {
-        Kind::Movie
-    };
-    let results = || results.iter().filter(|i| i.kind == kind);
-    let tmdb = title.tmdb.map(|t| t.to_string());
-    results()
-        .find(|i| {
-            (title.imdb.is_some() && provider(i, "Imdb") == title.imdb.as_deref())
-                || (tmdb.is_some() && provider(i, "Tmdb") == tmdb.as_deref())
-        })
-        .or_else(|| {
-            let name = title.name.to_lowercase();
-            results().find(|i| {
-                i.name.to_lowercase() == name
-                    && match (i.production_year, title.year) {
-                        (Some(a), Some(b)) => (a - b).abs() <= 1,
-                        _ => true,
-                    }
+    let wanted = Ident::from_title(title);
+    let found = |sure: bool| {
+        results.iter().find(|i| {
+            Ident::of(i).is_some_and(|id| {
+                let numbers = (id.imdb.is_some() && id.imdb == wanted.imdb)
+                    || (id.tmdb.is_some() && id.tmdb == wanted.tmdb);
+                (numbers || !sure) && id.same(&wanted)
             })
         })
+    };
+    found(true).or_else(|| found(false))
+}
+
+/// The same titles from several sources once each, with everything any of them knows. The first
+/// list decides the order.
+pub fn merge(lists: impl IntoIterator<Item = Vec<Title>>) -> Vec<Title> {
+    let mut out: Vec<(Ident, Title)> = Vec::new();
+    for t in lists.into_iter().flatten() {
+        let ident = Ident::from_title(&t);
+        let Some((known, first)) = out.iter_mut().find(|(i, _)| i.same(&ident)) else {
+            out.push((ident, t));
+            continue;
+        };
+        first.imdb = first.imdb.take().or(t.imdb);
+        first.tmdb = first.tmdb.or(t.tmdb);
+        first.year = first.year.or(t.year);
+        first.rating = first.rating.or(t.rating);
+        for (mine, other) in [
+            (&mut first.poster, t.poster),
+            (&mut first.overview, t.overview),
+        ] {
+            if mine.is_empty() {
+                *mine = other;
+            }
+        }
+        if first.genres.is_empty() {
+            first.genres = t.genres;
+        }
+        if first.availability == Availability::Unknown {
+            first.availability = t.availability;
+        }
+        *known = Ident::from_title(first);
+    }
+    out.into_iter().map(|(_, t)| t).collect()
+}
+
+// --- Whether and where something can be watched ---
+
+/// What the server has of a title.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub id: String,
+    /// Through Gelato, not from a file.
+    pub streamed: bool,
+    pub played: bool,
+}
+
+/// How to get to see a title, from best to worst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Library,
+    Streamed,
+    /// Seerr says the server has it, although it wasn't found there.
+    Available,
+    Partial,
+    Processing,
+    Requested,
+    Requestable,
+    /// Gelato may find it, which only a search tells.
+    Findable,
+    Missing,
+    /// Not known yet, or no source could tell.
+    Unknown,
+}
+
+impl Reach {
+    pub fn asked(self) -> bool {
+        matches!(self, Self::Requested | Self::Processing | Self::Partial)
+    }
+}
+
+pub fn reach(t: &Title, index: Option<&Index<Held>>, status: Option<&Status>) -> Reach {
+    let ident = Ident::from_title(t);
+    if let Some(held) = index.and_then(|i| i.get(&ident)) {
+        return if held.streamed {
+            Reach::Streamed
+        } else {
+            Reach::Library
+        };
+    }
+    match t.availability {
+        Availability::Available => return Reach::Available,
+        Availability::Partial => return Reach::Partial,
+        Availability::Processing => return Reach::Processing,
+        Availability::Requested => return Reach::Requested,
+        Availability::Unknown => {}
+    }
+    match status {
+        // Without the library's list it could still be there.
+        _ if index.is_none() => Reach::Unknown,
+        Some(s) if s.gelato == Presence::Present => Reach::Findable,
+        Some(s) if s.seerr == SeerrState::SignedIn => Reach::Requestable,
+        Some(s) if s.gelato == Presence::Absent && s.seerr == SeerrState::None => Reach::Missing,
+        _ => Reach::Unknown,
+    }
+}
+
+/// Which films and series the server has, as short as possible. Loaded when a page first shows
+/// titles from elsewhere, and again once it is old or the library changed.
+#[derive(Default)]
+pub struct Catalogue {
+    load: Load<Index<Held>>,
+    /// The one before stays until the next has arrived.
+    shown: Option<Index<Held>>,
+    wanted: std::cell::Cell<bool>,
+    at: Option<std::time::Instant>,
+    epoch: u64,
+}
+
+const CATALOGUE_FRESH: std::time::Duration = std::time::Duration::from_secs(20 * 60);
+const CATALOGUE_REST: std::time::Duration = std::time::Duration::from_secs(60);
+
+impl Catalogue {
+    /// Call where titles from elsewhere are drawn.
+    pub fn want(&self) {
+        self.wanted.set(true);
+    }
+
+    pub fn index(&self) -> Option<&Index<Held>> {
+        self.want();
+        self.shown.as_ref()
+    }
+
+    /// Call once per frame. `epoch` goes up when something about the library changed.
+    pub fn tick(&mut self, client: &Client, rt: &Rt, epoch: u64) {
+        if let Some(done) = self.load.take() {
+            match done {
+                Ok(index) => {
+                    log::debug!("{} titles in the catalogue", index.len());
+                    self.shown = Some(index);
+                }
+                Err(e) => log::warn!("the server's titles couldn't be listed: {e}"),
+            }
+        }
+        let age = self.at.map(|a| a.elapsed());
+        let old = age.is_none_or(|a| {
+            // Changes come in bursts, and every one would read the whole list.
+            a > CATALOGUE_FRESH || (epoch != self.epoch && a > CATALOGUE_REST)
+        });
+        if self.wanted.take() && old && !self.load.is_pending() {
+            (self.at, self.epoch) = (Some(std::time::Instant::now()), epoch);
+            let client = client.clone();
+            self.load = rt.fetch(async move {
+                let titles = client.titles().await?;
+                Ok(Index::new(titles.into_iter().filter_map(|i| {
+                    let held = Held {
+                        streamed: is_streamed(&i),
+                        played: i.user_data.played,
+                        id: i.id.clone(),
+                    };
+                    Some((Ident::of(&i)?, held))
+                })))
+            });
+        }
+    }
 }
 
 /// Looks for a title on the server, which with Gelato also finds what it can stream.
@@ -212,12 +379,6 @@ pub fn title_of(item: &Item) -> Option<Title> {
             .and_then(|t| t.parse().ok()),
         ..Default::default()
     })
-}
-
-/// Whether the server may have to look for streams first, which takes a while.
-pub fn is_streamed(item: &Item) -> bool {
-    matches!(item.kind, Kind::Movie | Kind::Series | Kind::Episode)
-        && (provider(item, "Stremio").is_some() || provider(item, "Gelato").is_some())
 }
 
 #[cfg(test)]
@@ -279,5 +440,79 @@ mod tests {
             .map(|t| t.name)
             .collect();
         assert_eq!(names, ["a", "x", "b"]);
+    }
+
+    fn title(name: &str, tmdb: Option<u64>, imdb: Option<&str>) -> Title {
+        Title {
+            name: name.into(),
+            tmdb,
+            imdb: imdb.map(Into::into),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn sources_complete_each_other() {
+        let seerr = Title {
+            availability: Availability::Requested,
+            ..title("Dune", Some(1), None)
+        };
+        let catalogue = Title {
+            year: Some(2021),
+            poster: "p".into(),
+            genres: vec!["Drama".into()],
+            ..title("Dune", Some(1), Some("tt1"))
+        };
+        // Only the number learned from the second list tells that these are the same.
+        let third = title("Der Wüstenplanet", None, Some("tt1"));
+        let other = title("Dune", Some(2), None);
+        let got = merge([vec![seerr], vec![catalogue, other], vec![third]]);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].availability, Availability::Requested);
+        assert_eq!((got[0].year, got[0].poster.as_str()), (Some(2021), "p"));
+        assert_eq!(got[0].imdb.as_deref(), Some("tt1"));
+        assert_eq!(got[1].tmdb, Some(2));
+    }
+
+    #[test]
+    fn says_how_a_title_can_be_seen() {
+        let held = |id: &str, streamed| Held {
+            id: id.into(),
+            streamed,
+            played: false,
+        };
+        let index = Index::new([
+            (
+                Ident::from_title(&title("A", Some(1), None)),
+                held("a", false),
+            ),
+            (
+                Ident::from_title(&title("B", Some(2), None)),
+                held("b", true),
+            ),
+        ]);
+        let status = |gelato, seerr| Status { gelato, seerr };
+        let none = status(Presence::Absent, SeerrState::None);
+        let seerr = status(Presence::Absent, SeerrState::SignedIn);
+        let gelato = status(Presence::Present, SeerrState::SignedIn);
+        let see = |t: &Title, s: &Status| reach(t, Some(&index), Some(s));
+        assert_eq!(see(&title("A", Some(1), None), &none), Reach::Library);
+        assert_eq!(see(&title("B", Some(2), None), &none), Reach::Streamed);
+        let c = title("C", Some(3), None);
+        assert_eq!(see(&c, &none), Reach::Missing);
+        assert_eq!(see(&c, &seerr), Reach::Requestable);
+        assert_eq!(see(&c, &gelato), Reach::Findable);
+        assert_eq!(
+            see(&c, &status(Presence::Unknown, SeerrState::Unreachable)),
+            Reach::Unknown
+        );
+        // As long as the library's list is missing, nothing is claimed.
+        assert_eq!(reach(&c, None, Some(&seerr)), Reach::Unknown);
+        let asked = Title {
+            availability: Availability::Processing,
+            ..c
+        };
+        assert_eq!(see(&asked, &seerr), Reach::Processing);
+        assert_eq!(reach(&asked, None, None), Reach::Processing);
     }
 }

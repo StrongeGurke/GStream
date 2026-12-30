@@ -19,8 +19,13 @@ use souvlaki::{
 
 use crate::config::{Account, Config};
 use crate::cx::{Action, Dialog, Gpu, Route};
+use crate::desktop::calls::{self, Call};
+use crate::desktop::jump;
+use crate::desktop::pad::{self, Act, Button, Pads};
+use crate::desktop::toast::Toasts;
 use crate::images::Images;
 use crate::local::{Copy, Erase};
+use crate::pet::Mood;
 use crate::playback::{Notice, Playback};
 use crate::resolve::Queue;
 use crate::session::{Env, Session};
@@ -65,6 +70,10 @@ pub struct App {
     pb: Playback,
     island: Island,
     pet: crate::ui::pet::Companion,
+    /// When something was said about a title, for the offer to take it back.
+    said_at: Option<f64>,
+    /// Pictures of the pets.
+    shelf: crate::ui::sprite::Shelf,
     /// The screen that asks for the PIN, while locked.
     locked: Option<Box<security::Screen>>,
     /// Last key, click or movement, for locking when idle.
@@ -103,6 +112,17 @@ pub struct App {
     /// Hidden for long enough that memory was given back.
     asleep: bool,
     taskbar: Taskbar,
+    /// Commands from the taskbar and from notifications, until somebody is signed in.
+    calls: std::sync::mpsc::Receiver<Call>,
+    waiting: Vec<Call>,
+    jump: jump::Writer,
+    jump_titles: Load<[Vec<Item>; 3]>,
+    /// Epoch and account the titles belong to, and when they were asked for.
+    jump_for: Option<(u64, String, Instant)>,
+    /// Whether there is a PIN, and when that was looked up.
+    pin: Option<(Instant, bool)>,
+    toasts: Toasts,
+    pads: Pads,
     #[cfg(debug_assertions)]
     driver: crate::drive::Driver,
 }
@@ -118,6 +138,7 @@ impl App {
         hwnd: *mut c_void,
         mut cfg: Config,
         updated: Option<bool>,
+        call: Option<Call>,
     ) -> std::io::Result<Self> {
         let ctx = cc.egui_ctx.clone();
         theme::install(&ctx);
@@ -164,6 +185,7 @@ impl App {
         .map_err(|e| log::warn!("no media keys: {e:?}"))
         .ok();
 
+        let calls = calls::listen(&rt);
         let mut app = Self {
             images: Images::new(rt.clone(), cfg.artwork_mb),
             pb: Playback::new(rt.clone(), hwnd),
@@ -178,6 +200,8 @@ impl App {
             gate: Gate::Login(Box::default()),
             island: Island::default(),
             pet: Default::default(),
+            said_at: None,
+            shelf: Default::default(),
             locked: crate::lock::has_pin().then(Box::default),
             last_input: Instant::now(),
             captured: None,
@@ -201,6 +225,14 @@ impl App {
             opened: None,
             asleep: false,
             taskbar: Taskbar::new(hwnd),
+            calls,
+            waiting: call.into_iter().collect(),
+            jump: Default::default(),
+            jump_titles: Load::Idle,
+            jump_for: None,
+            pin: None,
+            toasts: Default::default(),
+            pads: Default::default(),
             leaving: false,
             #[cfg(debug_assertions)]
             driver: crate::drive::Driver::new(&ctx),
@@ -325,6 +357,9 @@ impl App {
     }
 
     fn ask_login(&mut self, error: Option<String>) {
+        // Nothing of who was signed in stays on the taskbar.
+        self.jump.show(jump::menu(false, &[], &[], &[]));
+        (self.jump_for, self.jump_titles) = (None, Load::Idle);
         self.pet = Default::default();
         if let Gate::In(s) = &self.gate {
             self.pb.stop(&s.client);
@@ -366,8 +401,10 @@ impl App {
                 };
                 self.cfg.remember(account);
                 self.pb.policy = me.policy.clone();
+                self.pb.know(&me.configuration);
                 let s = Session::new(client.clone(), me, views, &self.rt);
                 self.gate = Gate::In(Box::new(s));
+                self.pet.react(Mood::Greet);
                 ui.ctx().request_repaint();
             }
             Load::Failed(Error::Unauthorized) => {
@@ -557,6 +594,7 @@ impl App {
         let mut env = Env {
             rt: &self.rt,
             images: &mut self.images,
+            pets: &mut self.shelf,
             cfg: &mut self.cfg,
             gpus: &self.gpus,
             updates: &mut self.updates,
@@ -698,6 +736,34 @@ impl App {
                 }
                 Action::OpenUrl(_) => {}
                 Action::Changed(gone) => session.changed(gone.as_deref()),
+                Action::Say {
+                    about,
+                    genres,
+                    opinion,
+                } => {
+                    let key = self.cfg.account_key();
+                    self.cfg.discovery.change(&key, |f| match opinion {
+                        Some(o) => f.say(about, &genres, o),
+                        None => f.forget(&about),
+                    });
+                    self.said_at = Some(ctx.input(|i| i.time));
+                }
+                Action::HideGenre(genre, on) => {
+                    let key = self.cfg.account_key();
+                    self.cfg.discovery.change(&key, |f| {
+                        if on {
+                            f.hidden_genres.insert(genre);
+                        } else {
+                            f.hidden_genres.remove(&genre);
+                        }
+                    });
+                    self.said_at = Some(ctx.input(|i| i.time));
+                }
+                Action::Undo => {
+                    let key = self.cfg.account_key();
+                    self.cfg.discovery.undo(&key);
+                    self.said_at = None;
+                }
                 Action::ApplyPlayer => {
                     self.cfg.player.quality =
                         self.cfg.quality.unwrap_or_else(|| auto_quality(&self.gpus));
@@ -735,10 +801,19 @@ impl App {
                     self.ask_login(None);
                 }
                 Action::Erase(kind) => self.erase(ctx, kind, &session.client),
-                Action::Configure(c) => session.configure(&self.rt, c),
+                Action::Configure(c) => {
+                    self.pb.know(&c);
+                    session.configure(&self.rt, c);
+                }
                 Action::Me(me) => {
                     self.pb.policy = me.policy.clone();
                     session.me = *me;
+                }
+                Action::TryNotification => {
+                    if !self.toasts.try_out(&self.rt) {
+                        let text = tr("Windows didn't show the notification.");
+                        self.island.toast(text, icon::WARNING_CIRCLE);
+                    }
                 }
                 Action::CheckServices => session.services.again(),
                 Action::CheckUpdates => {
@@ -984,6 +1059,130 @@ impl App {
         }
     }
 
+    #[cfg(debug_assertions)]
+    fn feed_script(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if log::log_enabled!(log::Level::Trace) {
+            for c in ctx.repaint_causes() {
+                log::trace!("repaint {c}");
+            }
+        }
+        self.driver.feed(input);
+    }
+
+    // --- The Windows desktop ---
+
+    /// Commands from outside, the taskbar's menu and notifications. Call while signed in, also
+    /// while minimized.
+    fn desktop(&mut self, ctx: &egui::Context, session: &mut Session) {
+        let front = ctx.input(|i| i.viewport().focused) != Some(false)
+            && ctx.input(|i| i.viewport().minimized) != Some(true);
+        if session.library_changed() {
+            self.toasts.library_changed();
+        }
+        self.toasts.tick(
+            &self.rt,
+            &session.client,
+            &mut self.cfg,
+            &session.me.id,
+            front,
+        );
+        self.jump_list(session);
+        if self.locked.is_some() {
+            return;
+        }
+        for call in std::mem::take(&mut self.waiting) {
+            match call {
+                Call::Show => {}
+                Call::Resume => session.resume_last(&self.rt),
+                Call::Favorites => self.actions.push(Action::Go(Route::Favorites)),
+                Call::Search => self.actions.push(Action::Go(Route::Search)),
+                Call::Open(id) => {
+                    let item = Item {
+                        id,
+                        ..Default::default()
+                    };
+                    self.actions.push(Action::Go(Route::Detail(item)));
+                }
+            }
+        }
+    }
+
+    /// Takes commands and brings the window to the front for them, signed in or not.
+    fn take_calls(&mut self, ctx: &egui::Context) {
+        let new: Vec<Call> = self
+            .calls
+            .try_iter()
+            .chain(self.toasts.clicked.try_iter())
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+        self.waiting.extend(new);
+    }
+
+    fn jump_list(&mut self, session: &Session) {
+        const REST: Duration = Duration::from_secs(60);
+        let account = self.cfg.account_key();
+        // Whoever locks GStream doesn't want its titles beside the lock. Asked every few seconds, as
+        // a PIN can be set at any time.
+        if self
+            .pin
+            .is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(5))
+        {
+            self.pin = Some((Instant::now(), crate::lock::has_pin()));
+        }
+        let open = self.pin.is_some_and(|(_, pin)| !pin);
+        let titles = self.cfg.desktop.jump_titles && self.cfg.show_titles && open;
+        if !titles {
+            if self.jump_for.take().is_some() || self.jump.is_new() {
+                self.jump.show(jump::menu(false, &[], &[], &[]));
+            }
+            return;
+        }
+        let due = match &self.jump_for {
+            Some((epoch, who, at)) => {
+                *who != account || (*epoch != session.epoch() && at.elapsed() > REST)
+            }
+            None => true,
+        };
+        if due && !self.jump_titles.is_pending() {
+            if self
+                .jump_for
+                .as_ref()
+                .is_some_and(|(_, who, _)| *who != account)
+            {
+                // Nothing of somebody else stays while the new list is on its way.
+                self.jump.show(jump::menu(false, &[], &[], &[]));
+            }
+            self.jump_for = Some((session.epoch(), account, Instant::now()));
+            let c = session.client.clone();
+            self.jump_titles = self.rt.fetch(async move { c.lately().await });
+        }
+        if let Some(Ok([resume, recent, favorites])) = self.jump_titles.take() {
+            self.jump
+                .show(jump::menu(true, &resume, &recent, &favorites));
+        }
+    }
+
+    /// Buttons that no key stands for.
+    fn pad_buttons(&mut self, act: Act) {
+        let volume = match act {
+            Act::Press(Button::Quieter) => -5.0,
+            Act::Press(Button::Louder) => 5.0,
+            Act::Press(Button::Play) if self.pb.current.is_some() && !self.pb.is_video() => {
+                self.pb.set_paused(!self.pb.state.paused);
+                return;
+            }
+            _ => return,
+        };
+        if self.pb.current.is_some() {
+            let v = (self.pb.state.volume + volume).clamp(0.0, 100.0);
+            self.pb.set_volume(&mut self.cfg, v);
+        }
+    }
+
     // --- One frame while signed in ---
 
     /// Everything that must go on while the window is minimized or covered.
@@ -1047,6 +1246,7 @@ impl App {
             let mut env = Env {
                 rt: &self.rt,
                 images: &mut self.images,
+                pets: &mut self.shelf,
                 cfg: &mut self.cfg,
                 gpus: &self.gpus,
                 updates: &mut self.updates,
@@ -1088,6 +1288,7 @@ impl App {
             let mut env = Env {
                 rt: &self.rt,
                 images: &mut self.images,
+                pets: &mut self.shelf,
                 cfg: &mut self.cfg,
                 gpus: &self.gpus,
                 updates: &mut self.updates,
@@ -1115,6 +1316,7 @@ impl App {
         let mut env = Env {
             rt: &self.rt,
             images: &mut self.images,
+            pets: &mut self.shelf,
             cfg: &mut self.cfg,
             gpus: &self.gpus,
             updates: &mut self.updates,
@@ -1150,6 +1352,7 @@ impl App {
         }
         if !covered && self.place != Place::Pip && self.dialog.is_none() {
             crate::ui::update::notice(&ctx, &mut cx);
+            crate::ui::taste::undo(&ctx, &mut cx, &mut self.said_at);
         }
         if let Some(d) = &mut self.dialog {
             match d.show(&ctx, &mut cx, &mut self.pb, &session.sync) {
@@ -1180,6 +1383,7 @@ impl App {
                 self.asleep = true;
                 log::debug!("hidden, releasing textures");
                 self.images.release();
+                self.shelf.release();
                 // Textures are freed by painting, so paint one last, empty frame.
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             } else if !self.asleep {
@@ -1224,6 +1428,11 @@ impl App {
             match new {
                 // The notification with its button shows up by itself.
                 Some(_) if !failed => {
+                    self.pet.react(Mood::Talk);
+                    let front = ctx.input(|i| i.viewport().focused) != Some(false);
+                    let version = new.clone().unwrap_or_default();
+                    self.toasts
+                        .update_ready(&self.rt, &self.cfg, &version, front);
                     if self.cfg.prepare_updates && self.updates.obstacle().is_none() {
                         self.updates.prepare(&self.rt);
                     }
@@ -1315,22 +1524,35 @@ impl eframe::App for App {
         [0.0; 4]
     }
 
-    #[cfg(debug_assertions)]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        if log::log_enabled!(log::Level::Trace) {
-            for c in ctx.repaint_causes() {
-                log::trace!("repaint {c}");
+        self.pads
+            .set_active(self.cfg.desktop.controller && input.focused, ctx);
+        let acts = self.pads.take();
+        if !acts.is_empty() && self.locked.is_none() {
+            let at = pad::Place {
+                video: self.pb.is_video() && self.place == Place::Full,
+                focused: ctx.memory(|m| m.focused().is_some()),
+            };
+            if at.video {
+                self.video.wake(ctx.input(|i| i.time));
+            }
+            for act in acts {
+                input.events.extend(pad::events(act, at));
+                self.pad_buttons(act);
             }
         }
-        self.driver.feed(input);
+        #[cfg(debug_assertions)]
+        self.feed_script(ctx, input);
     }
 
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.network();
+        self.take_calls(ctx);
         if let Gate::In(_) = &self.gate {
             let gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));
             let Gate::In(mut session) = gate else { return };
             self.tick(ctx, &mut session);
+            self.desktop(ctx, &mut session);
             self.gate = Gate::In(session);
         } else {
             self.discord.tick(&self.rt, &self.cfg.discord, None);

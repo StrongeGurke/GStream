@@ -25,6 +25,15 @@ jobs:
         with:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Pictures that may only be passed on inside of GStream.exe. Not a credential.
+      - run: ./scripts/ci-cats.sh
+        shell: bash
+        env:
+          PET_CATS_1: ${{ secrets.PET_CATS_1 }}
+          PET_CATS_2: ${{ secrets.PET_CATS_2 }}
+          PET_CATS_3: ${{ secrets.PET_CATS_3 }}
+          PET_CATS_4: ${{ secrets.PET_CATS_4 }}
+          PET_CATS_5: ${{ secrets.PET_CATS_5 }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -40,5 +49,14 @@ jobs:
         id: cache
         with:
           shared-key: release
+      # Pictures that may only be passed on inside of GStream.exe. Not a credential.
+      - run: ./scripts/ci-cats.sh
+        shell: bash
+        env:
+          PET_CATS_1: ${{ secrets.PET_CATS_1 }}
+          PET_CATS_2: ${{ secrets.PET_CATS_2 }}
+          PET_CATS_3: ${{ secrets.PET_CATS_3 }}
+          PET_CATS_4: ${{ secrets.PET_CATS_4 }}
+          PET_CATS_5: ${{ secrets.PET_CATS_5 }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: cargo build --release -p gstream --locked

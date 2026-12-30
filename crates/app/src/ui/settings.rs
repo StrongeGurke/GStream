@@ -11,7 +11,8 @@ use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
 use crate::config::{Config, SkipMode};
 use crate::cx::{Action, Cx, Dialog};
-use crate::i18n::{self, Language, mark, tr};
+use crate::i18n::{self, Language, mark, tr, tr_with};
+use crate::source::Sharpest;
 use crate::task::Load;
 use crate::theme::Theme;
 use crate::theme::{self, regular, semibold};
@@ -25,7 +26,9 @@ enum Section {
     Audio,
     Subtitles,
     Interface,
+    Desktop,
     Companion,
+    Discovery,
     Requests,
     Account,
     Privacy,
@@ -41,7 +44,8 @@ enum Section {
 #[derive(Default)]
 pub struct Settings {
     section: Section,
-    companion: super::pet::Page,
+    companion: super::studio::Page,
+    taste: super::taste::Page,
     requests: super::requests::Page,
     security: super::security::Page,
     optimizer: Optimizer,
@@ -92,6 +96,13 @@ impl Settings {
         }
     }
 
+    pub fn discovery() -> Self {
+        Self {
+            section: Section::Discovery,
+            ..Self::default()
+        }
+    }
+
     pub fn requests() -> Self {
         Self {
             section: Section::Requests,
@@ -119,7 +130,9 @@ impl Settings {
                 (Section::Audio, tr("Audio")),
                 (Section::Subtitles, tr("Subtitles")),
                 (Section::Interface, tr("Interface")),
-                (Section::Companion, tr("Pet")),
+                (Section::Desktop, "Windows"),
+                (Section::Companion, tr("Pet Studio")),
+                (Section::Discovery, tr("Discovery")),
                 (Section::Requests, tr("Requests")),
                 (Section::Account, tr("Account")),
                 (Section::Privacy, tr("Privacy")),
@@ -162,7 +175,9 @@ impl Settings {
                     Section::Audio => audio(ui, cx, &mut self.outputs),
                     Section::Subtitles => subtitles(ui, cx),
                     Section::Interface => interface(ui, cx),
+                    Section::Desktop => super::desktop::settings(ui, cx),
                     Section::Companion => self.companion.show(ui, cx),
+                    Section::Discovery => self.taste.show(ui, cx),
                     Section::Requests => self.requests.show(ui, cx),
                     Section::Account => {
                         self.profile.show(ui, cx);
@@ -307,6 +322,36 @@ fn playback(ui: &mut Ui, cx: &mut Cx) {
             |ui| {
                 ui.label(egui::RichText::new(tr("Original")).color(theme::muted()));
             },
+        );
+    }
+    let choosing = &mut cfg.choosing;
+    switch(
+        ui,
+        tr("Choose the best version"),
+        tr(
+            "When a title has several files, GStream compares them with your screen, graphics card, languages and connection. The menu of the player says why, and you can always pick another one.",
+        ),
+        &mut choosing.automatic,
+    );
+    if choosing.automatic {
+        select(
+            ui,
+            tr("Sharpest picture"),
+            "",
+            &mut choosing.sharpest,
+            &[
+                (tr("Like the screen"), Sharpest::Screen),
+                (tr("As sharp as possible"), Sharpest::Any),
+                ("4K", Sharpest::Uhd),
+                ("1080p", Sharpest::FullHd),
+                ("720p", Sharpest::Hd),
+            ],
+        );
+        switch(
+            ui,
+            tr("Prefer small files"),
+            tr("Among versions that suit equally well. For slow or metered connections."),
+            &mut choosing.small,
         );
     }
     if converts {
@@ -503,6 +548,14 @@ pub const LANGUAGES: [(&str, &str); 25] = [
     (mark("Ukrainian"), "ukr"),
 ];
 
+/// The name of a language by any of its codes.
+pub fn language_name(code: &str) -> Option<&'static str> {
+    LANGUAGES[1..]
+        .iter()
+        .find(|(_, c)| crate::source::same_language(c, code))
+        .map(|(name, _)| tr(name))
+}
+
 /// A preference that lives in the user's Jellyfin profile. Returns the profile after a change.
 pub fn preference(
     ui: &mut Ui,
@@ -651,6 +704,43 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
         tr("Raises quiet dialogue and tames explosions. Not available with passthrough."),
         &mut cfg.player.normalize,
     );
+    switch(
+        ui,
+        tr("Songs without a gap"),
+        tr(
+            "The next song is opened early and follows directly, as on albums that were made for it.",
+        ),
+        &mut cfg.gapless,
+    );
+    if crate::playback::can_fade(cfg) {
+        row(
+            ui,
+            tr("Fade songs into each other"),
+            tr("Two songs sound at once for this long. Only music, never films or audiobooks."),
+            |ui| {
+                let mut seconds = cfg.crossfade as f32;
+                let most = crate::playback::LONGEST_FADE as f32;
+                let name = tr("Fade songs into each other");
+                w::slider(ui, name, &mut seconds, 0.0..=most, 1.0, |v| {
+                    if v < 0.5 {
+                        tr("Off").into()
+                    } else {
+                        tr_with("{n} s", &[("n", &format_args!("{v:.0}"))])
+                    }
+                });
+                cfg.crossfade = seconds.round() as u32;
+            },
+        );
+    } else {
+        row(
+            ui,
+            tr("Fade songs into each other"),
+            tr(
+                "Not with passthrough or exclusive mode: both need the output for one untouched stream.",
+            ),
+            |_| {},
+        );
+    }
     let summary = equalizer::summary(&cfg.player.equalizer, &cfg.presets);
     let mut open = false;
     row(
@@ -846,42 +936,11 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
             (tr("Huge"), 155),
         ],
     );
-    let home = &mut cx.cfg.home;
-    for (name, hint, on) in [
-        (
-            tr("Home: spotlight"),
-            tr("The large pictures at the top."),
-            &mut home.spotlight,
-        ),
-        (tr("Home: books and audiobooks"), "", &mut home.reading),
-        (tr("Home: next up"), "", &mut home.next_up),
-        (tr("Home: recommendations"), "", &mut home.recommendations),
-        (
-            tr("Home: popular and upcoming"),
-            tr("Titles from outside of your library, too."),
-            &mut home.discover,
-        ),
-        (
-            tr("Home: my list"),
-            tr("Your favorites."),
-            &mut home.my_list,
-        ),
-        (tr("Home: genres you like"), "", &mut home.genres),
-        (tr("Home: watch again"), "", &mut home.rewatch),
-    ] {
-        switch(ui, name, hint, on);
-    }
     switch(
         ui,
         tr("Reduce motion"),
         tr("Turns off page transitions, springs and the rotating spotlight."),
         &mut cx.cfg.reduce_motion,
-    );
-    switch(
-        ui,
-        tr("Progress on the taskbar"),
-        tr("Shows how far a title has played, also while the window is minimized."),
-        &mut cx.cfg.taskbar_progress,
     );
     row(
         ui,

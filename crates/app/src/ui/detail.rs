@@ -28,7 +28,8 @@ pub struct Detail {
     extras: Load<Vec<Item>>,
     trailers: Load<Vec<Item>>,
     songs: Load<Vec<Item>>,
-    version: usize,
+    /// The version somebody picked, `None` leaves it to GStream.
+    version: Option<usize>,
     /// Rows of a playlist can be dragged and removed.
     editing: bool,
     /// Row being dragged.
@@ -65,7 +66,7 @@ impl Detail {
             extras: Load::Idle,
             trailers: Load::Idle,
             songs: Load::Idle,
-            version: 0,
+            version: None,
             editing: false,
             dragged: None,
             edit: Load::Idle,
@@ -383,7 +384,7 @@ impl Detail {
         if let Some(s) = self.similar.ready() {
             carousel(ui, cx, tr("More like this"), s, Art::Poster);
         }
-        about(ui, cx, item, self.version);
+        about(ui, cx, item, self.version.unwrap_or(0));
     }
 
     fn hero(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
@@ -431,7 +432,7 @@ impl Detail {
         buttons.horizontal(|ui| self.actions(ui, cx, item));
         y -= 60.0;
 
-        if let Some(s) = item.media_sources.get(self.version) {
+        if let Some(s) = item.media_sources.get(self.version.unwrap_or(0)) {
             let mut badges = ui.new_child(
                 UiBuilder::new()
                     .id_salt("badges")
@@ -538,10 +539,8 @@ impl Detail {
         let resume = from_ticks(data.playback_position_ticks);
         let play = |from_start, shuffle| {
             let mut item = item.clone();
-            // The chosen version goes first, which is what playback picks.
-            if self.version > 0 && self.version < item.media_sources.len() {
-                item.media_sources.swap(0, self.version);
-            }
+            let picked = self.version.and_then(|n| item.media_sources.get(n));
+            item.picked = picked.map(|s| s.id.clone());
             Action::Play {
                 item,
                 from_start,
@@ -586,14 +585,18 @@ impl Detail {
             cx.act(play(true, true));
         }
         if item.media_sources.len() > 1 {
-            let name = item
-                .media_sources
-                .get(self.version)
-                .map_or(tr("Version"), |s| s.name.as_str());
+            let automatic = tr("Best version");
+            let name = self
+                .version
+                .and_then(|n| item.media_sources.get(n))
+                .map_or(automatic, |s| s.name.as_str());
             motion::menu(&w::chip_with(ui, icon::STACK, name, "", false)).show(|ui| {
+                if w::choice(ui, icon::SPARKLE, automatic, self.version.is_none()) {
+                    self.version = None;
+                }
                 for (i, s) in item.media_sources.iter().enumerate() {
-                    if w::choice(ui, "", &s.name, i == self.version) {
-                        self.version = i;
+                    if w::choice(ui, "", &s.name, self.version == Some(i)) {
+                        self.version = Some(i);
                     }
                 }
             });

@@ -50,7 +50,8 @@ download with `SHA256SUMS.txt` in the release.
 - GPU decoding through D3D11VA, NVDEC or Vulkan, with software decoding as fallback
 - **Detect & Optimize** asks the graphics driver what it can decode and picks a profile: Power Efficient, Balanced or Quality
 - HDR output, high-quality scaling, optional NVIDIA and Intel driver upscaling
-- Audio and subtitle tracks, two subtitles at once, style and delay, playback speed, chapters, versions, sleep timer
+- Picks the best of several versions for your screen, graphics card, languages and connection, and says why
+- Audio and subtitle tracks, two subtitles at once, pictures included, style and delay, playback speed, chapters, sleep timer
 - Ten band equalizer with presets
 - Timeline previews, skip intro and credits, next episode
 - Picture-in-picture, mini-player, playback statistics
@@ -60,24 +61,26 @@ download with `SHA256SUMS.txt` in the release.
 - Reader for books (EPUB, PDF) and comics (CBZ, CBR), audiobooks, photos with slideshow
 - Recommendations, watch history, statistics
 - Search, sorting and filters, resume, watched state, editing of playlists and collections
-- Music queue with shuffle, repeat and lyrics
+- Music queue with shuffle, repeat and lyrics, songs without a gap or fading into each other
 - Live TV with guide and recordings
 
 **Together and everywhere**
 - SyncPlay groups
 - Control other Jellyfin apps, or let them control GStream
 - **Trakt** through the plugin of your server: settings, sync, ratings and recommendations
-- Windows media keys, media overlay and taskbar progress
+- Windows media keys, media overlay, taskbar progress and menu, optional notifications
+- Xbox and PlayStation controllers
 - English, German, French and Spanish
 - Several servers and accounts
 
 **Beyond your library**
-- Rows like in a streaming service: recommendations, a top ten, because you watched
+- Rows like in a streaming service, in your order, with suggestions worked out on your PC. Tell it what you like and what to hide
+- A Discover page with filters, and one search for your library and beyond
 - Streams what the [Gelato](https://github.com/lostb1t/Gelato) plugin finds, and requests the rest through [Seerr](https://seerr.dev). Both are optional server-side additions
 
 **Yours**
 - Three themes: AMOLED true black, Nekora in pink with cat ears, Biscuit in brown with dog ears
-- A companion for each theme that you can carry, throw and play with. It has shortcuts and status, and can ask a local or online model, if you turn that on
+- A pixel art cat, or Poring, that you can carry, throw and play with. The Pet Studio shows every animation and takes [packs of your own](docs/PETS.md). It has shortcuts and status, and can ask a local or online model, if you turn that on
 - An app lock with a PIN
 
 **Private if you want**
@@ -99,7 +102,7 @@ card. Everything can be changed under **Settings → Video & GPU**.
 - GStream decodes video but converts nothing. A lower quality for slow connections needs a server that may transcode.
 
 The full list is in [docs/FEATURES.md](docs/FEATURES.md). GStream is developed by StrongeGurke. It was built on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
-not been tested yet, and neither have HDR displays. Live TV was tested with an emulated tuner only. Reports are welcome.
+not been tested yet, and neither have HDR displays and controllers ([what was tested](docs/TESTING.md)). Live TV was tested with an emulated tuner only. Reports are welcome.
 
 ## Shortcuts
 
@@ -115,12 +118,13 @@ not been tested yet, and neither have HDR displays. Live TV was tested with an e
 | `P` | Picture-in-picture | `I` | Statistics |
 | `R` | Repeat a section | `T` | Save the picture |
 | `Ctrl+P` | Menu of the pet | `Ctrl+L` | Lock (with a PIN set) |
+| `Ctrl+Z` | Take back what you said about a title | | |
 
 ## Privacy
 
 GStream talks to your Jellyfin server and, if update checks are on or you install an update, to GitHub. There is no
 telemetry. For rows of popular titles GStream loads lists and posters from Stremio's Cinemeta, which you can turn off under
-**Settings → Requests**; a Seerr server is only contacted if you connect one. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
+**Settings → Discovery**. Your search terms only go there if you allow it in the same place. Suggestions are worked out on your PC. A Seerr server is only contacted if you connect one. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
 handed to the Discord app on your PC, if you turn it on.
 The pet's assistant is off until you turn it on; then your questions go to the model you chose. **Report a problem**
 opens GitHub, Telegram, Signal or your mail program and sends nothing by itself. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords
@@ -142,6 +146,8 @@ cargo run -p gstream           # development build
 cargo test --workspace
 ./scripts/package.ps1          # installer and zip, after: cargo build --release -p gstream
 ```
+
+The cats aren't in the repository because of their licence, so your own build has Poring alone ([why](docs/PETS.md)).
 
 `package.ps1` needs Python 3 and [Inno Setup 6](https://jrsoftware.org/isinfo.php). How the parts fit together is described in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and

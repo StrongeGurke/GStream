@@ -33,6 +33,7 @@ enum View {
     Stats(Box<Stats>),
     NowPlaying(NowPlaying),
     Find(Box<Find>),
+    Explore(Box<crate::ui::explore::Explore>),
 }
 
 struct Page {
@@ -71,12 +72,15 @@ pub struct Session {
     resolving: Load<(Queue, How)>,
     edits: Vec<Load<()>>,
     pub services: crate::services::Services,
+    catalogue: crate::discover::Catalogue,
+    library_news: bool,
 }
 
 /// Shared services, borrowed per call.
 pub struct Env<'a> {
     pub rt: &'a Rt,
     pub images: &'a mut Images,
+    pub pets: &'a mut crate::ui::sprite::Shelf,
     pub cfg: &'a mut Config,
     pub gpus: &'a [Gpu],
     pub updates: &'a mut crate::update::Updater,
@@ -115,6 +119,8 @@ impl Session {
             resolving: Load::Idle,
             edits: Vec::new(),
             services: Default::default(),
+            catalogue: Default::default(),
+            library_news: false,
         };
         s.go(Route::Home);
         s
@@ -126,7 +132,12 @@ impl Session {
         // The check belongs into settings that may be open already.
         if matches!(
             route,
-            Route::Analyzer | Route::Tor | Route::Discord | Route::Updates | Route::Requests
+            Route::Analyzer
+                | Route::Tor
+                | Route::Discord
+                | Route::Updates
+                | Route::Requests
+                | Route::Discovery
         ) && self
             .pages
             .last()
@@ -140,6 +151,7 @@ impl Session {
             matches!(
                 (&route, &p.view),
                 (Route::Search, View::Search(_))
+                    | (Route::Explore, View::Explore(_))
                     | (Route::Settings, View::Settings(_))
                     | (Route::Stats, View::Stats(_))
                     | (Route::NowPlaying, View::NowPlaying(_))
@@ -273,6 +285,18 @@ impl Session {
                 String::new(),
                 false,
             ),
+            Route::Discovery => (
+                View::Settings(Box::new(Settings::discovery())),
+                tr("Settings").into(),
+                String::new(),
+                false,
+            ),
+            Route::Explore => (
+                View::Explore(Box::default()),
+                tr("Discover").into(),
+                tab,
+                false,
+            ),
             Route::NowPlaying => (
                 View::NowPlaying(NowPlaying::default()),
                 tr("Now playing").into(),
@@ -351,6 +375,7 @@ impl Session {
             }
             Some(View::Stats(_)) => tr("These numbers are worked out on this PC."),
             Some(View::NowPlaying(_)) => tr("The equalizer is here for music."),
+            Some(View::Explore(_)) => tr("A right click on a title tells GStream what you like."),
             Some(View::Find(_)) => tr("Some titles need a moment before they can be played."),
             None => "",
         }
@@ -385,6 +410,7 @@ impl Session {
             client: &self.client,
             rt: env.rt,
             images: env.images,
+            pets: env.pets,
             cfg: env.cfg,
             me: &self.me,
             views: &self.views,
@@ -394,6 +420,7 @@ impl Session {
             epoch: self.epoch,
             updates: env.updates,
             services: &self.services,
+            catalogue: &self.catalogue,
             actions: env.actions,
         }
     }
@@ -405,6 +432,7 @@ impl Session {
         let now = ui.input(|i| i.time);
         self.services
             .tick(&self.client, env.rt, env.cfg, &self.me.id);
+        self.catalogue.tick(&self.client, env.rt, self.epoch);
         if self.shown != page.id {
             self.shown = page.id;
             // Deeper pages come from the right, going back reveals the previous one from the left.
@@ -449,6 +477,7 @@ impl Session {
             View::Stats(v) => v.show(&mut body, cx),
             View::NowPlaying(v) => v.show(&mut body, cx, pb),
             View::Find(v) => v.show(&mut body, cx),
+            View::Explore(v) => v.show(&mut body, cx),
         }
         self.pages.push(page);
     }
@@ -515,6 +544,28 @@ impl Session {
                 How::Now,
             ))
         });
+    }
+
+    /// Goes on with what was watched last, for the menu of the taskbar button.
+    pub fn resume_last(&mut self, rt: &Rt) {
+        let client = self.client.clone();
+        self.resolving = rt.load(async move {
+            let last = client.resume(1).await?.into_iter().next();
+            let queue = match last {
+                Some(item) => resolve::queue(client, item, false).await?,
+                None => Queue::default(),
+            };
+            Ok((queue, How::Now))
+        });
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// True once after the server said that its library changed.
+    pub fn library_changed(&mut self) -> bool {
+        std::mem::take(&mut self.library_news)
     }
 
     pub fn is_resolving(&self) -> bool {
@@ -647,6 +698,7 @@ impl Session {
                 }
             }
             ServerEvent::LibraryChanged => {
+                self.library_news = true;
                 // Library scans send many of these.
                 let delay = (self.refreshed + 30.0 - now).max(2.0);
                 self.refresh_soon(now, delay);

@@ -8,25 +8,29 @@
 - `crates/app`, this PC – `hardware.rs` GPU/decoder detection and profiles, `local.rs` stored data, diagnostics and removal, `system.rs` Windows calls, `config.rs` settings, `secrets.rs` tokens.
 - `crates/app/src/ui` – `island.rs` shape and modes, `dashboard.rs` its panels, `setup.rs` first run, `settings.rs` + `privacy.rs` settings pages.
 - Playback problems: `caps.rs` what libmpv can decode, `recovery.rs` causes and steps, `analyzer.rs` server check, `resolve.rs` queue and version choice.
-- `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
+- Which file plays: `source.rs` (points and reasons, no I/O). Songs without a gap and fading: `playback/ahead.rs`. Tracks: `playback/tracks.rs`. Playback info and its report: `ui/diagnostics.rs`. Menus of the player: `ui/video/menus.rs`. Why: `docs/decisions/0013-sources-and-sound.md`.
+- `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
 - Tor in the app: `tor.rs` setting ↔ `crates/tor`, `ui/tor.rs`. Discord: `presence.rs` texts, templates, privacy (no I/O), `discord.rs` named pipe, `ui/discord.rs`. Both share the card in `ui/status.rs`. Why: `docs/decisions/0006-discord.md`.
 - Updates: `crates/api/src/update.rs` releases, signature, checksum; `crates/app/src/update.rs` steps, helper process, way back; `ui/update.rs` page. Why: `docs/decisions/0007-updates.md`.
 - Trakt: `crates/api/src/trakt.rs` the plugin's endpoints, `ui/trakt.rs` page and rating. The plugin's configuration holds the tokens of all accounts: read it, change only the own entry, never log it.
 - `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
 - Themes: `theme.rs` holds one palette per theme; colors are functions (`theme::text()`), so never cache them in constants.
-- Home and requests: `ui/home.rs` rows, `crates/api/src/for_you.rs` picks from the server, `discover.rs` (app and api) Cinemeta and Seerr, `ui/discover.rs` their cards and the search animation, `ui/requests.rs`. Why: `docs/decisions/0010-discover.md`.
+- Taste: `crates/api/src/taste.rs` (same title or not, opinions, scores, no I/O), `for_you.rs` rows from it, `discovery.rs` rows and opinions in the settings, `ui/taste.rs` menu, undo and settings, `ui/explore.rs` the page with filters. Why: `docs/decisions/0012-taste.md`.
+- What the server has of a title from elsewhere: `discover::Catalogue` and `reach`, through `Cx::held` and `Cx::reach`.
+- Home and requests: `ui/home.rs` rows, `discover.rs` (app and api) Cinemeta and Seerr, `ui/discover.rs` their cards and the search animation, `ui/requests.rs`. Why: `docs/decisions/0010-discover.md`.
 - Whether Gelato and Seerr are there: `services.rs` (api asks, app keeps the answer and decides the hints), `ui/hints.rs` the card. Outside rows and Seerr calls depend on it.
 - Security: `lock.rs` choices and PIN (PBKDF2 in the Credential Manager), `ui/security.rs` page and lock screen, `App::guard` and `App::show_lock` in `app.rs`. Why: `docs/decisions/0009-app-lock.md`.
 - `ui/cute.rs` paws, bones, ears and click effects of Nekora and Biscuit. Long menus use `widgets::search_list`.
-- Pet: `pet.rs` behaviour, `pet/physics.rs` carrying and throwing (no drawing), `ui/critter.rs` and `ui/critter/jelly.rs` drawing, `ui/pet.rs` menu and settings. Assistant: `ai.rs` settings, keys and programs,
+- Pet: `pet.rs` behaviour, `pet/pack.rs` packs and their checks, `pet/physics.rs` carrying and throwing (no drawing), `ui/sprite.rs` textures and drawing, `ui/pet.rs` on screen, `ui/studio.rs` settings. Format: `docs/PETS.md`. Why: `docs/decisions/0011-pets.md`. Assistant: `ai.rs` settings, keys and programs,
   `crates/api/src/ai.rs` HTTP through `net`. Why: `docs/decisions/0008-assistant.md`.
+- Windows: `desktop/calls.rs` commands from other processes, `jump.rs` taskbar menu, `pad.rs` controllers → keys, `toast.rs` notifications, `ui/desktop.rs` settings. Why: `docs/decisions/0014-desktop.md`.
 - Problem reports: `ui/report.rs`, issue form `.github/ISSUE_TEMPLATE/problem.yml`; diagnostics come from `local::report`.
 - Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.
 - Languages: `i18n.rs` with `tr`, `tr_with`, `tr_count` and `mark`, tables in `crates/app/lang/*.json`. The English text is the key. A test fails if a table misses a text, has an unused one or other placeholders.
 - Stupid Mode: `stupid.rs` and `lang/stupid.json` (English key → en, de, fr, es), shown through `widgets::wrapped`, tooltips and toasts. Rename a text and its entry has to follow, a test tells.
 - SyncPlay: joining and two accounts are tested by `two_accounts_watch_together` in `sync.rs` (`test_server.py`).
-- What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Releasing and the signing key: `docs/RELEASING.md`.
+- What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Releasing and the signing key: `docs/RELEASING.md`. Testing by hand: `docs/TESTING.md`.
 
 ## Commands
 - Local GNU toolchain: `. scripts/env.sh` first (Git Bash), then `cargo clippy --workspace --all-targets`, `cargo test --workspace`, `cargo build`.
@@ -47,6 +51,11 @@
 - `test_server.py` also uses port 8097, so `mock_server.py` and `perf.sh` can't run at the same time. `scripts/taskbar.ps1` and `scripts/pick.ps1` look at the taskbar and fill file dialogs.
 
 ## Rules learned the hard way
+- The cats' pictures must not get into Git (`assets/pets/*.gspet` is ignored), see `docs/PETS.md`.
+- A player that took over in a fade has no window: `Playback::load` makes a new one for videos.
+- mpv's own screenshots don't show picture subtitles. Look at the window (`screenshot-to-file … window`).
+- Debug builds don't touch the taskbar menu unless `GSTREAM_JUMP_LIST` is set.
+- Filter what the user hid once per change (`Home::sift`), not per frame.
 - Never create a `reqwest::Client`, socket or mpv URL outside of `net` and `relay`, it would go past Tor. mpv gets only loopback addresses in Tor mode.
 - Draw icons with `symbol::paint`, `label` or `alone`, never as text. Fonts center by line height, not by shape.
 - What goes to Discord passes `presence::compose`, which checks it for private data. Don't send anything else.

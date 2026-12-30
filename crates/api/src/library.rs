@@ -115,6 +115,8 @@ pub struct ItemQuery {
     pub limit: usize,
     pub genre: String,
     pub year: Option<i32>,
+    /// Its first year, for ten of them.
+    pub decade: Option<i32>,
     pub rating: String,
     pub letter: Option<char>,
     pub favorite: bool,
@@ -125,6 +127,7 @@ pub struct ItemQuery {
     /// `Continuing` or `Ended`.
     pub status: &'static str,
     pub min_rating: Option<u8>,
+    pub hd: bool,
     pub uhd: bool,
     pub subtitles: bool,
     /// Three-letter language of the sound.
@@ -150,6 +153,7 @@ impl Default for ItemQuery {
             limit: 100,
             genre: String::new(),
             year: None,
+            decade: None,
             rating: String::new(),
             letter: None,
             favorite: false,
@@ -158,6 +162,7 @@ impl Default for ItemQuery {
             tag: String::new(),
             status: "",
             min_rating: None,
+            hd: false,
             uhd: false,
             subtitles: false,
             language: String::new(),
@@ -197,13 +202,21 @@ impl ItemQuery {
         if let Some(y) = self.year {
             q.push(("years", y.to_string()));
         }
+        if let Some(d) = self.decade {
+            let years: Vec<String> = (d..d + 10).map(|y| y.to_string()).collect();
+            q.push(("years", years.join(",")));
+        }
         if !self.count {
             q.push(("enableTotalRecordCount", "false".into()));
         }
         if let Some(r) = self.min_rating {
             q.push(("minCommunityRating", r.to_string()));
         }
-        for (key, on) in [("is4K", self.uhd), ("hasSubtitles", self.subtitles)] {
+        for (key, on) in [
+            ("isHd", self.hd),
+            ("is4K", self.uhd),
+            ("hasSubtitles", self.subtitles),
+        ] {
             if on {
                 q.push((key, "true".into()));
             }
@@ -293,10 +306,14 @@ impl Client {
 
     /// In the given order; ids that no longer exist are skipped.
     pub async fn items_by_id(&self, ids: &[String]) -> Result<Vec<Item>> {
+        self.items_with(ids, LIST_FIELDS).await
+    }
+
+    pub async fn items_with(&self, ids: &[String], fields: &'static str) -> Result<Vec<Item>> {
         let mut out = Vec::new();
         for chunk in ids.chunks(60) {
             let mut q = self.user_query();
-            q.extend([("ids", chunk.join(",")), ("fields", LIST_FIELDS.into())]);
+            q.extend([("ids", chunk.join(",")), ("fields", fields.into())]);
             let items = self.get::<ItemList>("/Items", &q).await?.items;
             out.extend(
                 chunk

@@ -15,7 +15,7 @@ pub enum Theme {
     Amoled,
     /// Plum black with pink and lavender.
     Nekora,
-    /// Warm browns and caramel, with a dog.
+    /// Warm browns and caramel, with dog ears.
     Biscuit,
 }
 

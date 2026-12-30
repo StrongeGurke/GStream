@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use gstream_api::Client;
 use gstream_api::discover::Title;
 use gstream_api::models::{Item, User, UserData};
+use gstream_api::taste::{Ident, Index, Opinion};
 
 use crate::config::Config;
+use crate::discover::{Held, Reach};
 use crate::images::Images;
 use crate::local::Erase;
 use crate::task::Rt;
@@ -25,6 +27,8 @@ pub enum Route {
     },
     Studio(String, String),
     Search,
+    /// Everything there is to find, with filters.
+    Explore,
     Favorites,
     History,
     Stats,
@@ -48,6 +52,8 @@ pub enum Route {
     },
     /// Settings, at Seerr.
     Requests,
+    /// Settings, at discovery.
+    Discovery,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +123,15 @@ pub enum Action {
     OpenUrl(String),
     /// Lists were edited; the id is of one that was deleted.
     Changed(Option<String>),
+    /// What the user thinks of a title, for suggestions.
+    Say {
+        about: Ident,
+        genres: Vec<String>,
+        opinion: Option<Opinion>,
+    },
+    HideGenre(String, bool),
+    /// Take the last change of these back.
+    Undo,
     ApplyPlayer,
     SwitchAccount(usize),
     AddAccount,
@@ -130,6 +145,8 @@ pub enum Action {
     /// Fresh account data from the server.
     Me(Box<User>),
     CheckUpdates,
+    /// Shows a notification of Windows, to see whether that works.
+    TryNotification,
     /// Look for Gelato and Seerr again.
     CheckServices,
     /// Close and come back as the new version.
@@ -143,6 +160,7 @@ pub struct Cx<'a> {
     pub client: &'a Client,
     pub rt: &'a Rt,
     pub images: &'a mut Images,
+    pub pets: &'a mut crate::ui::sprite::Shelf,
     pub cfg: &'a mut Config,
     pub me: &'a User,
     pub views: &'a [Item],
@@ -155,6 +173,8 @@ pub struct Cx<'a> {
     pub epoch: u64,
     pub updates: &'a mut Updater,
     pub services: &'a crate::services::Services,
+    /// What the server has, for titles from elsewhere. See `Cx::held`.
+    pub catalogue: &'a crate::discover::Catalogue,
     pub actions: &'a mut Vec<Action>,
 }
 
@@ -173,6 +193,16 @@ impl Cx<'_> {
 
     pub fn go(&mut self, r: Route) {
         self.act(Action::Go(r));
+    }
+
+    /// What the server has of a title from elsewhere.
+    pub fn held(&self, ident: &Ident) -> Option<&Held> {
+        self.catalogue.index()?.get(ident)
+    }
+
+    pub fn reach(&self, t: &Title) -> Reach {
+        let index: Option<&Index<Held>> = self.catalogue.index();
+        crate::discover::reach(t, index, self.services.status())
     }
 
     pub fn data_of(&self, item: &Item) -> UserData {

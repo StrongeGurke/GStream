@@ -4,7 +4,9 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::Duration;
 
-use gstream_player::{Equalizer, Event, Fault, LoadRequest, Player, PlayerOptions, TrackKind};
+use gstream_player::{
+    EndReason, Equalizer, Event, Fault, LoadRequest, Player, PlayerOptions, TrackKind,
+};
 
 /// The header holds commas, which separate entries in mpv's lists.
 #[test]
@@ -288,4 +290,120 @@ fn nothing_gets_past_the_proxy() {
         target.accept().is_err(),
         "a connection went around the proxy"
     );
+}
+
+/// Samples of a 16-bit WAV file as one channel.
+fn samples(file: &std::path::Path) -> (u32, Vec<i16>) {
+    let bytes = std::fs::read(file).unwrap();
+    let field = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 16);
+    let channels = usize::from(u16::from_le_bytes([bytes[22], bytes[23]]));
+    let start = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
+    let all: Vec<i16> = bytes[start..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .step_by(channels)
+        .map(|b| i16::from_le_bytes(*b))
+        .collect();
+    (field(24), all)
+}
+
+/// Two tones of two seconds, one behind the other. Both are heard completely, without silence
+/// between them, and the engine says when it went on.
+#[test]
+#[ignore = "needs libmpv-2.dll"]
+fn songs_in_line_follow_without_a_gap() {
+    let file = std::env::temp_dir().join(format!("gstream-{}-gap.wav", std::process::id()));
+    let player = Player::new(None, &PlayerOptions::default(), "GStream/test", || {}).unwrap();
+    player.set("ao", "pcm");
+    player.set("audio-format", "s16");
+    player.set("ao-pcm-file", file.to_str().unwrap());
+    let tone = |hz: u32| LoadRequest {
+        url: format!("av://lavfi:sine=frequency={hz}:duration=2:sample_rate=48000"),
+        audio_only: true,
+        ..Default::default()
+    };
+    player.load(&LoadRequest {
+        paused: true,
+        ..tone(400)
+    });
+    let mut events = Vec::new();
+    let mut wait = |done: fn(&Event) -> bool| {
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(std::time::Instant::now() < end, "{events:?}");
+            match player.poll() {
+                Some(e) => {
+                    let stop = done(&e);
+                    events.push(e);
+                    if stop {
+                        break;
+                    }
+                }
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+    };
+    wait(|e| matches!(e, Event::Loaded));
+    // Lining up something else replaces what was there.
+    player.append(&tone(9000));
+    player.append(&tone(900));
+    player.set_paused(false);
+    wait(|e| matches!(e, Event::Ended(_)));
+    let kinds: Vec<&str> = events
+        .iter()
+        .map(|e| match e {
+            Event::Loaded => "loaded",
+            Event::Advanced { .. } => "advanced",
+            Event::Ended(EndReason::Finished) => "finished",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(kinds, ["loaded", "advanced", "loaded", "finished"]);
+    drop(player);
+    std::thread::sleep(Duration::from_millis(500));
+    let (rate, all) = samples(&file);
+    let _ = std::fs::remove_file(&file);
+    let seconds = all.len() as f64 / f64::from(rate);
+    assert!((seconds - 4.0).abs() < 0.05, "{seconds} s");
+    // The longest silence anywhere, in samples.
+    let mut quiet = (0, 0);
+    for s in &all {
+        quiet.0 = if s.abs() < 8 { quiet.0 + 1 } else { 0 };
+        quiet.1 = quiet.1.max(quiet.0);
+    }
+    assert!(quiet.1 < 200, "{} silent samples in a row", quiet.1);
+}
+
+/// What was taken out of the line again doesn't play.
+#[test]
+#[ignore = "needs libmpv-2.dll"]
+fn a_song_taken_out_of_the_line_stays_out() {
+    let player = Player::new(None, &PlayerOptions::default(), "GStream/test", || {}).unwrap();
+    player.set("ao", "null");
+    let tone = LoadRequest {
+        url: "av://lavfi:sine=duration=1".into(),
+        audio_only: true,
+        ..Default::default()
+    };
+    player.load(&tone);
+    player.append(&tone);
+    player.forget_next();
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    let mut loaded = 0;
+    loop {
+        assert!(std::time::Instant::now() < end);
+        match player.poll() {
+            Some(Event::Loaded) => loaded += 1,
+            Some(Event::Ended(r)) => {
+                assert_eq!((loaded, r), (1, EndReason::Finished));
+                break;
+            }
+            Some(Event::Advanced { .. }) => panic!("went on"),
+            _ => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(player.poll(), None);
 }

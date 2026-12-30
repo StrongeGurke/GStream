@@ -32,6 +32,15 @@ TITLES = {
 }
 
 
+# What only Seerr knows: some asked for already, one that the server has.
+WISHES = [
+    {"name": "Wish on its Way", "year": 2024, "tmdb": 9000010, "status": 3, "genres": [18]},
+    {"name": "Wish Requested", "year": 2025, "tmdb": 9000011, "status": 2, "genres": [35]},
+    {"name": "Wish Nobody Made", "year": 2023, "tmdb": 9000012, "genres": [27]},
+    {"name": "H264 AAC", "year": 2001, "tmdb": 9000013, "genres": [18]},
+]
+
+
 def meta(ident):
     title = TITLES[ident]
     return {"id": ident, "type": "movie", "name": title["name"], "imdb_id": ident, "_tmdbId": str(title["tmdb"]),
@@ -70,7 +79,7 @@ class Addon(Handler):
 
 def listed(ident, title, status=None):
     entry = {"id": title["tmdb"], "mediaType": "movie", "title": title["name"], "releaseDate": f"{title['year']}-03-01",
-             "overview": "From the stand-in for Seerr.", "voteAverage": 7.4}
+             "overview": "From the stand-in for Seerr.", "voteAverage": 7.4, "genreIds": title.get("genres", [18])}
     if status:
         entry["mediaInfo"] = {"status": status}
     return entry
@@ -89,7 +98,14 @@ class Seerr(Handler):
             return self.data({"message": "not signed in"}, 403)
         if path == "/auth/me":
             return self.data({"id": 1})
-        everything = [listed(i, x) for i, x in TITLES.items()]
+        everything = [listed(i, x) for i, x in TITLES.items()] + [listed("", x, x.get("status")) for x in WISHES]
+        if path == "/request":
+            # Like the real one: only numbers, and one that was declined.
+            asked = [{"type": "movie", "status": 2, "media": {"tmdbId": x["tmdb"], "status": x["status"]}} for x in WISHES if x.get("status")]
+            return self.data({"results": asked + [{"type": "movie", "status": 3, "media": {"tmdbId": 9000001}}]})
+        if path.startswith("/movie/"):
+            found = [e for e in everything if str(e["id"]) == path.split("/")[-1]]
+            return self.data(found[0]) if found else self.data({"message": "not found"}, 404)
         if path == "/search":
             term = urllib.parse.unquote(dict(p.split("=", 1) for p in url.query.split("&"))["query"]).lower()
             extra = listed("", {"tmdb": 9000003, "name": "Gelato Unknown", "year": 2020}, 2)
@@ -146,7 +162,22 @@ def setup(tok):
                   RecommendedRemoteTitles=False, PersonRemoteTitles=False)
     t.call("POST", path, config, tok)
     t.call("POST", "/Library/Refresh", None, tok)
+    taste(tok)
     print("Gelato is set up", flush=True)
+
+
+def taste(tok):
+    """Genres, people and ratings for the films, and a history for admin, so that suggestions have something to go by."""
+    me = t.call("GET", "/Users/Me", token=tok)["Id"]
+    films = t.call("GET", "/Items?recursive=true&includeItemTypes=Movie&sortBy=SortName", token=tok)["Items"]
+    kinds = [["Drama", "Crime"], ["Comedy"], ["Horror", "Thriller"], ["Drama", "Romance"]]
+    for n, film in enumerate(f for f in films if not f["Name"].startswith("Gelato")):
+        item = t.call("GET", f"/Items/{film['Id']}?userId={me}", token=tok)
+        people = [{"Name": f"Actor {n % 3}", "Type": "Actor", "Role": "x"}, {"Name": f"Director {n % 5}", "Type": "Director"}]
+        item.update(Genres=kinds[n % 4], People=people, CommunityRating=6 + n % 4)
+        t.call("POST", f"/Items/{film['Id']}", item, tok)
+        if n % 4 == 0 and n < 16:
+            t.call("POST", f"/UserPlayedItems/{film['Id']}?userId={me}", None, tok)
 
 
 def main():

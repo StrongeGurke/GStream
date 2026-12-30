@@ -1,23 +1,29 @@
 //! Everything between "play this queue" and the media engine: stream negotiation, track
-//! mapping, progress reports, segments and queue handling.
+//! mapping, progress reports, segments and queue handling. `tracks` has sound and subtitle tracks,
+//! `ahead` what makes one song follow the other without a gap.
+
+mod ahead;
+mod tracks;
+
+pub use ahead::{LONGEST as LONGEST_FADE, can_fade};
+pub use tracks::subtitle_name;
 
 use crate::i18n::{tr, tr_with};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use gstream_api::models::{Item, Kind, Lyrics, MediaStream, Segment};
+use gstream_api::models::{Item, Kind, Lyrics, Segment};
 use gstream_api::models::{MediaSource, UserPolicy};
 use gstream_api::{
     Client, Conversion, Error, PlayMethod, PlaybackReport, PlaybackRequest, Stream, from_ticks,
 };
 use gstream_player::host::HostWindow;
-use gstream_player::{
-    EndReason, Event, Fault, LoadRequest, Player, PlayerOptions, State, Track, TrackKind,
-};
+use gstream_player::{EndReason, Event, Fault, LoadRequest, Player, PlayerOptions, State};
 
 use crate::config::{Config, SkipMode};
 use crate::recovery::{Assistant, Cause, Failure, Situation, Step};
 use crate::resolve::Queue;
+use crate::source::Verdict;
 use crate::task::{Load, Rt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +50,10 @@ pub struct Current {
     pub detail: Load<Item>,
     pub segments: Load<Vec<Segment>>,
     pub lyrics: Load<Lyrics>,
+    /// How the files of the title compare, if it has several.
+    pub verdict: Verdict,
+    /// The user picked this file.
+    pub picked: bool,
     /// Loaded into the engine, not just negotiating.
     pub loaded: bool,
     started: bool,
@@ -108,7 +118,11 @@ pub struct Playback {
     unshuffled: Option<Vec<Item>>,
     pub repeat: Repeat,
     pub current: Option<Current>,
-    opening: Load<Stream>,
+    opening: Load<(Stream, Verdict)>,
+    /// Preferences of the user's Jellyfin profile: language of sound and of subtitles.
+    pub languages: (String, String),
+    /// Best speed of the last title from this server, in bits per second.
+    measured: Option<f64>,
     /// The engine was given the file again while handling its events.
     restarted: bool,
     /// There is no way to the server right now; goes on at `Current::start` once there is.
@@ -132,6 +146,7 @@ pub struct Playback {
     more: Load<Vec<Item>>,
     more_for: String,
     picture: Load<()>,
+    ahead: ahead::Ahead,
     /// Series and language of the second subtitles.
     second_language: Option<(String, String)>,
     /// Entry id in a SyncPlay group.
@@ -163,6 +178,8 @@ impl Playback {
             repeat: Repeat::Off,
             current: None,
             opening: Load::Idle,
+            languages: Default::default(),
+            measured: None,
             restarted: false,
             waiting: false,
             loading_since: None,
@@ -178,6 +195,7 @@ impl Playback {
             more: Load::Idle,
             more_for: String::new(),
             picture: Load::Idle,
+            ahead: Default::default(),
             second_language: None,
             playlist_item: None,
             group: None,
@@ -232,6 +250,7 @@ impl Playback {
             return;
         };
         self.report_stop(client);
+        self.leave_ahead();
         self.index = index;
         for (name, value) in [
             ("ab-loop-a", "no"),
@@ -240,6 +259,17 @@ impl Playback {
         ] {
             self.set_property(name, value);
         }
+        let mut c = self.current_for(client, &item, start);
+        if let Some(id) = &item.picked {
+            c.stream.source.id.clone_from(id);
+            c.picked = true;
+        }
+        self.current = Some(c);
+        self.negotiate(client, cfg, start);
+    }
+
+    /// An entry of the queue with everything about it on its way.
+    fn current_for(&self, client: &Client, item: &Item, start: f64) -> Current {
         let mut c = Current {
             start,
             ..Default::default()
@@ -253,13 +283,8 @@ impl Playback {
             let (cl, id) = (client.clone(), item.id.clone());
             c.segments = self.rt.load(async move { cl.segments(&id).await });
         }
-        // The detail page puts the version the user picked first.
-        if let [first, _, ..] = &item.media_sources[..] {
-            c.stream.source.id.clone_from(&first.id);
-        }
-        c.item = item;
-        self.current = Some(c);
-        self.negotiate(client, cfg, start);
+        c.item = item.clone();
+        c
     }
 
     /// Conversion the user wants and may use. Picking a lower quality is asking for it.
@@ -313,6 +338,18 @@ impl Playback {
             policy,
             ..Default::default()
         };
+        let mut about = crate::source::Situation {
+            choosing: cfg.choosing.clone(),
+            adapter: cfg.player.adapter.clone(),
+            hdr: cfg.player.hdr,
+            stereo: cfg.player.stereo,
+            sound: self.languages.0.clone(),
+            subtitles: self.languages.1.clone(),
+            policy: request.policy.clone(),
+            limit: max_bitrate,
+            measured: self.measured,
+            ..Default::default()
+        };
         let client = client.clone();
         self.state = State {
             buffering: true,
@@ -326,7 +363,22 @@ impl Playback {
             request.capabilities = tokio::task::spawn_blocking(crate::caps::capabilities)
                 .await
                 .unwrap_or_default();
-            client.open_stream(&request).await
+            let info = client.playback_info(&request, true).await?;
+            let mut verdict = Verdict::default();
+            if !request.audio && info.media_sources.len() > 1 {
+                about.able = request.capabilities.clone();
+                about.hardware = tokio::task::spawn_blocking(crate::hardware::recent)
+                    .await
+                    .ok();
+                verdict = crate::source::rank(&info.media_sources, &about);
+                // What was picked by hand, or plays already, stays.
+                if request.source.is_none() && about.choosing.automatic {
+                    let best = verdict.ranked.first().filter(|j| !j.refused);
+                    request.source = best.map(|j| j.id.clone());
+                }
+            }
+            let stream = client.pick_stream(&request, info).map_err(Error::Refused)?;
+            Ok((stream, verdict))
         });
     }
 
@@ -338,6 +390,19 @@ impl Playback {
             && let Some(id) = source
         {
             c.stream.source.id = id;
+            c.picked = true;
+            (c.audio, c.sub, c.started) = (None, None, false);
+        }
+        self.negotiate(client, cfg, position);
+    }
+
+    /// Leaves the choice between the files to GStream again.
+    pub fn choose_version(&mut self, client: &Client, cfg: &Config) {
+        let position = self.state.position;
+        self.report_stop(client);
+        if let Some(c) = &mut self.current {
+            c.stream.source.id.clear();
+            c.picked = false;
             (c.audio, c.sub, c.started) = (None, None, false);
         }
         self.negotiate(client, cfg, position);
@@ -346,6 +411,8 @@ impl Playback {
     /// The network route has changed. The engine ends, and with it every connection it had; then
     /// playback goes on at the same position, or waits until there is a way again.
     pub fn rerouted(&mut self, client: &Client, cfg: &Config) {
+        self.ahead = Default::default();
+        self.measured = None;
         self.player = None;
         self.host = None;
         let Some(c) = &mut self.current else { return };
@@ -383,6 +450,7 @@ impl Playback {
         if let Some(p) = &self.player {
             p.stop();
         }
+        self.leave_ahead();
         if let Some(h) = &mut self.host {
             h.set_visible(false);
         }
@@ -412,6 +480,10 @@ impl Playback {
 
     fn load(&mut self, client: &Client, cfg: &Config, stream: Stream) {
         let options = self.options(cfg);
+        // A player that was made for a song has no window.
+        if self.host.is_none() && self.is_video() {
+            self.player = None;
+        }
         if self.player.is_none() {
             self.host = HostWindow::new(self.hwnd);
             let ctx = self.rt.ctx.clone();
@@ -469,7 +541,7 @@ impl Playback {
         let first = c
             .audio
             .filter(|_| stream.method == PlayMethod::DirectPlay && !stream.live)
-            .and_then(|a| nth_embedded(&stream.source.media_streams, "Audio", a));
+            .and_then(|a| tracks::nth_embedded(&stream.source.media_streams, "Audio", a));
         c.opened_with = first.and(c.audio);
         self.loading_since = Some(Instant::now());
         let (url, proxy) = crate::tor::media(&self.rt, client, &stream.url);
@@ -513,7 +585,18 @@ impl Playback {
 
     pub fn tick(&mut self, client: &Client, cfg: &mut Config) -> Vec<Notice> {
         match self.opening.take() {
-            Some(Ok(stream)) => self.load(client, cfg, stream),
+            Some(Ok((stream, verdict))) => {
+                if let Some(c) = &mut self.current
+                    && !verdict.ranked.is_empty()
+                {
+                    if let Some(j) = verdict.of(&stream.source.id) {
+                        let of = verdict.ranked.len();
+                        log::info!("chose one of {of} versions with {} points", j.points);
+                    }
+                    c.verdict = verdict;
+                }
+                self.load(client, cfg, stream);
+            }
             // The new route follows, see `rerouted`.
             Some(Err(Error::Blocked | Error::Interrupted)) => {
                 let start = self.current.as_ref().map_or(0.0, |c| c.start);
@@ -536,6 +619,7 @@ impl Playback {
             c.segments.poll();
             c.lyrics.poll();
         }
+        self.measure();
         let mut events = Vec::new();
         if let Some(p) = &self.player {
             while let Some(e) = p.poll() {
@@ -561,6 +645,8 @@ impl Playback {
             }
             match e {
                 Event::Loaded => self.on_loaded(client),
+                Event::Advanced { .. } if self.current.is_none() => {}
+                Event::Advanced { position } => self.advanced(client, cfg, position),
                 // `Stopped` also arrives whenever a new file replaces the old one.
                 Event::Ended(EndReason::Stopped) => {}
                 _ if !self.opening.is_idle() || self.retry_at.is_some() => {}
@@ -577,6 +663,7 @@ impl Playback {
         }
         self.restarted = false;
         self.fall_asleep();
+        self.look_ahead(client, cfg);
         self.keep_playing(client, cfg);
         match self.picture.take() {
             Some(Ok(())) => self
@@ -591,6 +678,32 @@ impl Playback {
         self.auto_skip(cfg);
         self.report(client);
         std::mem::take(&mut self.notices)
+    }
+
+    /// Remembers how fast data came at best while the buffer was filling. A full buffer says
+    /// nothing about the connection.
+    fn measure(&mut self) {
+        let s = &self.state;
+        if s.filling && s.download > 0.0 && s.position > 5.0 {
+            let bits = s.download * 8.0;
+            self.measured = Some(self.measured.map_or(bits, |m| m.max(bits)));
+        }
+    }
+
+    /// Takes over the languages of the user's Jellyfin profile.
+    pub fn know(&mut self, profile: &serde_json::Map<String, serde_json::Value>) {
+        let get = |key: &str| {
+            let value = profile.get(key).and_then(|v| v.as_str());
+            value.unwrap_or_default().to_owned()
+        };
+        self.languages = (
+            get("AudioLanguagePreference"),
+            get("SubtitleLanguagePreference"),
+        );
+    }
+
+    pub fn measured(&self) -> Option<f64> {
+        self.measured
     }
 
     fn fall_asleep(&mut self) {
@@ -711,9 +824,11 @@ impl Playback {
                     .second_language
                     .as_ref()
                     .filter(|(series, _)| *series == c.item.series_id)?;
-                let found = c.stream.source.streams("Subtitle").find(|s| {
-                    s.is_text_subtitle_stream && s.language == *language && Some(s.index) != c.sub
-                });
+                let found = c
+                    .stream
+                    .source
+                    .streams("Subtitle")
+                    .find(|s| s.language == *language && Some(s.index) != c.sub);
                 found.map(|s| s.index)
             })
         });
@@ -1024,7 +1139,7 @@ impl Playback {
 
     pub fn pause_now(&mut self, paused: bool) {
         self.state.paused = paused;
-        if let Some(p) = &self.player {
+        for p in self.player.iter().chain(self.ahead.leaving()) {
             p.set_paused(paused);
         }
     }
@@ -1057,6 +1172,7 @@ impl Playback {
         }
         let to = to.clamp(0.0, (self.duration() - 0.5).max(0.0));
         self.state.position = to;
+        self.end_fade();
         if let Some(p) = &self.player {
             p.seek(to, precise);
         }
@@ -1070,7 +1186,9 @@ impl Playback {
         cfg.volume = volume.clamp(0.0, 150.0);
         self.state.volume = cfg.volume;
         if let Some(p) = &self.player {
-            p.set_volume(cfg.volume);
+            if !self.ahead.fading() {
+                p.set_volume(cfg.volume);
+            }
             if self.state.muted {
                 p.set_muted(false);
             }
@@ -1078,7 +1196,7 @@ impl Playback {
     }
 
     pub fn set_muted(&mut self, muted: bool) {
-        if let Some(p) = &self.player {
+        for p in self.player.iter().chain(self.ahead.leaving()) {
             p.set_muted(muted);
         }
     }
@@ -1116,133 +1234,6 @@ impl Playback {
                     .map_or_else(Default::default, |c| c.assistant.overrides.clone())
                     .apply(&cfg.player),
             );
-        }
-    }
-
-    // --- Tracks ---
-
-    pub fn set_audio(&mut self, client: &Client, cfg: &Config, index: i32) {
-        let Some(c) = &mut self.current else { return };
-        c.audio = Some(index);
-        if c.stream.method == PlayMethod::DirectPlay {
-            self.apply_tracks(client);
-        } else {
-            self.reopen(client, cfg, None);
-        }
-    }
-
-    pub fn set_subtitle(&mut self, client: &Client, cfg: &Config, index: Option<i32>) {
-        let Some(c) = &mut self.current else { return };
-        let burned = |i: Option<i32>| {
-            c.stream
-                .source
-                .media_streams
-                .iter()
-                .any(|s| Some(s.index) == i && s.delivery_method == "Encode")
-        };
-        let reopen = c.stream.method != PlayMethod::DirectPlay && (burned(index) || burned(c.sub));
-        c.sub = index;
-        if reopen {
-            self.reopen(client, cfg, None);
-        } else {
-            self.apply_tracks(client);
-        }
-    }
-
-    /// Subtitles that can be shown at the top at the same time. Pictures can't be moved there.
-    pub fn second_choices(&self) -> Vec<(i32, String)> {
-        let Some(c) = &self.current else {
-            return Vec::new();
-        };
-        c.stream
-            .source
-            .streams("Subtitle")
-            .filter(|s| s.is_text_subtitle_stream)
-            .map(|s| (s.index, s.display_title.clone()))
-            .collect()
-    }
-
-    /// It couldn't be loaded. Everything else, the main subtitle included, stays as it is.
-    fn drop_second_subtitle(&mut self) {
-        log::warn!("the second subtitle couldn't be loaded");
-        if let Some(c) = &mut self.current {
-            c.second_sub = None;
-        }
-        // Or the next episode would try the same language again.
-        self.second_language = None;
-        self.notices.push(Notice::Error(
-            tr("The second subtitle couldn't be loaded and is off.").into(),
-        ));
-    }
-
-    pub fn set_second_subtitle(&mut self, client: &Client, index: Option<i32>) {
-        let (Some(c), Some(p)) = (&mut self.current, &self.player) else {
-            return;
-        };
-        c.second_sub = index;
-        self.second_language = None;
-        let streams = &c.stream.source.media_streams;
-        let Some(sub) = streams
-            .iter()
-            .find(|s| s.kind == "Subtitle" && Some(s.index) == index)
-        else {
-            p.select_second(None);
-            return;
-        };
-        if !c.item.series_id.is_empty() && !sub.language.is_empty() {
-            self.second_language = Some((c.item.series_id.clone(), sub.language.clone()));
-        }
-        let direct = c.stream.method == PlayMethod::DirectPlay && !sub.is_external;
-        match engine_track(streams, &p.state().tracks, "Subtitle", sub.index).filter(|_| direct) {
-            Some(track) => p.select_second(Some(track)),
-            // Next to the file, or left out of a converted stream.
-            None => {
-                let url = client.subtitle_url(&c.item.id, &c.stream.source.id, sub);
-                p.add_second_subtitle(&crate::tor::media(&self.rt, client, &url).0);
-            }
-        }
-    }
-
-    fn apply_tracks(&mut self, client: &Client) {
-        self.pick_tracks(client, true);
-    }
-
-    /// `loaded_before` is false right after opening, when the engine has the audio track already.
-    fn pick_tracks(&mut self, client: &Client, loaded_before: bool) {
-        let (Some(c), Some(p)) = (&self.current, &self.player) else {
-            return;
-        };
-        let streams = &c.stream.source.media_streams;
-        let tracks = p.state().tracks;
-        let direct = c.stream.method == PlayMethod::DirectPlay;
-        if direct
-            && !c.stream.live
-            && let Some(id) = c
-                .audio
-                .filter(|a| loaded_before || Some(*a) != c.opened_with)
-                .and_then(|a| engine_track(streams, &tracks, "Audio", a))
-        {
-            p.select(TrackKind::Audio, Some(id));
-        }
-        if c.is_audio() {
-            return;
-        }
-        let Some(sub) = c.sub.and_then(|i| {
-            streams
-                .iter()
-                .find(|s| s.kind == "Subtitle" && s.index == i)
-        }) else {
-            p.select(TrackKind::Sub, None);
-            return;
-        };
-        if direct && !sub.is_external {
-            p.select(
-                TrackKind::Sub,
-                engine_track(streams, &tracks, "Subtitle", sub.index),
-            );
-        } else if sub.delivery_method != "Encode" {
-            let url = client.subtitle_url(&c.item.id, &c.stream.source.id, sub);
-            p.add_subtitle(&crate::tor::media(&self.rt, client, &url).0);
         }
     }
 
@@ -1342,6 +1333,7 @@ impl Playback {
 
     /// Final report when the app closes.
     pub fn shutdown(&mut self, client: &Client) {
+        self.ahead = Default::default();
         if let Some(r) = self.make_report() {
             let _: Option<Result<(), Error>> = self.rt.finish(client.report_stop(&r));
         }
@@ -1373,33 +1365,6 @@ fn segment_label(kind: &str, cfg: &Config) -> Option<(&'static str, SkipMode)> {
     })
 }
 
-/// Position of a stream among those of its kind inside the file.
-fn nth_embedded(streams: &[MediaStream], kind: &str, index: i32) -> Option<usize> {
-    let mut embedded: Vec<i32> = streams
-        .iter()
-        .filter(|s| s.kind == kind && !s.is_external)
-        .map(|s| s.index)
-        .collect();
-    embedded.sort_unstable();
-    embedded.iter().position(|i| *i == index)
-}
-
-/// Jellyfin numbers all streams of a file, including external subtitles; mpv numbers each kind
-/// on its own. Both keep the file's order, so the n-th embedded stream of a kind is the same.
-fn engine_track(streams: &[MediaStream], tracks: &[Track], kind: &str, index: i32) -> Option<i64> {
-    let nth = nth_embedded(streams, kind, index)?;
-    let kind = if kind == "Audio" {
-        TrackKind::Audio
-    } else {
-        TrackKind::Sub
-    };
-    tracks
-        .iter()
-        .filter(|t| t.kind == kind && !t.external)
-        .nth(nth)
-        .map(|t| t.id)
-}
-
 pub fn shuffle<T>(items: &mut [T]) {
     use std::hash::{BuildHasher, Hasher};
     let seed = std::collections::hash_map::RandomState::new();
@@ -1427,46 +1392,6 @@ fn keep_awake(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn stream(index: i32, kind: &str, external: bool) -> MediaStream {
-        MediaStream {
-            index,
-            kind: kind.into(),
-            is_external: external,
-            ..Default::default()
-        }
-    }
-    fn track(id: i64, kind: TrackKind, external: bool) -> Track {
-        Track {
-            id,
-            kind,
-            external,
-            selected: false,
-        }
-    }
-
-    #[test]
-    fn maps_stream_indices_past_external_subtitles() {
-        // Jellyfin lists external subtitles first, which shifts all other indices.
-        let streams = [
-            stream(0, "Subtitle", true),
-            stream(1, "Video", false),
-            stream(2, "Audio", false),
-            stream(3, "Audio", false),
-            stream(4, "Subtitle", false),
-        ];
-        let tracks = [
-            track(1, TrackKind::Video, false),
-            track(1, TrackKind::Audio, false),
-            track(2, TrackKind::Audio, false),
-            track(1, TrackKind::Sub, false),
-            track(2, TrackKind::Sub, true),
-        ];
-        assert_eq!(engine_track(&streams, &tracks, "Audio", 3), Some(2));
-        assert_eq!(engine_track(&streams, &tracks, "Subtitle", 4), Some(1));
-        assert_eq!(engine_track(&streams, &tracks, "Subtitle", 0), None);
-        assert_eq!(engine_track(&streams, &[], "Audio", 2), None);
-    }
 
     #[test]
     fn shuffle_keeps_all_items() {
@@ -1510,7 +1435,9 @@ mod tests {
         let mut report = Vec::new();
         // Pick a few with e.g. TITLES="Bad audio".
         let only = std::env::var("TITLES").unwrap_or_default();
-        for item in items.into_iter().filter(|i| i.name.contains(&only)) {
+        // Those of `test_gelato.py` have rules of their own, one never has anything to play.
+        let ours = |i: &Item| i.name.contains(&only) && !i.name.starts_with("Gelato");
+        for item in items.into_iter().filter(ours) {
             let mut pb = Playback::new(rt.clone(), std::ptr::null_mut());
             pb.policy = policy.clone();
             let name = item.name.clone();

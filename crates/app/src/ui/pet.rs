@@ -1,41 +1,23 @@
-//! The companion on screen: its menu and its settings page. `critter` draws it.
+//! The companion on screen: how it is carried, stroked and spoken to, and its menu. `sprite` draws
+//! it, `studio` has its settings.
 
 use eframe::egui::{
-    self, Context, CursorIcon, Id, Key, Modifiers, Order, Rect, RichText, Role, Sense, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    self, Context, CursorIcon, Id, Key, Modifiers, Order, Painter, Pos2, Rect, RichText, Role,
+    Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 
-use super::critter::{Pose, draw, look};
-use super::settings::{row, select, switch};
+use super::sprite::{self, Place, Shelf};
 use super::widgets::{self as w, pill};
-use crate::ai::{AiConfig, Kind, PRESETS};
+use super::{cute, symbol};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_with};
+use crate::pet::pack::{self, Manifest, Pack, Side};
 use crate::pet::physics::Physics;
-use crate::pet::{Accessory, Brain, Coat, Eyes, Mood, Personality, PetConfig, Species, World};
+use crate::pet::{Brain, Choice, Mood, PetConfig, World};
 use crate::playback::Playback;
-use crate::task::Load;
-use crate::theme::{self, regular, semibold};
-
-/// The pet as it sits, for the settings. It looks after the pointer.
-fn portrait(ui: &mut Ui, cfg: &PetConfig, side: f32) {
-    let (rect, r) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
-    let pose = Pose::still(Mood::Rest, gaze(ui.ctx(), rect));
-    draw(ui.painter(), rect, look(cfg, theme::current()), pose);
-    r.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("How your pet looks")));
-}
-
-/// Where the pointer is, seen from the pet, each way -1 to 1.
-fn gaze(ctx: &Context, rect: Rect) -> Vec2 {
-    ctx.input(|i| i.pointer.hover_pos())
-        .map_or(Vec2::ZERO, |m| {
-            let d = (m - rect.center()) / 120.0;
-            vec2(d.x.clamp(-1.0, 1.0), d.y.clamp(-1.0, 1.0))
-        })
-}
-
-// --- On screen ---
+use crate::task::{Load, Rt};
+use crate::theme::{self, alpha, regular, semibold};
 
 /// What the menu knows about the page that is open.
 pub struct Scene<'a> {
@@ -49,14 +31,34 @@ pub struct Scene<'a> {
 #[derive(Default)]
 pub struct Companion {
     brain: Brain,
+    /// Which pet the brain belongs to.
+    who: Choice,
+    clock: Clock,
     open: bool,
     /// Where a walk has it right now.
     x: Option<(f32, f32)>,
     physics: Physics,
     stroke: Stroking,
+    /// Something happened that it reacts to.
+    news: Option<Mood>,
     question: String,
     answer: Load<String>,
     said: Option<Result<String, String>>,
+}
+
+/// Time that runs as fast as the animations should.
+#[derive(Default)]
+pub struct Clock {
+    real: f64,
+    pub now: f64,
+}
+
+impl Clock {
+    pub fn tick(&mut self, real: f64, percent: u32) -> f64 {
+        self.now += (real - self.real).max(0.0) * f64::from(percent) / 100.0;
+        self.real = real;
+        self.now
+    }
 }
 
 /// Notices the pointer going to and fro over the pet.
@@ -109,6 +111,11 @@ impl Companion {
         }
     }
 
+    /// Something in the app is worth a reaction, for as long as nobody plays with it.
+    pub fn react(&mut self, mood: Mood) {
+        self.news = Some(mood);
+    }
+
     pub fn show(&mut self, ctx: &Context, cx: &mut Cx, pb: &mut Playback, scene: &Scene) {
         let cfg = cx.cfg.pet.clone();
         if !cfg.enabled {
@@ -117,61 +124,119 @@ impl Companion {
         if let Some(answer) = self.answer.take() {
             self.said = Some(answer.map_err(|e| crate::i18n::error(&e)));
         }
-        let now = ctx.input(|i| i.time);
-        let still = cx.cfg.reduce_motion || !cfg.animate;
-        let side = 86.0 * cfg.size as f32 / 100.0;
-        let free = (scene.area.size() - Vec2::splat(side)).max(Vec2::ZERO);
-        let world = World {
-            music: pb.is_audio() && !pb.state.paused,
-            moving: !still && ctx.input(|i| i.viewport().focused) != Some(false),
+        let packs = cx.pets.packs(cx.rt);
+        let Some((pack, pet)) = cfg.find(&packs, theme::current()) else {
+            return;
         };
+        let m = pack.manifest.clone();
+        let who = Choice::new(&m.id, &pet);
+        if self.who.pack != who.pack {
+            self.brain = Brain::default();
+        }
+        self.who = who;
+
+        let now = self.clock.tick(ctx.input(|i| i.time), cfg.speed);
+        let still = cx.cfg.reduce_motion || !cfg.animate;
+        let scale = sprite::scale(ctx, cfg.size);
+        let [left, top, right, bottom] = m.body;
+        let side = (right - left).max(bottom - top) * scale;
+        let free = (scene.area.size() - Vec2::splat(side)).max(Vec2::ZERO);
         // Where it has walked to, forgotten after a restart or a drag.
         let at = self
             .x
             .filter(|(home, _)| *home == cfg.x)
             .map_or(cfg.x, |(_, x)| x);
-        let wait = self.brain.tick(now, at, world, &cfg);
-        let x = match self.brain.mood {
-            Mood::Walk(from, to) => {
-                let x = egui::lerp(from..=to, theme::ease_out(self.brain.progress(now)));
-                self.x = Some((cfg.x, x));
-                x
-            }
-            _ => at,
+        let home = |x: f32| scene.area.min + vec2(free.x * x, free.y * cfg.y);
+        let middle = home(at) + Vec2::splat(side / 2.0);
+        let world = World {
+            music: pb.is_audio() && !pb.state.paused,
+            moving: !still && ctx.input(|i| i.viewport().focused) != Some(false),
+            room: free.x / scale,
+            look: if still || !cfg.follow {
+                Side::Front
+            } else {
+                gaze(ctx, middle, side)
+            },
+            company: if at < 0.5 { Side::Right } else { Side::Left },
         };
-        let home = scene.area.min + vec2(free.x * x, free.y * cfg.y);
-        if !self.physics.moving() {
-            self.physics.rest(home);
+        if let Some(mood) = self.news.take()
+            && matches!(self.brain.mood, Mood::Rest | Mood::Idle | Mood::Sleep)
+        {
+            self.brain.touch(mood, now, &m, world);
         }
-        let pos = if still { home } else { self.physics.pos };
+        let mut wait = self.brain.tick(now, at, world, &m, &cfg);
+        if let Some(x) = self.brain.place(now) {
+            self.x = Some((cfg.x, x));
+        }
+        let x = self
+            .x
+            .filter(|(home, _)| *home == cfg.x)
+            .map_or(cfg.x, |(_, x)| x);
+        if !self.physics.moving() {
+            self.physics.rest(home(x));
+        }
+        let pos = if still { home(x) } else { self.physics.pos };
         let area = egui::Area::new(Id::unique("pet"))
             .order(Order::Foreground)
             .constrain(false)
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 let (rect, r) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
-                let gaze = if still || !cfg.follow {
-                    Vec2::ZERO
-                } else {
-                    gaze(ctx, rect)
-                };
-                let pose = Pose {
-                    mood: self.brain.mood,
-                    t: (now - self.brain.since) as f32,
-                    k: self.brain.progress(now),
-                    gaze,
-                    moving: !still,
+                // Frames reach out of the body, for example a tail.
+                let p = ui.painter().with_clip_rect(ctx.content_rect());
+                let feet = rect.center_bottom();
+                let place = Place {
                     tilt: self.physics.tilt,
-                    pivot: self.physics.grab_point(side).unwrap_or(vec2(0.5, 0.96)),
-                    sway: self.physics.sway,
+                    pivot: self
+                        .physics
+                        .grab_point(side)
+                        .map_or(feet, |g| rect.min + g * side),
                     squash: self.physics.squash,
+                    ..Place::standing(feet, scale)
                 };
-                draw(ui.painter(), rect, look(&cfg, theme::current()), pose);
-                if cx.updates.available().is_some() {
-                    let c = rect.right_top() + vec2(-10.0, 12.0);
-                    ui.painter().circle_filled(c, 7.0, theme::amber());
+                let held = self.brain.mood == Mood::Held;
+                if cfg.shadow && !held {
+                    let r = vec2((right - left) * 0.42, 3.5) * scale;
+                    sprite::ground(&p, feet, r, 1.0);
                 }
-                w::focus_ring(ui.painter(), &r, rect, side / 2.0);
+                if cfg.friend && self.brain.mood == Mood::Play && !still {
+                    let t = self.brain.time(now);
+                    let stage = Stage {
+                        feet,
+                        scale,
+                        side: world.company,
+                        gap: (right - left) * 0.95,
+                    };
+                    if visit(&p, cx.pets, cx.rt, &packs, &m, stage, t) {
+                        wait = Some(wait.map_or(0.08, |w| w.min(0.08)));
+                    }
+                }
+                let (clip, frame) = self.brain.frame(now, &m, !still);
+                let place = Place {
+                    mirrored: clip.mirrored,
+                    ..place
+                };
+                sprite::draw(
+                    &p,
+                    cx.pets,
+                    cx.rt,
+                    (pack, &pet),
+                    (clip.animation, frame),
+                    place,
+                );
+                if cfg.effects {
+                    let t = if still {
+                        0.6
+                    } else {
+                        self.brain.time(now) as f32
+                    };
+                    effects(&p, self.brain.mood, t, feet, side);
+                }
+                if cx.updates.available().is_some() {
+                    let c = rect.right_top() + vec2(-6.0, 6.0);
+                    ui.painter().circle_filled(c, 6.0, theme::amber());
+                }
+                w::focus_ring(ui.painter(), &r, rect, side / 4.0);
                 let label = tr_with("{name}, your pet. Opens its menu.", &[("name", &cfg.name)]);
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                 r.on_hover_cursor(if self.physics.held() {
@@ -181,34 +246,32 @@ impl Companion {
                 })
             });
         let r = area.inner;
-        self.play_with(ctx, cx, &r, scene.area, side, still, now);
+        let stage = Playground {
+            area: scene.area,
+            side,
+            still,
+            now,
+            m: &m,
+            world,
+        };
+        self.play_with(ctx, cx, &r, &stage);
         if self.open {
-            self.menu(ctx, cx, pb, scene, r.rect);
+            self.menu(ctx, cx, pb, scene, r.rect, &stage);
         }
         if ctx.input(|i| i.viewport().visible()) != Some(false) {
             if self.physics.moving() {
                 ctx.request_repaint();
             }
-            match wait {
-                Some(s) if s <= 0.0 => ctx.request_repaint_after_secs(1.0 / 30.0),
-                Some(s) => ctx.request_repaint_after_secs(s as f32),
-                None => {}
+            if let Some(s) = wait {
+                let s = s * 100.0 / f64::from(cfg.speed);
+                ctx.request_repaint_after_secs(s.max(1.0 / 60.0) as f32);
             }
         }
     }
 
     /// Carrying, throwing, stroking and poking.
-    #[allow(clippy::too_many_arguments)]
-    fn play_with(
-        &mut self,
-        ctx: &Context,
-        cx: &mut Cx,
-        r: &egui::Response,
-        area: Rect,
-        side: f32,
-        still: bool,
-        now: f64,
-    ) {
+    fn play_with(&mut self, ctx: &Context, cx: &mut Cx, r: &egui::Response, on: &Playground) {
+        let (area, side, now) = (on.area, on.side, on.now);
         let free = (area.size() - Vec2::splat(side)).max(Vec2::ZERO);
         let pointer = ctx.input(|i| i.pointer.latest_pos());
         let dt = ctx.input(|i| i.stable_dt);
@@ -219,18 +282,18 @@ impl Companion {
             self.physics.pick_up(p);
             // Ends a walk.
             self.x = None;
-            self.brain.touch(Mood::Held, now);
+            self.brain.touch(Mood::Held, now, on.m, on.world);
         }
         if r.drag_stopped() && self.physics.held() {
             let dizzy = self.physics.drop_it();
-            self.brain
-                .touch(if dizzy { Mood::Dizzy } else { Mood::Jump }, now);
+            let mood = if dizzy { Mood::Dizzy } else { Mood::Jump };
+            self.brain.touch(mood, now, on.m, on.world);
         }
         let carried = self.physics.moving();
         self.physics.step(dt, pointer, area, side);
         if carried && free.x > 0.0 && free.y > 0.0 {
             // Without motion it simply follows the hand.
-            if still && !self.physics.held() {
+            if on.still && !self.physics.held() {
                 self.physics.rest(self.physics.pos);
             }
             let at = (self.physics.pos - area.min) / free;
@@ -245,24 +308,32 @@ impl Companion {
             && let Some(p) = pointer
             && self.stroke.feel(p.x, now)
         {
-            self.brain.touch(Mood::Happy, now);
+            self.brain.touch(Mood::Happy, now, on.m, on.world);
             self.physics.poke(side);
         }
         let wheel = r.hovered() && ctx.input(|i| i.smooth_scroll_delta().y.abs()) > 4.0;
         if r.double_clicked() || (wheel && self.brain.mood != Mood::Trick) {
             self.open = false;
-            self.brain.touch(Mood::Trick, now);
+            self.brain.touch(Mood::Trick, now, on.m, on.world);
             ctx.request_repaint();
         } else if r.clicked() {
             self.open = !self.open;
-            self.brain.touch(Mood::Happy, now);
+            self.brain.touch(Mood::Happy, now, on.m, on.world);
             self.physics
                 .poke(r.rect.center().x - pointer.map_or(0.0, |p| p.x));
             ctx.request_repaint();
         }
     }
 
-    fn menu(&mut self, ctx: &Context, cx: &mut Cx, pb: &mut Playback, scene: &Scene, pet: Rect) {
+    fn menu(
+        &mut self,
+        ctx: &Context,
+        cx: &mut Cx,
+        pb: &mut Playback,
+        scene: &Scene,
+        pet: Rect,
+        on: &Playground,
+    ) {
         let width = 312.0_f32.min(scene.area.width() - 20.0);
         let left = pet.left() < scene.area.center().x;
         let x = if left {
@@ -276,7 +347,6 @@ impl Companion {
         } else {
             (pet.top() - 6.0, egui::Align2::LEFT_BOTTOM)
         };
-        let now = ctx.input(|i| i.time);
         let height = (scene.area.height() - pet.height() - 40.0).clamp(160.0, 520.0);
         let shown = egui::Area::new(Id::unique("pet-menu"))
             .order(Order::Foreground)
@@ -290,7 +360,7 @@ impl Companion {
                         egui::ScrollArea::vertical()
                             .max_height(height)
                             .min_scrolled_height(height)
-                            .show(ui, |ui| self.content(ui, cx, pb, scene, now));
+                            .show(ui, |ui| self.content(ui, cx, pb, scene, on));
                     });
             });
         let outside = ctx.input(|i| {
@@ -304,7 +374,15 @@ impl Companion {
         }
     }
 
-    fn content(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, scene: &Scene, now: f64) {
+    fn content(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        pb: &mut Playback,
+        scene: &Scene,
+        on: &Playground,
+    ) {
+        let now = on.now;
         let name = cx.cfg.pet.name.clone();
         ui.label(RichText::new(&name).font(semibold(18.0)));
         let time = chrono::Local::now().format("%H:%M").to_string();
@@ -329,23 +407,18 @@ impl Companion {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             if pill(ui, icon::HEART, tr("Stroke"), true).clicked() {
-                self.brain.touch(Mood::Happy, now);
+                self.brain.touch(Mood::Happy, now, on.m, on.world);
             }
-            let treat = match cx.cfg.pet.species.of(theme::current()) {
-                Species::Dog => icon::BONE,
-                Species::Jelly => icon::SPARKLE,
-                _ => icon::FISH,
-            };
-            if pill(ui, treat, tr("Treat"), false).clicked() {
-                self.brain.touch(Mood::Eat, now);
+            if pill(ui, icon::FISH, tr("Treat"), false).clicked() {
+                self.brain.touch(Mood::Eat, now, on.m, on.world);
             }
             for (glyph, label, mood) in [
-                (icon::BASKETBALL, tr("Play ball"), Mood::Play),
+                (icon::PAW_PRINT, tr("Play together"), Mood::Play),
                 (icon::ARROW_FAT_UP, tr("Jump"), Mood::Jump),
                 (icon::HAND_WAVING, tr("Wave"), Mood::Wave),
             ] {
                 if pill(ui, glyph, label, false).clicked() {
-                    self.brain.touch(mood, now);
+                    self.brain.touch(mood, now, on.m, on.world);
                 }
             }
             if pb.current.is_some() {
@@ -366,7 +439,7 @@ impl Companion {
             (icon::MAGNIFYING_GLASS, tr("Search"), Route::Search),
             (icon::HEART_STRAIGHT, tr("Favorites"), Route::Favorites),
             (icon::ARROW_CIRCLE_UP, tr("Updates"), Route::Updates),
-            (icon::CAT, tr("Customize"), Route::Companion),
+            (icon::CAT, tr("Pet Studio"), Route::Companion),
         ] {
             if w::entry(ui, glyph, label) {
                 go = Some(Action::Go(route));
@@ -446,250 +519,117 @@ fn context(page: &str, pb: &Playback) -> String {
     out
 }
 
-// --- Settings ---
-
-#[derive(Default)]
-pub struct Page {
-    /// Typed but not stored yet.
-    key: String,
-    /// The address it was typed for.
-    key_for: String,
+/// Where the pet can be played with right now.
+struct Playground<'a> {
+    area: Rect,
+    side: f32,
+    still: bool,
+    now: f64,
+    m: &'a Manifest,
+    world: World,
 }
 
-impl Page {
-    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let pet = &mut cx.cfg.pet;
-        switch(
-            ui,
-            tr("Pet"),
-            tr(
-                "A small animal on the screen. Click it or press Ctrl+P for shortcuts and status. Carry, throw, stroke and double-click it.",
-            ),
-            &mut pet.enabled,
-        );
-        if pet.enabled {
-            ui.vertical_centered(|ui| portrait(ui, pet, 150.0));
-            row(ui, tr("Name"), "", |ui| {
-                w::input(ui, "pet-name", &mut pet.name, tr("Name"), false, 180.0);
-            });
-            pet.name = pet.name.chars().take(24).collect();
-            select(
-                ui,
-                tr("Animal"),
-                "",
-                &mut pet.species,
-                &[
-                    (tr("Theme's choice"), Species::Theme),
-                    (tr("Jellyfish"), Species::Jelly),
-                    (tr("Cat"), Species::Cat),
-                    (tr("Bunny"), Species::Bunny),
-                    (tr("Dog"), Species::Dog),
-                    (tr("Fox"), Species::Fox),
-                    (tr("Panda"), Species::Panda),
-                ],
-            );
-            select(
-                ui,
-                tr("Character"),
-                tr("How often it gets up to something."),
-                &mut pet.personality,
-                &[
-                    (tr("Calm"), Personality::Calm),
-                    (tr("Curious"), Personality::Curious),
-                    (tr("Playful"), Personality::Playful),
-                ],
-            );
-            select(
-                ui,
-                tr("Coat"),
-                "",
-                &mut pet.coat,
-                &[
-                    (tr("Theme's choice"), Coat::Theme),
-                    (tr("Black and white"), Coat::Tuxedo),
-                    (tr("White"), Coat::Snow),
-                    (tr("Ginger"), Coat::Ginger),
-                    (tr("Gray"), Coat::Gray),
-                    (tr("Midnight"), Coat::Midnight),
-                    (tr("Sakura pink"), Coat::Sakura),
-                    (tr("Calico"), Coat::Calico),
-                    (tr("Siamese"), Coat::Siamese),
-                ],
-            );
-            select(
-                ui,
-                tr("Eyes"),
-                "",
-                &mut pet.eyes,
-                &[
-                    (tr("Theme's choice"), Eyes::Theme),
-                    (tr("Green"), Eyes::Green),
-                    (tr("Amber"), Eyes::Amber),
-                    (tr("Blue"), Eyes::Blue),
-                    (tr("Pink"), Eyes::Pink),
-                    (tr("Lilac"), Eyes::Lilac),
-                ],
-            );
-            select(
-                ui,
-                tr("Accessory"),
-                "",
-                &mut pet.accessory,
-                &[
-                    (tr("Theme's choice"), Accessory::Theme),
-                    (tr("Nothing"), Accessory::None),
-                    (tr("Collar"), Accessory::Collar),
-                    (tr("Bow"), Accessory::Bow),
-                    (tr("Glasses"), Accessory::Glasses),
-                    (tr("Crown"), Accessory::Crown),
-                    (tr("Scarf"), Accessory::Scarf),
-                    (tr("Flower"), Accessory::Flower),
-                    (tr("Headphones"), Accessory::Headphones),
-                    (tr("Party hat"), Accessory::PartyHat),
-                ],
-            );
-            select(
-                ui,
-                tr("Size"),
-                "",
-                &mut pet.size,
-                &[
-                    (tr("Small"), 70),
-                    (tr("Normal"), 100),
-                    (tr("Large"), 130),
-                    (tr("Huge"), 170),
-                ],
-            );
-            row(ui, tr("Position"), tr("Drag the pet to move it."), |ui| {
-                if pill(ui, icon::ARROW_COUNTER_CLOCKWISE, tr("Reset"), false).clicked() {
-                    let d = PetConfig::default();
-                    (pet.x, pet.y) = (d.x, d.y);
-                }
-            });
-            switch(
-                ui,
-                tr("Animations"),
-                tr("Also off while “Reduce motion” is on."),
-                &mut pet.animate,
-            );
-            switch(ui, tr("Looks after the pointer"), "", &mut pet.follow);
-            switch(ui, tr("Shadow"), "", &mut pet.shadow);
-            switch(ui, tr("Walks around"), "", &mut pet.wander);
-            switch(ui, tr("Takes naps"), "", &mut pet.naps);
-            switch(ui, tr("Dances to music"), "", &mut pet.react);
-            switch(ui, tr("Gives tips"), "", &mut pet.tips);
-            switch(ui, tr("Stays during videos"), "", &mut pet.during_video);
-        }
-        self.assistant(ui, &mut cx.cfg.ai);
+/// The side it turns to for the pointer. Close by it looks at the viewer.
+fn gaze(ctx: &Context, middle: Pos2, side: f32) -> Side {
+    match ctx.input(|i| i.pointer.hover_pos()) {
+        Some(p) if (p.x - middle.x).abs() < side * 1.2 => Side::Front,
+        Some(p) if p.x < middle.x => Side::Left,
+        Some(_) => Side::Right,
+        None => Side::Front,
     }
+}
 
-    fn assistant(&mut self, ui: &mut Ui, ai: &mut AiConfig) {
-        ui.add_space(10.0);
-        ui.label(RichText::new(tr("Assistant (optional)")).font(semibold(16.0)));
-        switch(
-            ui,
-            tr("Let the pet answer questions"),
-            tr(
-                "Off by default. When on, what you type goes to the model you choose below, and only then.",
-            ),
-            &mut ai.enabled,
-        );
-        if !ai.enabled {
-            return;
-        }
-        select(
-            ui,
-            tr("Connect with"),
-            "",
-            &mut ai.kind,
-            &[
-                (tr("A server (local or online)"), Kind::Server),
-                (tr("A program on this PC"), Kind::Program),
-            ],
-        );
-        let field = |ui: &mut Ui, id: &str, title: &str, hint: &str, value: &mut String| {
-            row(ui, title, hint, |ui| {
-                w::input(ui, id, value, title, false, 260.0);
-            });
-        };
-        match ai.kind {
-            Kind::Server => {
-                row(
-                    ui,
-                    tr("Start from"),
-                    tr("Local servers that speak the OpenAI protocol."),
-                    |ui| {
-                        for (name, url) in PRESETS.iter().rev() {
-                            if w::chip(ui, name, ai.url == *url).clicked() {
-                                ai.url = (*url).into();
-                            }
-                        }
-                    },
-                );
-                field(
-                    ui,
-                    "ai-url",
-                    tr("Address"),
-                    tr("Ends before /chat/completions. Online services need https://."),
-                    &mut ai.url,
-                );
-                field(ui, "ai-model", tr("Model"), "", &mut ai.model);
-                if self.key_for != ai.url {
-                    self.key.clear();
-                    self.key_for.clone_from(&ai.url);
+struct Stage {
+    feet: Pos2,
+    scale: f32,
+    side: Side,
+    /// Distance from the pet, in pixels of its pictures.
+    gap: f32,
+}
+
+/// Poring hops along for as long as they play. False if there is nobody to come.
+fn visit(
+    p: &Painter,
+    shelf: &mut Shelf,
+    rt: &Rt,
+    packs: &[Pack],
+    host: &Manifest,
+    stage: Stage,
+    t: f64,
+) -> bool {
+    let friend = packs
+        .iter()
+        .find(|p| p.origin == pack::Origin::Poring && p.manifest.id != host.id);
+    let Some(friend) = friend else {
+        return false;
+    };
+    let m = &friend.manifest;
+    let (animation, mirrored) = m.facing(&m.of(pack::Role::Walk), stage.side.mirrored());
+    let direction = if stage.side == Side::Left { -1.0 } else { 1.0 };
+    let (frame, _) = m.animations[animation].at(t, true);
+    // Comes from the side and leaves the same way.
+    let length = Mood::Play.least();
+    let away = (1.0 - t / 0.7)
+        .max((t - length + 0.6) / 0.6)
+        .clamp(0.0, 1.0) as f32;
+    let at = Place {
+        mirrored,
+        opacity: 1.0 - away,
+        ..Place::standing(
+            stage.feet + vec2(direction * (stage.gap + away * 40.0) * stage.scale, 0.0),
+            stage.scale,
+        )
+    };
+    let pet = m.pets[0].id.clone();
+    sprite::draw(p, shelf, rt, (friend, &pet), (animation, frame), at);
+    true
+}
+
+/// Hearts, notes, stars and letters around it, for the first seconds of a mood.
+pub fn effects(p: &Painter, mood: Mood, t: f32, feet: Pos2, side: f32) {
+    let head = feet - vec2(0.0, side * 0.95);
+    // Three of them, one after the other.
+    let rising = |n: usize, every: f32| {
+        let k = t / every - n as f32 * 0.33;
+        (k >= 0.0).then(|| k.fract())
+    };
+    match mood {
+        Mood::Happy | Mood::Greet => {
+            for n in 0..3 {
+                if let Some(k) = rising(n, 1.5) {
+                    let x = (n as f32 - 1.0) * side * 0.32;
+                    let at = head + vec2(x, -k * side * 0.4);
+                    cute::heart(p, at, side * 0.13, alpha(theme::red(), 1.0 - k));
                 }
-                let stored = ai.has_key();
-                let hint = if stored {
-                    tr("Stored in the Windows Credential Manager for this address.")
-                } else {
-                    tr("Only if the service needs one. Stored in the Windows Credential Manager.")
-                };
-                row(ui, tr("API key"), hint, |ui| {
-                    if stored && pill(ui, icon::TRASH, tr("Remove"), false).clicked() {
-                        ai.set_key("");
-                    }
-                    if !self.key.is_empty() && pill(ui, icon::CHECK, tr("Save"), true).clicked() {
-                        ai.set_key(self.key.trim());
-                        self.key.clear();
-                    }
-                    w::input(ui, "ai-key", &mut self.key, tr("API key"), true, 180.0);
-                });
-            }
-            Kind::Program => {
-                field(
-                    ui,
-                    "ai-program",
-                    tr("Program"),
-                    tr(
-                        "Full path to an .exe. It gets the question as input and prints the answer.",
-                    ),
-                    &mut ai.program,
-                );
-                row(
-                    ui,
-                    tr("Arguments"),
-                    tr("One per line. They are passed as they are, without a shell."),
-                    |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut ai.arguments)
-                                .desired_width(260.0)
-                                .desired_rows(3),
-                        );
-                    },
-                );
             }
         }
-        switch(
-            ui,
-            tr("Say what is open"),
-            tr("Sends the name of the page and of what is playing along with a question."),
-            &mut ai.share_context,
-        );
-        if let Some(problem) = ai.problem() {
-            w::wrapped(ui, problem, regular(13.0), theme::amber());
-        } else {
-            let to = tr_with("Goes to: {who}", &[("who", &ai.destination())]);
-            w::wrapped_plain(ui, &to, regular(13.0), theme::muted());
+        Mood::Dance => {
+            for n in 0..2 {
+                if let Some(k) = rising(n, 2.0) {
+                    let x = if n == 0 { -0.45 } else { 0.45 } * side;
+                    let at = head + vec2(x, -k * side * 0.35);
+                    let color = alpha(theme::text(), 1.0 - k);
+                    symbol::paint(p, at, icon::MUSIC_NOTE, regular(side * 0.2), color);
+                }
+            }
         }
+        Mood::Sleep => {
+            for n in 0..3 {
+                if let Some(k) = rising(n, 4.0) {
+                    let at = head + vec2(side * (0.2 + k * 0.3), side * (0.35 - k * 0.45));
+                    let color = alpha(theme::muted(), (1.0 - k) * 0.9);
+                    let font = semibold(side * (0.12 + k * 0.08));
+                    p.text(at, egui::Align2::CENTER_CENTER, "z", font, color);
+                }
+            }
+        }
+        Mood::Dizzy => {
+            for n in 0..3 {
+                let a = t * 4.0 + n as f32 * 2.1;
+                let at = head + vec2(a.cos() * side * 0.35, a.sin() * side * 0.1);
+                symbol::paint(p, at, icon::STAR, regular(side * 0.15), theme::amber());
+            }
+        }
+        _ => {}
     }
 }

@@ -4,12 +4,15 @@
 mod ai;
 mod analyzer;
 mod app;
+mod beyond;
 mod book;
 mod caps;
 mod config;
 mod cx;
+mod desktop;
 mod discord;
 mod discover;
+mod discovery;
 #[cfg(debug_assertions)]
 mod drive;
 mod finder;
@@ -26,6 +29,7 @@ mod resolve;
 mod secrets;
 mod services;
 mod session;
+mod source;
 mod stupid;
 mod sync;
 mod system;
@@ -63,6 +67,13 @@ fn main() -> eframe::Result {
         if let Some(pid) = args.get(i + 1).and_then(|p| p.parse().ok()) {
             update::helper(pid);
         }
+        return Ok(());
+    }
+    // A click in the menu of the taskbar button.
+    let call = args.iter().find_map(|a| desktop::calls::Call::parse(a));
+    if let Some(c) = &call
+        && desktop::calls::hand_over(c)
+    {
         return Ok(());
     }
     // How the update went that started this process.
@@ -119,7 +130,7 @@ fn main() -> eframe::Result {
             let hwnd = w.hwnd.get() as *mut std::ffi::c_void;
             system::black_frame(hwnd);
             system::animate_window(hwnd, !cfg.reduce_motion);
-            Ok(Box::new(app::App::new(cc, hwnd, cfg, updated)?))
+            Ok(Box::new(app::App::new(cc, hwnd, cfg, updated, call)?))
         }),
     );
     if let Err(e) = &result {

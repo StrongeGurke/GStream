@@ -9,10 +9,12 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use gstream_api::discover::{Availability, Title};
-use gstream_api::models::Item;
+use gstream_api::models::{Item, Kind};
+use gstream_api::taste::Ident;
 
 use super::widgets::{Art, focus_ring, info, layout, line, pill, shadowed, shelf, wrapped_plain};
 use crate::cx::{Action, Cx, Route};
+use crate::discover::Reach;
 use crate::i18n::{tr, tr_with};
 use crate::task::Load;
 use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
@@ -29,19 +31,24 @@ fn sub(t: &Title) -> String {
     out.join("  ·  ")
 }
 
-fn status(t: &Title) -> Option<(&'static str, Color32)> {
-    Some(match t.availability {
-        Availability::Unknown => return None,
-        Availability::Requested => (tr("Requested"), theme::amber()),
-        Availability::Processing => (tr("On its way"), theme::amber()),
-        Availability::Partial => (tr("Partly there"), theme::green()),
-        Availability::Available => (tr("Available"), theme::green()),
+/// How to get to see it, for its cover. `None` where there is nothing to say.
+fn status(reach: Reach) -> Option<(&'static str, Color32)> {
+    Some(match reach {
+        Reach::Library => (tr("In your library"), theme::green()),
+        Reach::Streamed => (tr("Through Gelato"), theme::green()),
+        Reach::Available => (tr("Available"), theme::green()),
+        Reach::Partial => (tr("Partly there"), theme::green()),
+        Reach::Processing => (tr("On its way"), theme::amber()),
+        Reach::Requested => (tr("Requested"), theme::amber()),
+        Reach::Requestable => (tr("Can be requested"), theme::muted()),
+        Reach::Missing => (tr("Not available"), theme::muted()),
+        // Only a search tells, and the click starts one.
+        Reach::Findable | Reach::Unknown => return None,
     })
 }
 
 /// A cover with its labels; `rank` puts a big number beside it.
-pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>) {
-    let width = Art::Poster.width();
+pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32) {
     let number = if rank.is_some() { width * 0.42 } else { 0.0 };
     let size = vec2(number + width, width * Art::Poster.ratio() + LABEL);
     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
@@ -103,7 +110,8 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>) {
         ),
         StrokeKind::Inside,
     );
-    if let Some((text, color)) = status(t) {
+    let reach = status(cx.reach(t));
+    if let Some((text, color)) = reach {
         let label = layout(&p, text, semibold(11.5), color, image.width() - 20.0, 1);
         let back = Rect::from_min_size(
             image.left_top() + vec2(6.0, 6.0),
@@ -134,14 +142,62 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>) {
         Some(n) => format!("{n}. {}, {}", t.name, sub(t)),
         None => format!("{}, {}", t.name, sub(t)),
     };
-    info(&r, &label);
+    let state = reach.map_or(String::new(), |(text, _)| format!(", {text}"));
+    info(&r, &format!("{label}{state}"));
     if r.clicked() {
-        cx.go(Route::Find {
+        open(cx, t);
+    }
+    super::motion::context_menu(&r).show(|ui| {
+        ui.set_width(250.0);
+        ui.spacing_mut().item_spacing.y = 1.0;
+        if super::widgets::entry(ui, icon::INFO, tr("Details")) {
+            open(cx, t);
+        }
+        super::taste::title_menu(ui, cx, t);
+    });
+    r.on_hover_cursor(CursorIcon::PointingHand);
+}
+
+/// Straight to its page if the server has it, otherwise to the search for it.
+fn open(cx: &mut Cx, t: &Title) {
+    let held = cx.held(&Ident::from_title(t)).map(|h| h.id.clone());
+    cx.go(match held {
+        Some(id) => Route::Detail(Item {
+            id,
+            name: t.name.clone(),
+            kind: if t.series { Kind::Series } else { Kind::Movie },
+            ..Default::default()
+        }),
+        None => Route::Find {
             title: t.clone(),
             missing: false,
-        });
+        },
+    });
+}
+
+/// Outside titles in the same grid as those of the library.
+pub fn grid(ui: &mut Ui, cx: &mut Cx, titles: &[&Title]) {
+    let (columns, width) = super::widgets::grid_layout(ui.available_width(), Art::Poster);
+    let height = width * Art::Poster.ratio() + LABEL + 14.0;
+    for (n, line) in titles.chunks(columns).enumerate() {
+        let size = vec2(ui.available_width(), height);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        if !ui.is_rect_visible(rect.expand(height)) {
+            continue;
+        }
+        for (c, t) in line.iter().enumerate() {
+            let at = rect.min + vec2(c as f32 * (width + 18.0), 0.0);
+            let cell = Rect::from_min_size(at, vec2(width, height - 14.0));
+            let builder = egui::UiBuilder::new().id_salt(("title", n, c));
+            card(
+                &mut ui.new_child(builder.max_rect(cell)),
+                cx,
+                t,
+                None,
+                width,
+            );
+        }
     }
-    r.on_hover_cursor(CursorIcon::PointingHand);
 }
 
 /// A row of outside titles.
@@ -159,7 +215,7 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, heading: &str, titles: &[Title], ranked: bo
         titles.len(),
         |ui, i| {
             ui.push_id((heading, i), |ui| {
-                card(ui, cx, &titles[i], ranked.then_some(i + 1));
+                card(ui, cx, &titles[i], ranked.then_some(i + 1), width);
             });
         },
     );
@@ -248,18 +304,11 @@ pub struct Find {
 
 /// Seerr's entry for a title.
 fn matching(found: Vec<Title>, t: &Title) -> Option<Title> {
-    let same = |f: &&Title| f.series == t.series;
-    found
-        .iter()
-        .filter(same)
-        .find(|f| t.tmdb.is_some() && f.tmdb == t.tmdb)
-        .or_else(|| {
-            found.iter().filter(same).find(|f| {
-                f.name.to_lowercase() == t.name.to_lowercase()
-                    && (t.year.is_none() || f.year.is_none() || f.year == t.year)
-            })
-        })
-        .cloned()
+    let wanted = Ident::from_title(t);
+    let same = |f: &&Title| Ident::from_title(f).same(&wanted);
+    let exact = |f: &&Title| t.tmdb.is_some() && f.tmdb == t.tmdb;
+    let found = || found.iter().filter(same);
+    found().find(exact).or_else(|| found().next()).cloned()
 }
 
 impl Find {
@@ -386,7 +435,8 @@ impl Find {
         }
         match &self.seerr {
             Load::Ready(Some(found)) => {
-                if let Some((text, color)) = status(found) {
+                let known = crate::discover::reach(found, None, None);
+                if let Some((text, color)) = status(known) {
                     ui.label(egui::RichText::new(text).color(color));
                 }
                 // Partly there: a series may miss seasons.

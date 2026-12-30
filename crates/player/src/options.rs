@@ -103,6 +103,9 @@ pub struct PlayerOptions {
     pub sub_scale: f32,
     /// 0 = top, 100 = bottom.
     pub sub_pos: u32,
+    /// The second subtitle: its size, and its place from 0 (top) to 100.
+    pub second_scale: f32,
+    pub second_pos: u32,
     pub sub_color: String,
     pub sub_background: bool,
     /// Family name, empty for the default.
@@ -133,6 +136,8 @@ impl Default for PlayerOptions {
             cache_mb: 256,
             sub_scale: 1.0,
             sub_pos: 100,
+            second_scale: 0.8,
+            second_pos: 0,
             sub_color: "#FFFFFF".into(),
             sub_background: false,
             sub_font: String::new(),
@@ -232,6 +237,8 @@ impl PlayerOptions {
             ),
             ("sub-scale", format!("{:.2}", self.sub_scale)),
             ("sub-pos", self.sub_pos.to_string()),
+            ("secondary-sub-scale", format!("{:.2}", self.second_scale)),
+            ("secondary-sub-pos", self.second_pos.to_string()),
             ("sub-color", self.sub_color.clone()),
             (
                 "sub-font",

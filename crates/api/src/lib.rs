@@ -18,6 +18,7 @@ mod relay;
 pub mod services;
 mod session;
 mod socket;
+pub mod taste;
 pub mod trakt;
 pub mod update;
 
@@ -25,7 +26,7 @@ pub use check::ServerSettings;
 pub use client::{Client, DeviceInfo, probe};
 pub use discovery::{Discovered, discover};
 pub use error::{Error, Result};
-pub use for_you::ForYou;
+pub use for_you::{ForYou, is_streamed};
 pub use library::{CollectionInfo, CollectionOrder, ItemQuery, SortBy};
 pub use playback::{
     Capabilities, Conversion, Delivery, PlayMethod, PlaybackReport, PlaybackRequest, Refusal,

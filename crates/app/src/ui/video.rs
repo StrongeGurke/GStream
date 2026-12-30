@@ -1,49 +1,27 @@
 //! Controls on top of the video, full-size and as a mini player.
 
-use std::time::{Duration, Instant};
+mod menus;
+
+use std::time::Duration;
 
 use eframe::egui::{
     self, Color32, Direction, Key, Popup, Rect, RichText, Sense, Shape, Ui, UiBuilder,
     ViewportCommand, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
+use gstream_api::from_ticks;
 use gstream_api::models::Item;
-use gstream_api::{PlayMethod, from_ticks};
 
-use super::equalizer;
 use super::now_playing::play_button;
-use super::symbol;
-use super::widgets::{self as w, bar, choice, clock, labels, line, pill, round, shadowed};
+use super::widgets::{self as w, bar, clock, labels, line, pill, round, shadowed};
 use crate::cx::{Action, Cx, Dialog};
 use crate::i18n::{mark, tr, tr_with};
-use crate::playback::{Playback, Sleep};
-use crate::theme::{self, MARGIN, alpha, regular, semibold};
+use crate::playback::{Playback, subtitle_name};
+use crate::theme::{self, MARGIN, regular, semibold};
+
+pub use menus::sleep_choices;
 
 const HIDE_AFTER: f64 = 2.8;
-
-/// Labels that come from the player and the API.
-const _: [&str; 20] = [
-    mark("Direct play"),
-    mark("Direct stream"),
-    mark("Transcoding"),
-    mark("File on the server"),
-    mark("Remote file through the server"),
-    mark("Plugin relay through the server"),
-    mark("Mono"),
-    mark("Stereo"),
-    mark("Video codec"),
-    mark("Width"),
-    mark("Height"),
-    mark("Frame rate"),
-    mark("Pixel format"),
-    mark("Transfer"),
-    mark("Decoder"),
-    mark("Renderer"),
-    mark("Video bitrate"),
-    mark("Dropped frames"),
-    mark("Audio codec"),
-    mark("Audio output"),
-];
 
 const QUALITIES: [(&str, Option<i64>); 9] = [
     (mark("Original"), None),
@@ -68,6 +46,7 @@ pub struct VideoUi {
     pub stats: bool,
     aspect: usize,
     sub_delay: f64,
+    second_delay: f64,
     audio_delay: f64,
     /// Id of the item for which "up next" was dismissed.
     dismissed: String,
@@ -111,6 +90,7 @@ impl VideoUi {
     /// Per-file settings go back to normal with each new file.
     pub fn reset(&mut self) {
         self.sub_delay = 0.0;
+        self.second_delay = 0.0;
         self.audio_delay = 0.0;
     }
 
@@ -260,7 +240,7 @@ impl VideoUi {
         }
         pb.show_stats(self.stats);
         if self.stats && !small {
-            stats(ui, pb, rect);
+            super::diagnostics::show(ui, cx, pb, rect);
         }
         out
     }
@@ -413,7 +393,14 @@ impl VideoUi {
             .stream
             .source
             .streams(kind)
-            .map(|s| (s.index, s.display_title.clone()))
+            .map(|s| {
+                let name = if kind == "Audio" {
+                    s.display_title.clone()
+                } else {
+                    subtitle_name(s)
+                };
+                (s.index, name)
+            })
             .collect();
         if kind == "Audio" {
             if streams.len() < 2 {
@@ -719,211 +706,6 @@ impl VideoUi {
         }
     }
 
-    fn sub_menu(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
-        ui.spacing_mut().item_spacing.y = 1.0;
-        let Some(c) = &pb.current else { return };
-        let (selected, item) = (c.sub, c.item.clone());
-        let streams: Vec<(i32, String)> = c
-            .stream
-            .source
-            .streams("Subtitle")
-            .map(|s| (s.index, s.display_title.clone()))
-            .collect();
-        let many = streams.len() > w::LONG_LIST;
-        let mut entries = |ui: &mut Ui, typed: &str| {
-            if choice(ui, "", tr("Off"), selected.is_none()) {
-                pb.set_subtitle(cx.client, cx.cfg, None);
-            }
-            for (index, name) in &streams {
-                if w::matches(name, typed) && choice(ui, "", name, selected == Some(*index)) {
-                    pb.set_subtitle(cx.client, cx.cfg, Some(*index));
-                }
-            }
-        };
-        if many {
-            w::search_list(ui, "subtitle-tracks", entries);
-        } else {
-            entries(ui, "");
-        }
-        let second = pb.second_choices();
-        if selected.is_some() && second.len() > 1 {
-            let on = pb.current.as_ref().and_then(|c| c.second_sub);
-            let text = tr("Second language at the top");
-            super::motion::submenu(ui, icon::TRANSLATE, text, |ui| {
-                ui.set_width(260.0);
-                ui.spacing_mut().item_spacing.y = 1.0;
-                if choice(ui, "", tr("Off"), on.is_none()) {
-                    pb.set_second_subtitle(cx.client, None);
-                }
-                for (index, name) in second.iter().filter(|(i, _)| Some(*i) != selected) {
-                    if choice(ui, "", name, on == Some(*index)) {
-                        pb.set_second_subtitle(cx.client, Some(*index));
-                    }
-                }
-            });
-        }
-        ui.separator();
-        delay_row(ui, tr("Delay"), &mut self.sub_delay, |v| {
-            pb.set_property("sub-delay", v)
-        });
-        let mut size = cx.cfg.player.sub_scale;
-        stepper(ui, tr("Size"), &format!("{:.0}%", size * 100.0), |d| {
-            size = (size + d as f32 * 0.1).clamp(0.4, 3.0);
-        });
-        if (size - cx.cfg.player.sub_scale).abs() > 0.01 {
-            cx.cfg.player.sub_scale = size;
-            cx.act(Action::ApplyPlayer);
-        }
-        let policy = &cx.me.policy;
-        if (policy.is_administrator || policy.enable_subtitle_management)
-            && w::entry(ui, icon::MAGNIFYING_GLASS, tr("Find subtitles…"))
-        {
-            cx.act(Action::Dialog(Dialog::Subtitles(item)));
-        }
-    }
-
-    fn audio_menu(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
-        ui.spacing_mut().item_spacing.y = 1.0;
-        let Some(c) = &pb.current else { return };
-        let selected = c.audio;
-        let streams: Vec<(i32, String)> = c
-            .stream
-            .source
-            .streams("Audio")
-            .map(|s| (s.index, s.display_title.clone()))
-            .collect();
-        egui::ScrollArea::vertical()
-            .id_salt("audio-tracks")
-            .max_height(300.0)
-            .min_scrolled_height(300.0)
-            .show(ui, |ui| {
-                for (index, name) in &streams {
-                    if choice(ui, "", name, selected == Some(*index)) {
-                        pb.set_audio(cx.client, cx.cfg, *index);
-                    }
-                }
-            });
-        ui.separator();
-        delay_row(ui, tr("Delay"), &mut self.audio_delay, |v| {
-            pb.set_property("audio-delay", v)
-        });
-        let eq = equalizer::summary(&cx.cfg.player.equalizer, &cx.cfg.presets);
-        let text = format!("{} · {eq}", tr("Equalizer"));
-        if w::entry(ui, icon::SLIDERS_HORIZONTAL, &text) {
-            cx.act(Action::Dialog(Dialog::Equalizer));
-        }
-        let mut normalize = cx.cfg.player.normalize;
-        if choice(ui, icon::EQUALIZER, tr("Even out loudness"), normalize) {
-            normalize = !normalize;
-            cx.cfg.player.normalize = normalize;
-            cx.act(Action::ApplyPlayer);
-        }
-    }
-
-    fn settings_menu(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
-        ui.spacing_mut().item_spacing.y = 1.0;
-        ui.set_width(230.0);
-        let Some(c) = &pb.current else { return };
-        let method = c.stream.method;
-        let versions: Vec<(String, String)> = c
-            .detail
-            .ready()
-            .map(|d| {
-                d.media_sources
-                    .iter()
-                    .map(|s| (s.id.clone(), s.name.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let source = c.stream.source.id.clone();
-        ui.horizontal(|ui| {
-            ui.add_space(12.0);
-            symbol::alone(ui, icon::BROADCAST, regular(16.0), theme::muted());
-            ui.label(
-                RichText::new(tr(method.label()))
-                    .size(12.0)
-                    .color(theme::muted()),
-            );
-        });
-        let limit = pb.bitrate.unwrap_or(cx.cfg.max_bitrate);
-        super::motion::submenu(ui, icon::MONITOR_PLAY, tr("Quality"), |ui| {
-            if !cx.me.policy.enable_video_playback_transcoding {
-                ui.set_width(250.0);
-                choice(ui, "", tr("Original"), true);
-                let text = tr(
-                    "This server doesn't convert video for your account, so everything plays in original quality.",
-                );
-                ui.label(RichText::new(text).size(12.0).color(theme::muted()));
-                return;
-            }
-            for (name, value) in QUALITIES {
-                if choice(ui, "", tr(name), limit == value) {
-                    pb.bitrate = Some(value);
-                    pb.reopen(cx.client, cx.cfg, None);
-                }
-            }
-        });
-        super::motion::submenu(
-            ui,
-            icon::GAUGE,
-            &tr_with("Speed · {speed}×", &[("speed", &pb.speed)]),
-            |ui| {
-                ui.set_width(200.0);
-                for s in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
-                    if choice(ui, "", &format!("{s}×"), (pb.speed - s).abs() < 0.01) {
-                        pb.set_speed(s);
-                    }
-                }
-            },
-        );
-        super::motion::submenu(
-            ui,
-            icon::CROP,
-            &tr_with(
-                "Picture · {aspect}",
-                &[("aspect", &tr(ASPECTS[self.aspect].0))],
-            ),
-            |ui| {
-                ui.set_width(200.0);
-                for (i, (name, aspect, crop)) in ASPECTS.into_iter().enumerate() {
-                    if choice(ui, "", tr(name), i == self.aspect) {
-                        self.aspect = i;
-                        pb.set_property("video-aspect-override", aspect);
-                        pb.set_property("panscan", crop);
-                    }
-                }
-            },
-        );
-        if versions.len() > 1 {
-            super::motion::submenu(ui, icon::STACK, tr("Version"), |ui| {
-                for (id, name) in &versions {
-                    if choice(ui, "", name, *id == source) {
-                        pb.reopen(cx.client, cx.cfg, Some(id.clone()));
-                    }
-                }
-            });
-        }
-        ui.separator();
-        sleep_menu(ui, pb);
-        let (glyph, text, on) = match pb.current.as_ref().and_then(|c| c.section) {
-            None => (icon::REPEAT, tr("Repeat a section: start (R)"), false),
-            Some((_, None)) => (icon::REPEAT, tr("Repeat a section: end (R)"), true),
-            Some(_) => (icon::REPEAT, tr("Stop repeating (R)"), true),
-        };
-        if pb.can_seek() && choice(ui, glyph, text, on) {
-            pb.mark_section();
-        }
-        if w::entry(ui, icon::CAMERA, tr("Save this picture (T)")) {
-            pb.take_picture();
-        }
-        if choice(ui, icon::CHART_BAR, tr("Playback info (I)"), self.stats) {
-            self.stats = !self.stats;
-        }
-        if w::entry(ui, icon::KEYBOARD, tr("Keyboard shortcuts")) {
-            cx.act(Action::Dialog(Dialog::Shortcuts));
-        }
-    }
-
     /// "Skip intro" and "Up next", shown independently of the other controls.
     fn prompts(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
         let rect = ui.max_rect();
@@ -1049,84 +831,6 @@ impl VideoUi {
     }
 }
 
-/// "Stop after this" and friends.
-pub fn sleep_menu(ui: &mut Ui, pb: &mut Playback) {
-    let text = match pb.sleep {
-        None => tr("Sleep timer").to_owned(),
-        Some(Sleep::End) => tr("Sleep timer · after this").to_owned(),
-        Some(Sleep::At(at)) => {
-            let left = at.saturating_duration_since(Instant::now()).as_secs();
-            tr_with("Sleep timer · {n} min", &[("n", &(left.div_ceil(60)))])
-        }
-    };
-    super::motion::submenu(ui, icon::MOON, &text, |ui| {
-        ui.set_width(200.0);
-        sleep_choices(ui, pb);
-    });
-}
-
-pub fn sleep_choices(ui: &mut Ui, pb: &mut Playback) {
-    ui.spacing_mut().item_spacing.y = 1.0;
-    if choice(ui, "", tr("Off"), pb.sleep.is_none()) {
-        pb.sleep = None;
-    }
-    if choice(ui, "", tr("After this title"), pb.sleep == Some(Sleep::End)) {
-        pb.sleep = Some(Sleep::End);
-    }
-    for minutes in [15, 30, 45, 60, 90, 120] {
-        if choice(
-            ui,
-            "",
-            &tr_with("In {minutes} minutes", &[("minutes", &minutes)]),
-            false,
-        ) {
-            pb.sleep = Some(Sleep::At(
-                Instant::now() + Duration::from_secs(minutes * 60),
-            ));
-        }
-    }
-}
-
-fn stepper(ui: &mut Ui, name: &str, value: &str, mut step: impl FnMut(i32)) {
-    ui.horizontal(|ui| {
-        ui.add_space(12.0);
-        ui.label(RichText::new(name).size(13.5));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if round(
-                ui,
-                icon::PLUS,
-                &tr_with("{name}: more", &[("name", &name)]),
-                30.0,
-                true,
-            )
-            .clicked()
-            {
-                step(1);
-            }
-            ui.label(RichText::new(value).font(semibold(13.0)));
-            if round(
-                ui,
-                icon::MINUS,
-                &tr_with("{name}: less", &[("name", &name)]),
-                30.0,
-                true,
-            )
-            .clicked()
-            {
-                step(-1);
-            }
-        });
-    });
-}
-
-fn delay_row(ui: &mut Ui, name: &str, value: &mut f64, apply: impl Fn(&str)) {
-    let shown = format!("{:+.1}s", *value);
-    stepper(ui, name, &shown, |d| {
-        *value += f64::from(d) * 0.1;
-        apply(&format!("{:.2}", *value));
-    });
-}
-
 /// Trickplay thumbnail (if the server has them), chapter and time above the timeline.
 fn preview(
     ui: &Ui,
@@ -1207,74 +911,6 @@ fn tile_uv(n: u32, t: &gstream_api::models::Trickplay, [w, h]: [usize; 2]) -> Re
     let (col, row) = ((n % t.tile_width) as f32, (n / t.tile_width) as f32);
     let size = vec2(t.width as f32 / w as f32, t.height as f32 / h as f32);
     Rect::from_min_size(pos2(col * size.x, row * size.y), size)
-}
-
-fn stats(ui: &Ui, pb: &Playback, rect: Rect) {
-    let Some(c) = &pb.current else { return };
-    let mut rows: Vec<(String, String)> = vec![
-        (tr("Method").into(), tr(c.stream.method.label()).into()),
-        (tr("Delivery").into(), tr(c.stream.delivery.label()).into()),
-    ];
-    if c.stream.method != PlayMethod::DirectPlay {
-        rows.push((tr("Source").into(), c.stream.source.container.clone()));
-        rows.push((tr("Reason").into(), c.stream.reasons.join(", ")));
-    }
-    let fixes = pb.fixes();
-    if !fixes.is_empty() {
-        rows.push((tr("Adjusted").into(), fixes.join(", ")));
-    }
-    for (name, value) in &pb.state.stats {
-        let value = match *name {
-            "Video bitrate" => value
-                .parse::<f64>()
-                .map_or(value.clone(), |b| format!("{:.1} Mbps", b / 1e6)),
-            "Frame rate" => value
-                .parse::<f64>()
-                .map_or(value.clone(), |f| format!("{f:.3} fps")),
-            "Decoder" if value == "no" => tr("Software").into(),
-            "Decoder" => tr_with("{value} (GPU)", &[("value", &value)]),
-            _ => value.clone(),
-        };
-        rows.push((tr(name).into(), value));
-    }
-    rows.push((
-        tr("Buffered").into(),
-        tr_with(
-            "{max} s ahead",
-            &[(
-                "max",
-                &format_args!(
-                    "{:.0}",
-                    (pb.state.cached_until - pb.state.position).max(0.0)
-                ),
-            )],
-        ),
-    ));
-    let r = Rect::from_min_size(
-        rect.min + vec2(MARGIN, 90.0),
-        vec2(390.0, rows.len() as f32 * 21.0 + 24.0),
-    );
-    let p = ui.painter();
-    p.rect_filled(r, 18.0, Color32::from_black_alpha(205));
-    for (i, (name, value)) in rows.iter().enumerate() {
-        let y = r.top() + 12.0 + i as f32 * 21.0;
-        line(
-            p,
-            pos2(r.left() + 16.0, y),
-            name,
-            regular(12.5),
-            theme::muted(),
-            120.0,
-        );
-        line(
-            p,
-            pos2(r.left() + 140.0, y),
-            value,
-            semibold(12.5),
-            alpha(theme::text(), 0.95),
-            240.0,
-        );
-    }
 }
 
 #[cfg(test)]

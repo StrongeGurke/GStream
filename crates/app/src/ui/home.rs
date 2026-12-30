@@ -1,22 +1,29 @@
 use crate::i18n::{tr, tr_with};
 use crate::services::SeerrState;
+use std::time::Duration;
+
 use eframe::egui::{
     Color32, CursorIcon, Direction, Rect, ScrollArea, Sense, Shape, Ui, UiBuilder, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use gstream_api::discover::Title;
 use gstream_api::models::{Item, Kind, Recommendation, SyncGroup};
-use gstream_api::services::Presence;
+use gstream_api::taste::Feedback;
 use gstream_api::{Error, ForYou};
 
 use super::motion;
 use super::widgets::{Art, carousel, failed, layout, pill, runtime, shadowed, spinner};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::discover::Shelves;
+use crate::discovery::RowKind;
 use crate::task::Load;
 use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
 const ROTATE: f64 = 10.0;
+/// How long popular titles stay popular.
+const SHELVES_FRESH: Duration = Duration::from_secs(6 * 3600);
+/// Suggestions take a dozen requests, so not after every episode in a row.
+const SUGGEST_REST: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 pub struct Home {
@@ -27,7 +34,18 @@ pub struct Home {
     /// SyncPlay groups that could be joined.
     groups: Load<Vec<SyncGroup>>,
     for_you: Load<ForYou>,
+    /// The suggestions on screen, which stay until better ones have arrived.
+    mine: ForYou,
+    /// Epoch the suggestions belong to, and when they were last worked out because of one.
+    suggested: Option<u64>,
+    worked: Option<std::time::Instant>,
+    /// Version of the opinions and whether suggestions are personal.
+    taste: Option<(u32, bool)>,
     shelves: Load<Shelves>,
+    /// What the user wants to see of the shelves and of the server's own rows.
+    outside: Shelves,
+    server: Vec<Recommendation>,
+    loaded: Option<std::time::Instant>,
     /// What the outside lists were loaded with, to load them again after a change in settings.
     source: Option<(bool, bool, bool, String)>,
     recommended: Load<Vec<Recommendation>>,
@@ -58,15 +76,39 @@ impl Home {
     fn load(&mut self, cx: &Cx) {
         let c = cx.client.clone();
         self.spotlight = cx.rt.fetch(async move { c.spotlight().await });
-        if cx.views.iter().any(|v| v.collection_type == "movies") {
+        let wanted = cx.cfg.home.shows(RowKind::Server) && cx.cfg.discovery.personal;
+        if wanted && cx.views.iter().any(|v| v.collection_type == "movies") {
             let c = cx.client.clone();
             self.recommended = cx
                 .rt
                 .fetch(async move { c.recommendations().await.map(worthwhile) });
         }
-        let c = cx.client.clone();
-        self.for_you = cx.rt.fetch(async move { c.for_you().await });
+        self.suggest(cx);
         self.refresh(cx);
+    }
+
+    fn suggest(&mut self, cx: &Cx) {
+        let c = cx.client.clone();
+        let said = cx.cfg.discovery.personal.then(|| cx.cfg.feedback());
+        self.for_you = cx.rt.fetch(async move { c.for_you(said).await });
+        self.suggested = Some(cx.epoch);
+    }
+
+    /// Takes away what the user doesn't want to see. Once per change, not per frame.
+    fn sift(&mut self, cx: &Cx) {
+        let said = cx.cfg.feedback();
+        let items = |list: &mut Vec<Item>| list.retain(|i| said.allows_item(i));
+        sift_mine(&mut self.mine, &said);
+        self.server = self.recommended.ready().cloned().unwrap_or_default();
+        for r in &mut self.server {
+            items(&mut r.items);
+        }
+        self.outside = self.shelves.ready().cloned().unwrap_or_default();
+        let s = &mut self.outside;
+        // Requests stay: asking for something says enough.
+        for list in [&mut s.top, &mut s.movies, &mut s.series, &mut s.soon] {
+            list.retain(|t| said.allows_title(t));
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -74,31 +116,51 @@ impl Home {
             self.load(cx);
         } else if self.epoch != Some(cx.epoch) {
             self.refresh(cx);
+            // Something was watched, but not every pause is a reason to work it all out again.
+            let rested = self.worked.is_none_or(|t| t.elapsed() > SUGGEST_REST);
+            if self.suggested != Some(cx.epoch) && rested && !self.for_you.is_pending() {
+                self.suggest(cx);
+                self.worked = Some(std::time::Instant::now());
+            }
         }
-        // Titles from outside are only of use if they can be streamed or asked for.
         if let Some(status) = cx.services.status() {
             let seerr = status.seerr == SeerrState::SignedIn;
-            let popular = cx.cfg.requests.popular && status.gelato != Presence::Absent;
-            let wanted = cx.cfg.home.discover;
+            let popular = crate::discover::popular(cx.cfg, status);
             let address = cx.cfg.requests.address(&cx.me.id).to_owned();
-            let source = (wanted, seerr, popular, address);
-            // A list that failed is tried again when the page refreshes.
+            let source = (cx.cfg.home.outside(), seerr, popular, address);
+            // A list that failed is tried again when the page refreshes, and one that was shown
+            // for hours isn't what is popular any more.
             let failed = matches!(self.shelves, Load::Failed(_)) && self.epoch != Some(cx.epoch);
-            if self.source.as_ref() != Some(&source) || failed {
-                let session = cx
-                    .cfg
-                    .requests
-                    .session(&cx.me.id)
-                    .filter(|_| wanted && seerr);
-                self.shelves = cx
-                    .rt
-                    .fetch(crate::discover::shelves(session, wanted && popular));
+            let old = self.loaded.is_some_and(|t| t.elapsed() > SHELVES_FRESH);
+            if self.source.as_ref() != Some(&source) || failed || old {
+                self.shelves = if source.0 {
+                    crate::discover::load_shelves(cx)
+                } else {
+                    Load::Idle
+                };
+                self.loaded = Some(std::time::Instant::now());
                 self.source = Some(source);
             }
         }
+        // Said something about a title, or changed the settings: what is hidden goes at once, and
+        // better suggestions follow.
+        let taste = (cx.cfg.discovery.version, cx.cfg.discovery.personal);
+        if self.epoch.is_some() && self.taste != Some(taste) {
+            self.sift(cx);
+            self.suggest(cx);
+        }
+        self.taste = Some(taste);
         self.epoch = Some(cx.epoch);
-        self.for_you.poll();
-        self.shelves.poll();
+        if let Some(done) = self.for_you.take() {
+            match done {
+                Ok(v) => self.mine = v,
+                Err(e) => log::warn!("no suggestions: {e}"),
+            }
+            self.sift(cx);
+        }
+        if self.shelves.poll() {
+            self.sift(cx);
+        }
         self.spotlight.poll();
         if let Some(Ok(v)) = self.resume.take() {
             self.shown.0 = v;
@@ -109,7 +171,9 @@ impl Home {
         if let Some(Ok(v)) = self.reading.take() {
             self.shown.2 = v;
         }
-        self.recommended.poll();
+        if self.recommended.poll() {
+            self.sift(cx);
+        }
         self.groups.poll();
         let error = match &self.spotlight {
             Load::Failed(e @ (Error::Unreachable | Error::Timeout)) => Some(e.clone()),
@@ -143,87 +207,77 @@ impl Home {
                     }
                     super::hints::show(ui, cx);
                     self.together(ui, cx);
-                    carousel(ui, cx, tr("Continue watching"), &self.shown.0, Art::Wide);
-                    if rows.reading {
-                        let title = tr("Continue reading and listening");
-                        carousel(ui, cx, title, &self.shown.2, Art::Poster);
+                    for (row, _) in rows.rows.iter().filter(|(_, on)| *on) {
+                        self.row(ui, cx, *row);
                     }
-                    if rows.next_up {
-                        carousel(ui, cx, tr("Next up"), &self.shown.1, Art::Wide);
-                    }
-                    self.suggestions(ui, cx, &rows);
                     // More rows are on their way, from the server or from outside.
                     if self.for_you.is_pending()
                         || self.recommended.is_pending()
-                        || (rows.discover && self.shelves.is_pending())
+                        || self.shelves.is_pending()
                     {
                         ui.vertical_centered(super::widgets::spinner_small);
                     }
+                    ui.horizontal(|ui| {
+                        ui.add_space(MARGIN);
+                        if pill(ui, icon::COMPASS, tr("Discover more"), false).clicked() {
+                            cx.go(Route::Explore);
+                        }
+                        let text = tr("Choose the rows");
+                        if pill(ui, icon::SLIDERS_HORIZONTAL, text, false).clicked() {
+                            cx.go(Route::Discovery);
+                        }
+                    });
                     super::widgets::page_end(ui);
                 });
         });
     }
 
-    /// What to watch next: from the server's knowledge of the user, and from outside of the library.
-    fn suggestions(&self, ui: &mut Ui, cx: &mut Cx, rows: &crate::config::Home) {
-        let empty = ForYou::default();
-        let mine = self.for_you.ready().unwrap_or(&empty);
-        let shelves = self.shelves.ready();
-        let discover =
-            |ui: &mut Ui, cx: &mut Cx, title: &str, list: fn(&Shelves) -> &[Title], ranked| {
-                if let Some(s) = shelves.filter(|_| rows.discover) {
-                    super::discover::row(ui, cx, title, list(s), ranked);
-                }
-            };
-        let mut recommended = self
-            .recommended
-            .ready()
-            .filter(|_| rows.recommendations)
-            .into_iter()
-            .flatten()
-            .filter_map(|r| Some((reason(r)?, &r.items)));
-        let mut server = |ui: &mut Ui, cx: &mut Cx, count: usize| {
-            for (title, items) in recommended.by_ref().take(count) {
+    /// One row, or nothing at all if it is empty.
+    fn row(&self, ui: &mut Ui, cx: &mut Cx, row: RowKind) {
+        let mine = &self.mine;
+        let title = tr(row.name());
+        let personal = cx.cfg.discovery.personal;
+        if row.is_personal() && !personal {
+            return;
+        }
+        let outside = |ui: &mut Ui, cx: &mut Cx, list: fn(&Shelves) -> &[Title], ranked| {
+            super::discover::row(ui, cx, title, list(&self.outside), ranked);
+        };
+        let own = |ui: &mut Ui, cx: &mut Cx, items: &[Item]| {
+            carousel(ui, cx, title, items, Art::Poster);
+        };
+        let named = |ui: &mut Ui, cx: &mut Cx, lists: &[(String, Vec<Item>)], text: &str| {
+            for (name, items) in lists {
+                let title = text.replace("{base}", name);
                 carousel(ui, cx, &title, items, Art::Poster);
             }
         };
-
-        if rows.recommendations {
-            carousel(ui, cx, tr("Recommended for you"), &mine.picks, Art::Poster);
-        }
-        discover(ui, cx, tr("Trending now"), |s| &s.top, true);
-        server(ui, cx, 1);
-        if rows.recommendations {
-            for (name, items) in &mine.because {
-                let title = tr_with("Because you watched {base}", &[("base", &name)]);
-                carousel(ui, cx, &title, items, Art::Poster);
+        match row {
+            RowKind::Continue => carousel(ui, cx, title, &self.shown.0, Art::Wide),
+            RowKind::NextUp => carousel(ui, cx, title, &self.shown.1, Art::Wide),
+            RowKind::Reading => own(ui, cx, &self.shown.2),
+            RowKind::ForYou => own(ui, cx, &mine.picks),
+            RowKind::Trending => outside(ui, cx, |s| &s.top, true),
+            RowKind::PopularMovies => outside(ui, cx, |s| &s.movies, false),
+            RowKind::PopularSeries => outside(ui, cx, |s| &s.series, false),
+            RowKind::Soon => outside(ui, cx, |s| &s.soon, false),
+            RowKind::Requested => outside(ui, cx, |s| &s.requested, false),
+            RowKind::Added => own(ui, cx, &mine.added),
+            RowKind::Because => named(ui, cx, &mine.because, tr("Because you watched {base}")),
+            RowKind::People => named(ui, cx, &mine.people, tr("With {base}")),
+            RowKind::Genres => named(ui, cx, &mine.genres, tr("{base} for you")),
+            RowKind::MyList => own(ui, cx, &mine.mine),
+            RowKind::Streamed => own(ui, cx, &mine.streamed),
+            RowKind::Gems => own(ui, cx, &mine.gems),
+            RowKind::Best => own(ui, cx, &mine.best),
+            RowKind::Again => own(ui, cx, &mine.again),
+            RowKind::Server => {
+                for r in &self.server {
+                    if let Some(title) = reason(r) {
+                        carousel(ui, cx, &title, &r.items, Art::Poster);
+                    }
+                }
             }
-        }
-        discover(ui, cx, tr("Popular movies"), |s| &s.movies, false);
-        if rows.my_list {
-            carousel(ui, cx, tr("My list"), &mine.mine, Art::Poster);
-        }
-        server(ui, cx, 1);
-        discover(ui, cx, tr("Popular series"), |s| &s.series, false);
-        if rows.genres {
-            for (genre, items) in &mine.genres {
-                let title = tr_with("{genre} for you", &[("genre", &genre)]);
-                carousel(ui, cx, &title, items, Art::Poster);
-            }
-        }
-        server(ui, cx, usize::MAX);
-        if rows.recommendations {
-            carousel(
-                ui,
-                cx,
-                tr("Top rated you haven't seen"),
-                &mine.best,
-                Art::Poster,
-            );
-        }
-        discover(ui, cx, tr("Coming soon"), |s| &s.soon, false);
-        if rows.rewatch {
-            carousel(ui, cx, tr("Watch again"), &mine.again, Art::Poster);
         }
     }
 
@@ -460,6 +514,26 @@ fn reason(r: &Recommendation) -> Option<String> {
     })
 }
 
+/// Takes what the user doesn't want to see out of the rows made for them. Favourites stay, as they
+/// were chosen on purpose.
+fn sift_mine(m: &mut ForYou, said: &Feedback) {
+    let items = |list: &mut Vec<Item>| list.retain(|i| said.allows_item(i));
+    for list in [
+        &mut m.picks,
+        &mut m.best,
+        &mut m.gems,
+        &mut m.added,
+        &mut m.streamed,
+        &mut m.again,
+    ] {
+        items(list);
+    }
+    let named = [&mut m.because, &mut m.people, &mut m.genres];
+    for (_, list) in named.into_iter().flatten() {
+        items(list);
+    }
+}
+
 /// Every title once, and only rows with enough to choose from.
 fn worthwhile(mut rows: Vec<Recommendation>) -> Vec<Recommendation> {
     let mut seen = std::collections::HashSet::new();
@@ -477,6 +551,44 @@ fn worthwhile(mut rows: Vec<Recommendation>) -> Vec<Recommendation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feedback_reaches_the_watch_again_row_at_once() {
+        use crate::discovery::Discovery;
+        use gstream_api::taste::{Ident, Opinion};
+        let film = |name: &str| Item {
+            id: name.into(),
+            name: name.into(),
+            kind: Kind::Movie,
+            ..Item::default()
+        };
+        let loaded = ForYou {
+            again: vec![film("A"), film("B")],
+            mine: vec![film("A")],
+            ..ForYou::default()
+        };
+        let about = Ident::of(&film("A")).unwrap();
+        let mut d = Discovery::default();
+        let shown = |d: &Discovery| {
+            let mut rows = loaded.clone();
+            sift_mine(&mut rows, &d.of("me"));
+            assert_eq!(rows.mine.len(), 1, "favourites stay");
+            rows.again.into_iter().map(|i| i.id).collect::<Vec<_>>()
+        };
+        for (opinion, hidden) in [
+            (Opinion::Hidden, true),
+            (Opinion::NotInterested, true),
+            (Opinion::Seen, true),
+            (Opinion::More, false),
+            (Opinion::Less, false),
+            (Opinion::Ignore, false),
+        ] {
+            d.change("me", |f| f.say(about.clone(), &[], opinion));
+            assert_eq!(!shown(&d).contains(&"A".to_owned()), hidden, "{opinion:?}");
+            assert!(d.undo("me"));
+            assert_eq!(shown(&d), ["A", "B"], "after undoing {opinion:?}");
+        }
+    }
 
     #[test]
     fn recommendations_do_not_repeat() {
