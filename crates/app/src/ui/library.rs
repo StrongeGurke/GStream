@@ -587,7 +587,7 @@ impl Library {
     /// Keeps the view as a row of the home page. Offered once it differs from the plain list.
     fn keep(&mut self, ui: &mut Ui, cx: &mut Cx, filtered: bool) {
         let q = &self.query;
-        let chosen = filtered || !q.genre.is_empty() || q.sort != SortBy::Name;
+        let chosen = filtered || !q.genre.is_empty() || q.sort != SortBy::Name || q.descending;
         if self.tabs[self.tab].source != Source::Items || !chosen {
             return;
         }
@@ -674,7 +674,7 @@ impl Library {
         if !q.language.is_empty() {
             parts.push(q.language.clone());
         }
-        if q.sort != SortBy::Name {
+        if q.sort != SortBy::Name || q.descending {
             let sorted = SortBy::MENU.iter().find(|s| s.0 == q.sort);
             parts.extend(sorted.map(|s| tr(s.1).to_owned()));
         }
