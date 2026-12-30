@@ -183,14 +183,16 @@ impl Home {
                 self.source = Some(source);
             }
         }
-        self.pinned_rows(cx);
         // Said something about a title, or changed the settings: what is hidden goes at once, and
         // better suggestions follow.
         let taste = (cx.cfg.discovery.version, cx.cfg.discovery.personal);
         if self.epoch.is_some() && self.taste != Some(taste) {
             self.sift(cx);
             self.suggest(cx);
+            // What was hidden from the saved views may be wanted again: ask once more.
+            self.asked = None;
         }
+        self.pinned_rows(cx);
         self.taste = Some(taste);
         self.epoch = Some(cx.epoch);
         if let Some(done) = self.for_you.take() {

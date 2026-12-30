@@ -142,6 +142,15 @@ pub fn add(pins: &mut Vec<Pin>, pin: Pin) -> bool {
     }
     let full = pins.iter().filter(|p| p.account == pin.account).count() >= MOST;
     if !full {
+        let mut pin = pin;
+        // Two rows of one name couldn't be told apart, and would scroll together.
+        let taken = |name: &str| (pins.iter()).any(|p| p.account == pin.account && p.name == name);
+        let base = pin.name.clone();
+        let mut n = 2;
+        while taken(&pin.name) {
+            pin.name = format!("{base} ({n})");
+            n += 1;
+        }
         pins.push(pin);
     }
     !full
@@ -203,6 +212,24 @@ mod tests {
         assert_eq!(pins.len(), MOST + 1);
         assert_eq!(position(&pins, "b", &pins[MOST].filter.clone()), Some(MOST));
         assert_eq!(position(&pins, "a", &pins[MOST].filter.clone()), None);
+    }
+
+    #[test]
+    fn no_two_rows_share_a_name() {
+        let filter = Filter::of(&anime()).unwrap();
+        let mut pins = Vec::new();
+        for descending in [true, false] {
+            let pin = Pin {
+                account: "a".into(),
+                name: "Shows".into(),
+                filter: Filter {
+                    descending,
+                    ..filter.clone()
+                },
+            };
+            assert!(add(&mut pins, pin));
+        }
+        assert_eq!(pins[1].name, "Shows (2)");
     }
 
     #[test]

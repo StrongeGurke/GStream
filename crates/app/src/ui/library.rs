@@ -605,13 +605,18 @@ impl Library {
             cx.cfg.pins.remove(n);
             tr("Removed from Home").to_owned()
         } else {
-            let name = self.pin_name();
             let pin = Pin {
                 account,
-                name: name.clone(),
+                name: self.pin_name(),
                 filter,
             };
             if pins::add(&mut cx.cfg.pins, pin) {
+                let name = cx
+                    .cfg
+                    .pins
+                    .last()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
                 tr_with("On Home: {name}", &[("name", &name)])
             } else {
                 tr_with(
@@ -651,6 +656,14 @@ impl Library {
         }
         if q.started {
             parts.push(tr("In progress").into());
+        }
+        match q.status {
+            "Continuing" => parts.push(tr("Continuing").into()),
+            "Ended" => parts.push(tr("Ended").into()),
+            _ => {}
+        }
+        if q.subtitles {
+            parts.push(tr("Has subtitles").into());
         }
         if let Some(rating) = q.min_rating {
             parts.push(format!("★ {rating}+"));
