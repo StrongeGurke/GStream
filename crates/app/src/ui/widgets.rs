@@ -542,6 +542,29 @@ pub fn spinner(ui: &mut Ui) {
     });
 }
 
+/// The same for a part of a page or a dialog, without the wait.
+pub fn spinner_small(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+    if ui.is_rect_visible(r) {
+        spin(ui.painter(), r.center(), 9.0, theme::text());
+    }
+}
+
+/// A pill whose symbol turns into the spinner while its work runs.
+pub fn busy_pill(ui: &mut Ui, glyph: &str, text: &str, primary: bool, busy: bool) -> Response {
+    let r = pill(ui, if busy { " " } else { glyph }, text, primary);
+    if busy && ui.is_rect_visible(r.rect) {
+        let color = if primary {
+            theme::on_accent()
+        } else {
+            theme::text()
+        };
+        let at = pos2(r.rect.left() + 28.0, r.rect.center().y);
+        spin(ui.painter(), at, 8.0, color);
+    }
+    r
+}
+
 pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
     let time = p.ctx().input(|i| i.time) as f32;
     let start = time * 5.0;

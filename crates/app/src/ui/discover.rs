@@ -316,7 +316,7 @@ impl Find {
 
     /// Nothing to play: asking for it is what is left.
     fn offer(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let session = cx.cfg.requests.session();
+        let session = cx.cfg.requests.session(&cx.me.id);
         if let Some(s) = &session
             && self.seerr.is_idle()
         {
@@ -404,7 +404,7 @@ impl Find {
                 ui.add_space(6.0);
                 ui.add_enabled_ui(!busy, |ui| {
                     if pill(ui, icon::PAPER_PLANE_TILT, label, true).clicked()
-                        && let Some(s) = cx.cfg.requests.session()
+                        && let Some(s) = cx.cfg.requests.session(&cx.me.id)
                     {
                         let series = found.series;
                         self.asked = cx.rt.load(async move { s.ask_for(tmdb, series).await });

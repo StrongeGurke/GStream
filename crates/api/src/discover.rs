@@ -46,7 +46,7 @@ fn year(text: &str) -> Option<i32> {
     text.get(..4)?.parse().ok().filter(|y| *y > 1800)
 }
 
-async fn read(mut res: net::Answer, limit: usize) -> Result<Vec<u8>> {
+pub(crate) async fn read(mut res: net::Answer, limit: usize) -> Result<Vec<u8>> {
     if !res.status().is_success() {
         return Err(match res.status().as_u16() {
             401 | 403 => Error::Unauthorized,
@@ -76,21 +76,29 @@ pub async fn picture(url: &str) -> Result<Vec<u8>> {
 #[derive(Deserialize)]
 struct Catalog {
     #[serde(default)]
-    metas: Vec<Meta>,
+    metas: Vec<Value>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct Meta {
-    id: String,
-    name: String,
-    #[serde(rename = "releaseInfo")]
-    release_info: Option<String>,
-    description: Option<String>,
-    poster: Option<String>,
-    #[serde(rename = "imdbRating")]
-    rating: Option<String>,
-    moviedb_id: Option<u64>,
+/// Addons write numbers as text and the other way round.
+fn text(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::to_owned)
+        .or_else(|| v.is_number().then(|| v.to_string()))
+}
+
+fn meta(v: &Value, series: bool) -> Option<Title> {
+    let name = text(&v["name"]).filter(|n| !n.is_empty())?;
+    Some(Title {
+        year: text(&v["releaseInfo"]).as_deref().and_then(year),
+        series,
+        overview: text(&v["description"]).unwrap_or_default(),
+        poster: text(&v["poster"]).unwrap_or_default(),
+        rating: text(&v["imdbRating"]).and_then(|r| r.parse().ok()),
+        tmdb: text(&v["moviedb_id"]).and_then(|t| t.parse().ok()),
+        imdb: text(&v["id"]).filter(|i| i.starts_with("tt")),
+        availability: Availability::Unknown,
+        name,
+    })
 }
 
 /// What is popular right now.
@@ -101,19 +109,8 @@ pub async fn popular(base: &str, series: bool) -> Result<Vec<Title>> {
     let catalog: Catalog = decode(&read(res, MAX_LIST).await?)?;
     Ok(catalog
         .metas
-        .into_iter()
-        .filter(|m| !m.name.is_empty())
-        .map(|m| Title {
-            year: m.release_info.as_deref().and_then(year),
-            series,
-            overview: m.description.unwrap_or_default(),
-            poster: m.poster.unwrap_or_default(),
-            rating: m.rating.and_then(|r| r.parse().ok()),
-            tmdb: m.moviedb_id,
-            imdb: m.id.starts_with("tt").then_some(m.id),
-            availability: Availability::Unknown,
-            name: m.name,
-        })
+        .iter()
+        .filter_map(|v| meta(v, series))
         .collect())
 }
 
@@ -283,7 +280,7 @@ impl Seerr {
         Err(refused)
     }
 
-    fn request(&self, method: Method, path: &str) -> net::Request {
+    pub(crate) fn request(&self, method: Method, path: &str) -> net::Request {
         let mut request = net::request(method.clone(), &format!("{}/api/v1{path}", self.base));
         if !self.cookies.is_empty() {
             request = request.header(header::COOKIE, &self.cookies);
@@ -375,6 +372,55 @@ mod tests {
                 .await
                 .unwrap()
                 .contains("GET /catalog/series/top.json")
+        );
+    }
+
+    #[test]
+    fn survives_entries_that_are_not_what_they_should_be() {
+        // Deterministic noise in every field, in the catalogue and in Seerr's lists.
+        let odd = [
+            json!(null),
+            json!(true),
+            json!(-1),
+            json!(1.5e300),
+            json!(""),
+            json!("2"),
+            json!("é…\u{0}"),
+            json!([]),
+            json!({}),
+            json!("x".repeat(10_000)),
+        ];
+        let keys = [
+            "id",
+            "name",
+            "title",
+            "mediaType",
+            "releaseInfo",
+            "releaseDate",
+            "description",
+            "overview",
+            "poster",
+            "posterPath",
+            "imdbRating",
+            "voteAverage",
+            "moviedb_id",
+            "mediaInfo",
+        ];
+        let mut seed = 7usize;
+        for _ in 0..5_000 {
+            let mut entry_ = serde_json::Map::new();
+            for k in keys {
+                seed = seed.wrapping_mul(1103515245).wrapping_add(12345) % 2_147_483_648;
+                entry_.insert(k.into(), odd[(seed >> 8) % odd.len()].clone());
+            }
+            let v = Value::Object(entry_);
+            drop((meta(&v, false), entry(&v, Some(true)), entry(&v, None)));
+        }
+        let good = json!({ "name": 1984, "imdbRating": 8, "moviedb_id": "841" });
+        let title = meta(&good, false).unwrap();
+        assert_eq!(
+            (title.name.as_str(), title.rating, title.tmdb),
+            ("1984", Some(8.0), Some(841))
         );
     }
 

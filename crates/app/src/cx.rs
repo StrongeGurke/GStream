@@ -130,6 +130,8 @@ pub enum Action {
     /// Fresh account data from the server.
     Me(Box<User>),
     CheckUpdates,
+    /// Look for Gelato and Seerr again.
+    CheckServices,
     /// Close and come back as the new version.
     Restart,
     Erase(Erase),
@@ -152,6 +154,7 @@ pub struct Cx<'a> {
     /// Increases whenever watch progress changed, so pages know to refresh.
     pub epoch: u64,
     pub updates: &'a mut Updater,
+    pub services: &'a crate::services::Services,
     pub actions: &'a mut Vec<Action>,
 }
 

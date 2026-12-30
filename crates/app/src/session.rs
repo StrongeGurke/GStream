@@ -70,6 +70,7 @@ pub struct Session {
     events: Receiver<ServerEvent>,
     resolving: Load<(Queue, How)>,
     edits: Vec<Load<()>>,
+    pub services: crate::services::Services,
 }
 
 /// Shared services, borrowed per call.
@@ -113,6 +114,7 @@ impl Session {
             events,
             resolving: Load::Idle,
             edits: Vec::new(),
+            services: Default::default(),
         };
         s.go(Route::Home);
         s
@@ -391,6 +393,7 @@ impl Session {
             gpus: env.gpus,
             epoch: self.epoch,
             updates: env.updates,
+            services: &self.services,
             actions: env.actions,
         }
     }
@@ -400,6 +403,8 @@ impl Session {
             return;
         };
         let now = ui.input(|i| i.time);
+        self.services
+            .tick(&self.client, env.rt, env.cfg, &self.me.id);
         if self.shown != page.id {
             self.shown = page.id;
             // Deeper pages come from the right, going back reveals the previous one from the left.

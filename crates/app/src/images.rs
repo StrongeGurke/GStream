@@ -233,6 +233,25 @@ impl Images {
         self.blurs.get(hash)?.clone()
     }
 
+    /// A soft breathing over a cover that is still on its way. Only for what is in view, at a
+    /// pace that costs next to nothing, and not at all with reduced motion.
+    fn pulse(&self, p: &Painter, rect: Rect, radius: CornerRadius, key: &str) {
+        let waiting = matches!(
+            self.entries.get(key),
+            Some(Entry {
+                slot: Slot::Loading,
+                ..
+            })
+        );
+        if !waiting || crate::ui::motion::still() || !p.clip_rect().intersects(rect) {
+            return;
+        }
+        let k = ((self.now * 3.5).sin() * 0.5 + 0.5) as f32;
+        p.rect_filled(rect, radius, theme::alpha(theme::text(), 0.02 + 0.07 * k));
+        p.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+    }
+
     /// Paints artwork cropped to fill `rect`. Falls back to a quiet surface.
     pub fn paint(
         &mut self,
@@ -265,6 +284,10 @@ impl Images {
                 None => p.rect_filled(rect, radius, theme::raised()),
             };
         }
+        if tex.is_none() {
+            let key = format!("{}{}", client.base(), image.path(width));
+            self.pulse(p, rect, radius, &key);
+        }
         if let Some((tex, _)) = &tex {
             p.add(textured(
                 rect,
@@ -290,6 +313,7 @@ impl Images {
         };
         let Some((tex, since)) = tex else {
             p.rect_filled(rect, radius, theme::raised());
+            self.pulse(p, rect, radius, url);
             return false;
         };
         let fade = ((self.now - since) / 0.3).clamp(0.0, 1.0) as f32;

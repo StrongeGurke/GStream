@@ -5,7 +5,22 @@ on:
     tags: ["v*"]
 permissions:
   contents: read
+# The same as in ci.yml, or its test cache isn't reused.
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
 jobs:
+  # Beside the build instead of before it. Nothing is published unless both pass.
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: test
+          save-if: false
+      - run: cargo test --workspace --locked
+
   # Runs the code of the repository and of every dependency, so it gets no secret.
   build:
     runs-on: windows-latest
@@ -20,7 +35,10 @@ jobs:
           test -s notes.md
           grep -qE '^[0-9a-f]{64}' assets/update.pub || { echo "::error::assets/update.pub is empty, see docs/RELEASING.md"; exit 1; }
       - run: rustup toolchain install stable --profile minimal --no-self-update
-      - run: cargo test --workspace --locked
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: release
+          save-if: false
       - run: cargo build --release -p gstream --locked
       - run: ./scripts/fetch-mpv.ps1
         shell: pwsh
@@ -40,7 +58,7 @@ jobs:
 
   # The only job that sees the signing key. It runs nothing of the repository.
   publish:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     environment: release
     permissions:

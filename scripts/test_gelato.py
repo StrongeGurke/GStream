@@ -87,6 +87,8 @@ class Seerr(Handler):
             return self.data({"version": "test"})
         if not self.signed_in():
             return self.data({"message": "not signed in"}, 403)
+        if path == "/auth/me":
+            return self.data({"id": 1})
         everything = [listed(i, x) for i, x in TITLES.items()]
         if path == "/search":
             term = urllib.parse.unquote(dict(p.split("=", 1) for p in url.query.split("&"))["query"]).lower()

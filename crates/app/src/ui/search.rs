@@ -7,7 +7,7 @@ use gstream_api::discover::Title;
 use gstream_api::models::{Item, Kind};
 
 use super::widgets::{Art, carousel, empty, failed, pill, spinner};
-use crate::cx::Cx;
+use crate::cx::{Cx, Route};
 use crate::finder::Finder;
 use crate::task::Load;
 use crate::theme::{self, MARGIN};
@@ -73,7 +73,7 @@ impl Search {
         if self.groups.iter().all(Vec::is_empty) {
             if self.finder.busy() {
                 spinner(ui);
-            } else if !cx.cfg.requests.seerr.is_empty() {
+            } else if !cx.cfg.requests.address(&cx.me.id).is_empty() {
                 // Nothing to stream: what can be asked for takes the page.
                 self.ask_seerr(cx, query);
                 ScrollArea::vertical()
@@ -119,7 +119,7 @@ impl Search {
                         });
                     }
                 }
-                if !cx.cfg.requests.seerr.is_empty() && !self.finder.busy() {
+                if !cx.cfg.requests.address(&cx.me.id).is_empty() && !self.finder.busy() {
                     if self.wanted.is_none() {
                         ui.horizontal(|ui| {
                             ui.add_space(MARGIN);
@@ -141,14 +141,17 @@ impl Search {
             return;
         }
         self.wanted = Some(query.to_owned());
-        if let Some(s) = cx.cfg.requests.session() {
-            let term = query.to_owned();
-            self.outside = cx.rt.fetch(async move { s.search(&term).await });
-        }
+        self.outside = match cx.cfg.requests.session(&cx.me.id) {
+            Some(s) => {
+                let term = query.to_owned();
+                cx.rt.fetch(async move { s.search(&term).await })
+            }
+            None => Load::Failed(gstream_api::Error::Unauthorized),
+        };
     }
 
     /// Seerr's answers, without what the library shows already.
-    fn requestable(&self, ui: &mut Ui, cx: &mut Cx) {
+    fn requestable(&mut self, ui: &mut Ui, cx: &mut Cx) {
         match &self.outside {
             Load::Ready(found) => {
                 let here = |t: &&Title| {
@@ -165,6 +168,16 @@ impl Search {
                     });
                 }
                 super::discover::row(ui, cx, tr("Not there yet? Request it"), &rest, false);
+            }
+            Load::Failed(gstream_api::Error::Unauthorized) => {
+                ui.horizontal(|ui| {
+                    ui.add_space(MARGIN);
+                    let text = tr("Sign in to Seerr again");
+                    if pill(ui, icon::PLUG, text, false).clicked() {
+                        self.wanted = None;
+                        cx.go(Route::Requests);
+                    }
+                });
             }
             Load::Failed(e) => {
                 let text = crate::i18n::error(e);

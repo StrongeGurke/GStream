@@ -39,6 +39,7 @@ plugins that change the web interface, which no native client can run · deletin
 
 ## Streaming and requests
 
+- **Both are optional.** GStream asks the server for Gelato's own route and Seerr for the signed-in user, once per start, when the Seerr address changes and on **Check again**. What is missing is named once on Home and can be dismissed. Without a kept address it looks for Seerr on port 5055 of the Jellyfin host.
 - **Gelato** (server plugin): its search results and stand-ins appear like other titles, and GStream shows that sources are being looked for. Tested with the released plugin 0.26.33.0 and a stand-in addon, not with AIOStreams itself.
 - **Seerr:** sign in with the Jellyfin account or a local one, search, request films and whole series, trending and upcoming rows. Only the session cookie is kept, in the Windows Credential Manager. Tested with a stand-in, not with a real Seerr.
 - **Without Seerr** the popular rows come from Cinemeta, Stremio's public catalogue. Such titles are matched against your server, and requesting them needs Seerr.

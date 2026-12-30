@@ -10,13 +10,35 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+# Without debug info builds are quicker and the cache is smaller. The release workflow sets the same,
+# the cache is only reused between identical settings.
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
 jobs:
   check:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+      # Only main writes: pull requests restore its cache and skip the minute it takes to save their own.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  # A tag can only reuse caches of main, so main keeps the release build warm for release.yml.
+  release-cache:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
+        with:
+          shared-key: release
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo build --release -p gstream --locked
