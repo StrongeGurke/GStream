@@ -408,7 +408,10 @@ impl Find {
             match release {
                 // Whatever turned up now would be something else.
                 Release::Coming(_) => self.missing = Some(Missing::NotYet),
-                Release::Unknown if self.seerr.is_pending() && now - since < PATIENCE => {}
+                Release::Unknown if self.seerr.is_pending() && now - since < PATIENCE => {
+                    // Without motion nothing else asks for the frame that ends this.
+                    ui.ctx().request_repaint_after_secs(0.5);
+                }
                 _ if self.search.is_idle() => {
                     let (c, t) = (cx.client.clone(), self.title.clone());
                     self.search = cx.rt.fetch(crate::discover::find(c, t));
