@@ -240,6 +240,11 @@ impl Detail {
             return;
         }
         let item = self.item.ready().unwrap_or(&self.seed).clone();
+        // Opened with little more than its id, only now it turns out not to be released.
+        if let find @ Route::Find { .. } = w::page_of(&item) {
+            cx.act(Action::Instead(find));
+            return;
+        }
         ScrollArea::vertical()
             .id_salt(("detail", &self.seed.id))
             .auto_shrink(false)

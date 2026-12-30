@@ -1,11 +1,12 @@
 //! Everything that belongs to one signed-in user: pages, server events and playback requests.
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
 
-use eframe::egui::{Ui, UiBuilder, vec2};
+use eframe::egui::{Rect, Ui, UiBuilder, vec2};
 use egui_phosphor::regular as icon;
+use gstream_api::discover::Title;
 use gstream_api::models::{Item, User, UserData};
 use gstream_api::{Client, ServerEvent};
 
@@ -22,6 +23,9 @@ use crate::ui::{
     detail::Detail, home::Home, island::Island, library::Library, live::Live,
     now_playing::NowPlaying, search::Search, settings::Settings, stats::Stats,
 };
+
+/// Name of the sign-in to Seerr for the island.
+const SEERR: &str = "seerr";
 
 enum View {
     Home(Box<Home>),
@@ -63,6 +67,8 @@ pub struct Session {
     shown_from: eframe::egui::Vec2,
     depth: usize,
     shown: u64,
+    /// The page shown last was a library.
+    in_library: bool,
     data: HashMap<String, UserData>,
     epoch: u64,
     /// Time at which pages should refresh, delayed so that bursts cause one refresh.
@@ -72,6 +78,8 @@ pub struct Session {
     resolving: Load<(Queue, How)>,
     edits: Vec<Load<()>>,
     pub services: crate::services::Services,
+    pub link: crate::services::Link,
+    asked: crate::asking::Asked,
     catalogue: crate::discover::Catalogue,
     library_news: bool,
 }
@@ -111,6 +119,7 @@ impl Session {
             shown_from: eframe::egui::Vec2::ZERO,
             depth: 0,
             shown: 0,
+            in_library: false,
             data: HashMap::new(),
             epoch: 0,
             refresh_at: None,
@@ -119,6 +128,8 @@ impl Session {
             resolving: Load::Idle,
             edits: Vec::new(),
             services: Default::default(),
+            link: Default::default(),
+            asked: Default::default(),
             catalogue: Default::default(),
             library_news: false,
         };
@@ -322,15 +333,54 @@ impl Session {
         });
     }
 
-    /// A title that was looked for is there: its page takes the place of the search.
-    pub fn found(&mut self, item: Item) {
-        if self
-            .pages
-            .last()
-            .is_some_and(|p| matches!(p.view, View::Find(_)))
-        {
+    /// The next page takes the place of the open one, which "back" skips.
+    pub fn instead(&mut self, route: Route) {
+        if self.pages.len() > 1 {
             self.pages.pop();
-            self.go(Route::Detail(item));
+        }
+        self.go(route);
+    }
+
+    /// Asks Seerr for a title, once. The island tells how it goes.
+    pub fn request(&mut self, rt: &Rt, cfg: &Config, island: &mut Island, t: &Title, from: Rect) {
+        let Some(seerr) = cfg.requests.session(&self.me.id) else {
+            return self.go(Route::Requests);
+        };
+        if self.asked.ask(rt, seerr, t) {
+            let doing = tr_with("Requesting “{name}”…", &[("name", &t.name)]);
+            let now = rt.ctx.input(|i| i.time);
+            island.send(&crate::asking::key(t), doing, Some(from), now);
+        }
+    }
+
+    pub fn connect_seerr(
+        &mut self,
+        rt: &Rt,
+        island: &mut Island,
+        address: &str,
+        how: crate::services::SignIn,
+        from: Rect,
+    ) {
+        if self.link.start(rt, &self.client, address, how) {
+            let now = rt.ctx.input(|i| i.time);
+            island.send(SEERR, tr("Connecting Seerr…").into(), Some(from), now);
+        }
+    }
+
+    /// Answers of Seerr to what was sent off.
+    fn answers(&mut self, cfg: &mut Config, island: &mut Island) {
+        for (key, name, answer) in self.asked.poll() {
+            let done = tr_with("“{name}” was requested", &[("name", &name)]);
+            island.answer(&key, answer.map(|()| done));
+        }
+        if let Some(answer) = self.link.poll(cfg, &self.me.id) {
+            if answer.is_ok() {
+                let ended = crate::services::Hint::SignIn.key(self.client.base());
+                cfg.dismissed_hints.retain(|k| *k != ended);
+                self.services.again();
+            }
+            let done = tr("Seerr is connected").to_owned();
+            island.answer(SEERR, answer.map(|()| done));
         }
     }
 
@@ -428,6 +478,8 @@ impl Session {
             epoch: self.epoch,
             updates: env.updates,
             services: &self.services,
+            link: &self.link,
+            asked: &self.asked,
             catalogue: &self.catalogue,
             actions: env.actions,
         }
@@ -451,7 +503,14 @@ impl Session {
                 std::cmp::Ordering::Equal => vec2(0.0, 18.0),
             };
             self.depth = depth;
-            self.shown_since = now;
+            // From one library to another only what differs changes: title, number, tabs, content.
+            let library = matches!(page.view, View::Library(_));
+            self.shown_since = if library && self.in_library {
+                f64::NEG_INFINITY
+            } else {
+                now
+            };
+            self.in_library = library;
             // Text fields and buttons of the previous page must not keep the keyboard.
             if !matches!(page.view, View::Search(_)) {
                 ui.memory_mut(|m| {
@@ -638,6 +697,7 @@ impl Session {
                     .request_repaint_after(std::time::Duration::from_secs_f64(at - now));
             }
         }
+        self.answers(cfg, island);
         let mut done = false;
         self.edits.retain_mut(|e| match e.take() {
             Some(Err(e)) => {

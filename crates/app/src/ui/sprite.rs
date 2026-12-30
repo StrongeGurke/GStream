@@ -186,7 +186,7 @@ pub fn draw(
     rt: &Rt,
     (pack, pet): (&Pack, &str),
     (animation, frame): (usize, usize),
-    mut at: Place,
+    at: Place,
 ) -> bool {
     let ctx = p.ctx().clone();
     let Some(look) = shelf.look(&ctx, rt, pack, pet) else {
@@ -195,14 +195,26 @@ pub fn draw(
     let (Some(texture), Some(atlas)) = (&look.texture, look.atlas.ready()) else {
         return false;
     };
-    let m = &pack.manifest;
+    paint(p, texture, atlas, &pack.manifest, (animation, frame), at);
+    true
+}
+
+/// The same for pictures that are on the graphics card already.
+pub fn paint(
+    p: &Painter,
+    texture: &TextureHandle,
+    atlas: &Atlas,
+    m: &Manifest,
+    (animation, frame): (usize, usize),
+    mut at: Place,
+) {
     let f = atlas.frame(m.animations[animation].cells[frame]);
     if f.size[0] == 0 {
-        return true;
+        return;
     }
     if at.tilt == 0.0 && at.squash == 0.0 {
         // On whole pixels, or rows of the picture would get different heights.
-        let density = ctx.pixels_per_point();
+        let density = p.ctx().pixels_per_point();
         let round = |v: f32| (v * density).round() / density;
         at.feet = pos2(round(at.feet.x), round(at.feet.y));
     }
@@ -231,7 +243,6 @@ pub fn draw(
         mesh.add_triangle(first, first + 2, first + 3);
     }
     p.add(Shape::mesh(mesh));
-    true
 }
 
 /// The shadow on the ground.

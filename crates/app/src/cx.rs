@@ -2,13 +2,15 @@
 
 use std::collections::HashMap;
 
+use eframe::egui::Rect;
 use gstream_api::Client;
 use gstream_api::discover::Title;
 use gstream_api::models::{Item, User, UserData};
 use gstream_api::taste::{Ident, Index, Opinion};
 
+use crate::asking::Asked;
 use crate::config::Config;
-use crate::discover::{Held, Reach};
+use crate::discover::{Held, Missing, Reach};
 use crate::images::Images;
 use crate::local::Erase;
 use crate::task::Rt;
@@ -45,10 +47,11 @@ pub enum Route {
     /// Settings, at the pet and its assistant.
     Companion,
     NowPlaying,
-    /// Looks for a title on the server; `missing` once it is known to have nothing to play.
+    /// Looks for a title on the server, or offers to ask for it if `missing` says that this is
+    /// all that is left.
     Find {
         title: Title,
-        missing: bool,
+        missing: Option<Missing>,
     },
     /// Settings, at Seerr.
     Requests,
@@ -94,8 +97,12 @@ pub enum Action {
     /// Open the search with this text.
     Search(String),
     Back,
-    /// The page that looked for a title found it, which takes its place.
-    Found(Box<Item>),
+    /// This page takes the place of the open one.
+    Instead(Route),
+    /// Signs in to the Seerr at this address. The place is that of the button.
+    ConnectSeerr(String, crate::services::SignIn, Rect),
+    /// Asks Seerr for a title. The place is that of the button.
+    Request(Box<Title>, Rect),
     Play {
         item: Item,
         from_start: bool,
@@ -173,6 +180,9 @@ pub struct Cx<'a> {
     pub epoch: u64,
     pub updates: &'a mut Updater,
     pub services: &'a crate::services::Services,
+    pub link: &'a crate::services::Link,
+    /// What was asked for in Seerr since the start.
+    pub asked: &'a Asked,
     /// What the server has, for titles from elsewhere. See `Cx::held`.
     pub catalogue: &'a crate::discover::Catalogue,
     pub actions: &'a mut Vec<Action>,
@@ -202,7 +212,13 @@ impl Cx<'_> {
 
     pub fn reach(&self, t: &Title) -> Reach {
         let index: Option<&Index<Held>> = self.catalogue.index();
-        crate::discover::reach(t, index, self.services.status())
+        let reach = crate::discover::reach(t, index, self.services.status());
+        match self.asked.about(t) {
+            Some(stage) if !matches!(reach, Reach::Library | Reach::Streamed) => {
+                stage.reach().unwrap_or(reach)
+            }
+            _ => reach,
+        }
     }
 
     pub fn data_of(&self, item: &Item) -> UserData {

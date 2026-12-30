@@ -159,7 +159,7 @@ impl Beyond {
     }
 
     pub fn busy(&self) -> bool {
-        self.sources().iter().any(|(_, s)| *s == State::Asking)
+        self.sources().iter().any(|(_, s, _)| *s == State::Asking)
     }
 
     /// Asks the sources that failed again.
@@ -172,8 +172,16 @@ impl Beyond {
         }
     }
 
-    /// The sources that take part, by the name people know, and how far each is.
-    pub fn sources(&self) -> Vec<(&'static str, State)> {
+    /// How many titles a source answered with, before the same ones of others are put together.
+    fn count(&self, source: Source) -> usize {
+        match &self.answers[source as usize] {
+            Some(Ok(list)) => list.len(),
+            _ => 0,
+        }
+    }
+
+    /// The sources that take part, by the name people know, how far each is and how much it found.
+    pub fn sources(&self) -> Vec<(&'static str, State, usize)> {
         if self.term.chars().count() < SHORTEST {
             return Vec::new();
         }
@@ -193,11 +201,19 @@ impl Beyond {
             _ => 2,
         });
         [
-            (mark("Seerr"), state(Source::Seerr)),
-            (mark("Public catalogue"), public),
+            (
+                mark("Seerr"),
+                state(Source::Seerr),
+                self.count(Source::Seerr),
+            ),
+            (
+                mark("Public catalogue"),
+                public,
+                self.count(Source::Films) + self.count(Source::Shows),
+            ),
         ]
         .into_iter()
-        .filter_map(|(name, s)| Some((name, s?)))
+        .filter_map(|(name, s, count)| Some((name, s?, count)))
         .collect()
     }
 }
@@ -304,6 +320,11 @@ mod tests {
         frames(&mut b, &rt, "dune", &all(&base), 900);
         let names: Vec<&str> = b.titles.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Dune", "Dune Drifter"]);
+        // Who knows it stays known when the same titles are put together.
+        let origins: Vec<(bool, bool)> = (b.titles.iter())
+            .map(|t| (t.origin.seerr, t.origin.catalogue))
+            .collect();
+        assert_eq!(origins, [(true, true), (false, true)]);
         // One entry with what both know.
         assert_eq!(
             (b.titles[0].tmdb, b.titles[0].imdb.as_deref()),
@@ -312,8 +333,8 @@ mod tests {
         assert_eq!(
             b.sources(),
             [
-                ("Seerr", State::Answered),
-                ("Public catalogue", State::Failed)
+                ("Seerr", State::Answered, 1),
+                ("Public catalogue", State::Failed, 2)
             ]
         );
         assert_eq!(seen.lock().unwrap().len(), 3);

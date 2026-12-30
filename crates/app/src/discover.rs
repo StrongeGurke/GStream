@@ -1,8 +1,8 @@
 //! Titles that may not be on the server yet: where the lists come from, the session with Seerr,
 //! and finding such a title on the server. No drawing, see `ui::discover`.
 
-use gstream_api::discover::Availability;
-use gstream_api::discover::{self, Seerr, Title};
+use chrono::NaiveDate;
+use gstream_api::discover::{self, Availability, Release, Seerr, Title};
 pub use gstream_api::is_streamed;
 use gstream_api::models::{Item, Kind};
 use gstream_api::services::Presence;
@@ -172,19 +172,22 @@ async fn from_seerr(s: &Seerr) -> Result<Shelves> {
     })
 }
 
-/// The one among search results that is this title.
+/// The one among search results that certainly is this title, see `Ident::surely`. A file goes
+/// before something that is only streamed.
 pub fn pick<'a>(results: &'a [Item], title: &Title) -> Option<&'a Item> {
     let wanted = Ident::from_title(title);
-    let found = |sure: bool| {
-        results.iter().find(|i| {
-            Ident::of(i).is_some_and(|id| {
-                let numbers = (id.imdb.is_some() && id.imdb == wanted.imdb)
-                    || (id.tmdb.is_some() && id.tmdb == wanted.tmdb);
-                (numbers || !sure) && id.same(&wanted)
-            })
-        })
-    };
-    found(true).or_else(|| found(false))
+    let sure = |i: &&Item| Ident::of(i).is_some_and(|id| id.surely(&wanted));
+    let mut fitting: Vec<&Item> = results.iter().filter(sure).collect();
+    fitting.sort_by_key(|i| is_streamed(i));
+    fitting.first().copied()
+}
+
+/// Something of this server that could be it, but nobody can be sure.
+fn perhaps<'a>(results: &'a [Item], title: &Title) -> Option<&'a Item> {
+    let wanted = Ident::from_title(title);
+    results
+        .iter()
+        .find(|i| !is_streamed(i) && Ident::of(i).is_some_and(|id| id.same(&wanted)))
 }
 
 /// The same titles from several sources once each, with everything any of them knows. The first
@@ -193,7 +196,7 @@ pub fn merge(lists: impl IntoIterator<Item = Vec<Title>>) -> Vec<Title> {
     let mut out: Vec<(Ident, Title)> = Vec::new();
     for t in lists.into_iter().flatten() {
         let ident = Ident::from_title(&t);
-        let Some((known, first)) = out.iter_mut().find(|(i, _)| i.same(&ident)) else {
+        let Some((known, first)) = out.iter_mut().find(|(i, _)| i.surely(&ident)) else {
             out.push((ident, t));
             continue;
         };
@@ -201,6 +204,10 @@ pub fn merge(lists: impl IntoIterator<Item = Vec<Title>>) -> Vec<Title> {
         first.tmdb = first.tmdb.or(t.tmdb);
         first.year = first.year.or(t.year);
         first.rating = first.rating.or(t.rating);
+        first.released = first.released.or(t.released);
+        first.unfinished |= t.unfinished;
+        first.asked |= t.asked;
+        first.origin = first.origin.and(t.origin);
         for (mine, other) in [
             (&mut first.poster, t.poster),
             (&mut first.overview, t.overview),
@@ -236,6 +243,8 @@ pub struct Held {
 pub enum Reach {
     Library,
     Streamed,
+    /// Not released yet, with the day if that is known.
+    Coming(Option<NaiveDate>),
     /// Seerr says the server has it, although it wasn't found there.
     Available,
     Partial,
@@ -257,7 +266,20 @@ impl Reach {
 
 pub fn reach(t: &Title, index: Option<&Index<Held>>, status: Option<&Status>) -> Reach {
     let ident = Ident::from_title(t);
-    if let Some(held) = index.and_then(|i| i.get(&ident)) {
+    let held = index.and_then(|i| i.get(&ident));
+    if let Release::Coming(day) = t.release(today())
+        && held.is_none_or(|h| h.streamed)
+    {
+        // Gelato has an entry for everything there is a page about, and Seerr takes that for a
+        // film the server has. Nothing of the kind can be watched before it is out.
+        return match t.availability {
+            Availability::Processing => Reach::Processing,
+            Availability::Requested => Reach::Requested,
+            _ if t.asked => Reach::Requested,
+            _ => Reach::Coming(day),
+        };
+    }
+    if let Some(held) = held {
         return if held.streamed {
             Reach::Streamed
         } else {
@@ -341,8 +363,47 @@ impl Catalogue {
     }
 }
 
-/// Looks for a title on the server, which with Gelato also finds what it can stream.
-pub async fn find(client: Client, title: Title) -> Result<Option<Item>> {
+pub fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// Whether Gelato has an entry for something that isn't out yet. Its sources would be something
+/// else, so they aren't even looked for.
+pub fn not_yet(item: &Item) -> Option<Release> {
+    if !is_streamed(item) {
+        return None;
+    }
+    let known = Title {
+        released: discover::day(&item.premiere_date),
+        year: item.production_year,
+        ..Default::default()
+    };
+    Some(known.release(today())).filter(|r| matches!(r, Release::Coming(_)))
+}
+
+/// Why there is nothing to play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    /// The server has nothing that certainly is this title.
+    NotFound,
+    /// It isn't out yet, so nobody looked.
+    NotYet,
+    /// The title is there, but without anything confirmed to play.
+    NoSource,
+}
+
+/// What came of looking for a title on the server.
+#[derive(Clone, Debug)]
+pub enum Found {
+    Playable(Box<Item>),
+    NoSource,
+    /// With something similar the server has, for somebody to decide.
+    Nothing(Option<Box<Item>>),
+}
+
+/// Looks for a title on the server, which with Gelato also finds what it can stream. Never call
+/// it for something that isn't out yet.
+pub async fn find(client: Client, title: Title) -> Result<Found> {
     let q = ItemQuery {
         search: title.name.clone(),
         kinds: if title.series { "Series" } else { "Movie" },
@@ -352,7 +413,19 @@ pub async fn find(client: Client, title: Title) -> Result<Option<Item>> {
         ..Default::default()
     };
     let results = client.items(&q).await?.items;
-    Ok(pick(&results, &title).cloned())
+    let Some(item) = pick(&results, &title) else {
+        let similar = perhaps(&results, &title).cloned().map(Box::new);
+        return Ok(Found::Nothing(similar));
+    };
+    if is_streamed(item) && item.kind == Kind::Movie {
+        // Opening it makes Gelato look for sources.
+        let full = client.item(&item.id).await?;
+        if full.media_sources.is_empty() {
+            return Ok(Found::NoSource);
+        }
+        return Ok(Found::Playable(Box::new(full)));
+    }
+    Ok(Found::Playable(Box::new(item.clone())))
 }
 
 /// The title to ask Seerr for in place of an item without anything to play: a film, or the series
@@ -377,6 +450,9 @@ pub fn title_of(item: &Item) -> Option<Title> {
         tmdb: provider(item, "Tmdb")
             .filter(|_| own)
             .and_then(|t| t.parse().ok()),
+        imdb: provider(item, "Imdb").filter(|_| own).map(str::to_owned),
+        released: discover::day(&item.premiere_date).filter(|_| own),
+        genres: item.genres.clone(),
         ..Default::default()
     })
 }
@@ -427,6 +503,78 @@ mod tests {
             ..Default::default()
         };
         assert!(pick(&results, &title).is_none());
+    }
+
+    #[test]
+    fn only_what_is_certain_counts() {
+        let results = [item("Zelda Concert", 2027, "1"), item("Zelda", 2026, "2")];
+        let film = |year, tmdb| Title {
+            name: "Zelda".into(),
+            year,
+            tmdb,
+            ..Default::default()
+        };
+        // Another number, another film, whatever its name is.
+        assert!(pick(&results, &film(Some(2026), Some(9))).is_none());
+        // One year off, or no year at all, is a guess. That is only offered.
+        assert!(pick(&results, &film(Some(2027), None)).is_none());
+        assert!(pick(&results, &film(None, None)).is_none());
+        assert_eq!(
+            perhaps(&results, &film(Some(2027), None)).unwrap().id,
+            "Zelda2026"
+        );
+        assert!(pick(&results, &film(Some(2026), None)).is_some());
+    }
+
+    #[test]
+    fn a_file_goes_before_an_entry_of_gelato() {
+        let mut streamed = item("Dune", 2021, "438631");
+        streamed.id = "gelato".into();
+        streamed.provider_ids.insert("Stremio".into(), "tt1".into());
+        let results = [streamed, item("Dune", 2021, "438631")];
+        let title = title("Dune", Some(438_631), None);
+        assert_eq!(pick(&results, &title).unwrap().id, "Dune2021");
+    }
+
+    /// The Zelda film: Gelato has an entry with the right number, and Seerr calls it available.
+    #[test]
+    fn what_is_not_released_is_neither_there_nor_searched_for() {
+        let day = today() + chrono::Days::new(120);
+        let zelda = Title {
+            released: Some(day),
+            availability: Availability::Available,
+            ..title("Zelda", Some(1_177_369), None)
+        };
+        let entry = |streamed| Held {
+            id: "x".into(),
+            streamed,
+            played: false,
+        };
+        let ident = Ident::from_title(&zelda);
+        let gelato = Index::new([(ident.clone(), entry(true))]);
+        let status = Status {
+            gelato: Presence::Present,
+            seerr: SeerrState::SignedIn,
+        };
+        let see = |t: &Title, i| reach(t, Some(i), Some(&status));
+        assert_eq!(see(&zelda, &gelato), Reach::Coming(Some(day)));
+        let asked = Title {
+            asked: true,
+            ..zelda.clone()
+        };
+        assert_eq!(see(&asked, &gelato), Reach::Requested);
+        // A real file is a real file.
+        let file = Index::new([(ident, entry(false))]);
+        assert_eq!(see(&zelda, &file), Reach::Library);
+
+        let mut item = item("Zelda", 2027, "1177369");
+        item.premiere_date = format!("{day}T00:00:00.0000000Z");
+        assert_eq!(not_yet(&item), None);
+        item.provider_ids
+            .insert("Stremio".into(), "tt29873948".into());
+        assert_eq!(not_yet(&item), Some(Release::Coming(Some(day))));
+        item.premiere_date = "2020-01-01T00:00:00Z".into();
+        assert_eq!(not_yet(&item), None);
     }
 
     #[test]
@@ -514,5 +662,68 @@ mod tests {
         };
         assert_eq!(see(&asked, &seerr), Reach::Processing);
         assert_eq!(reach(&asked, None, None), Reach::Processing);
+    }
+}
+
+#[cfg(test)]
+mod probe {
+    use super::*;
+
+    /// Prints what the real servers of GSTREAM_PROFILE say about GSTREAM_TITLE.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "asks real servers"]
+    async fn probe() {
+        let cfg = crate::config::Config::load();
+        let a = cfg.account().unwrap().clone();
+        let token = secrets::load(&a.key()).unwrap();
+        let c = Client::new(&a.server, cfg.device())
+            .unwrap()
+            .with_session(&token, &a.user_id);
+        let name = std::env::var("GSTREAM_TITLE").unwrap();
+        let q = ItemQuery {
+            search: name.clone(),
+            kinds: "Movie,Series",
+            limit: 30,
+            fields: "ProviderIds",
+            count: false,
+            ..Default::default()
+        };
+        for i in c.items(&q).await.unwrap().items {
+            println!(
+                "JF {:?} {:?} {:?} prem={} streamed={} ids={:?}",
+                i.kind,
+                i.name,
+                i.production_year,
+                i.premiere_date,
+                is_streamed(&i),
+                i.provider_ids
+            );
+        }
+        let Some(cookies) = secrets::load(&key(&std::env::var("GSTREAM_SEERR").unwrap())) else {
+            println!("no seerr session");
+            return;
+        };
+        let s = Seerr::resume(&std::env::var("GSTREAM_SEERR").unwrap(), &cookies);
+        println!("SEERR {:?}", s.check().await);
+        for t in s.search(&name).await.unwrap().iter().take(6) {
+            println!(
+                "S {:?} {:?} {:?} {:?} {:?} {:?}",
+                t.name, t.series, t.year, t.released, t.tmdb, t.availability
+            );
+        }
+        let t = s.search(&name).await.unwrap()[0].clone();
+        println!(
+            "D {:?}",
+            s.title(t.tmdb.unwrap(), t.series).await.unwrap().map(|d| (
+                d.name,
+                d.released,
+                d.unfinished,
+                d.imdb,
+                d.availability
+            ))
+        );
+        for t in s.upcoming().await.unwrap().iter().take(8) {
+            println!("U {:?} {:?} {:?}", t.name, t.released, t.availability);
+        }
     }
 }

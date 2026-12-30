@@ -490,6 +490,15 @@ pub struct Pack {
     pub manifest: std::sync::Arc<Manifest>,
 }
 
+/// One of the packs that are part of GStream.
+pub fn built_in(origin: Origin) -> Option<Pack> {
+    let manifest = origin.files().and_then(|f| manifest(&f)).ok()?;
+    Some(Pack {
+        origin,
+        manifest: std::sync::Arc::new(manifest),
+    })
+}
+
 /// Everything there is: the built-in packs first, then what somebody added. Files that broke since
 /// are skipped with a note in the log. Reads files, so not for the UI thread.
 pub fn all(dir: &Path) -> Vec<Pack> {

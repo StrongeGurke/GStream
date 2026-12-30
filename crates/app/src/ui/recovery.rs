@@ -8,6 +8,7 @@ use super::symbol;
 use super::video::Outcome;
 use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx, Route};
+use crate::discover::Missing;
 use crate::playback::Playback;
 use crate::theme::{self, regular};
 
@@ -88,7 +89,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
                     out.close = true;
                     cx.act(Action::Go(Route::Find {
                         title,
-                        missing: true,
+                        missing: Some(Missing::NoSource),
                     }));
                 }
                 if pill(ui, icon::STETHOSCOPE, tr("Analyze server"), false).clicked() {

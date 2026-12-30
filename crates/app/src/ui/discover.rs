@@ -1,21 +1,22 @@
 //! Cards of titles from outside of the library, the search for one of them, the animation while
 //! the server looks for streams, and asking Seerr for what it can't find.
 
-use std::f32::consts::TAU;
-
 use eframe::egui::{
-    self, Color32, CursorIcon, Painter, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2,
-    vec2,
+    self, Color32, CursorIcon, Painter, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use gstream_api::discover::{Availability, Title};
+use gstream_api::discover::{Availability, Release, Title};
 use gstream_api::models::{Item, Kind};
+use gstream_api::services::Presence;
 use gstream_api::taste::Ident;
 
-use super::widgets::{Art, focus_ring, info, layout, line, pill, shadowed, shelf, wrapped_plain};
+use super::widgets::{
+    Art, focus_ring, info, layout, line, pill, shadowed, shelf, wrapped, wrapped_plain,
+};
+use crate::asking::Stage;
 use crate::cx::{Action, Cx, Route};
-use crate::discover::Reach;
-use crate::i18n::{tr, tr_with};
+use crate::discover::{Found, Missing, Reach};
+use crate::i18n::{self, tr, tr_with};
 use crate::task::Load;
 use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
@@ -41,6 +42,7 @@ fn status(reach: Reach) -> Option<(&'static str, Color32)> {
         Reach::Processing => (tr("On its way"), theme::amber()),
         Reach::Requested => (tr("Requested"), theme::amber()),
         Reach::Requestable => (tr("Can be requested"), theme::muted()),
+        Reach::Coming(_) => (tr("Not released yet"), theme::muted()),
         Reach::Missing => (tr("Not available"), theme::muted()),
         // Only a search tells, and the click starts one.
         Reach::Findable | Reach::Unknown => return None,
@@ -48,7 +50,8 @@ fn status(reach: Reach) -> Option<(&'static str, Color32)> {
 }
 
 /// A cover with its labels; `rank` puts a big number beside it.
-pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32) {
+/// `told` also says who knows it.
+pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32, told: bool) {
     let number = if rank.is_some() { width * 0.42 } else { 0.0 };
     let size = vec2(number + width, width * Art::Poster.ratio() + LABEL);
     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
@@ -120,6 +123,30 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32
         p.rect_filled(back, 9.0, Color32::from_black_alpha(215));
         p.galley(back.min + vec2(6.0, 3.0), label, color);
     }
+    // Where it was found is something else than whether it can be watched, so it has another place.
+    let origin = told.then(|| origin(t)).flatten();
+    if let Some(text) = &origin {
+        let label = layout(
+            &p,
+            text,
+            semibold(11.0),
+            theme::text(),
+            image.width() - 34.0,
+            1,
+        );
+        let size = label.size() + vec2(26.0, 7.0);
+        let corner = image.left_bottom() + vec2(6.0, -6.0 - size.y);
+        let back = Rect::from_min_size(corner, size);
+        p.rect_filled(back, 9.0, Color32::from_black_alpha(215));
+        let glyph = if t.origin.seerr {
+            icon::PAPER_PLANE_TILT
+        } else {
+            icon::GLOBE_SIMPLE
+        };
+        let at = pos2(back.left() + 12.0, back.center().y);
+        super::symbol::paint(&p, at, glyph, regular(11.5), theme::muted());
+        p.galley(back.min + vec2(21.0, 3.5), label, theme::text());
+    }
     let y = still.bottom() + 9.0;
     line(
         &p,
@@ -142,7 +169,10 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32
         Some(n) => format!("{n}. {}, {}", t.name, sub(t)),
         None => format!("{}, {}", t.name, sub(t)),
     };
-    let state = reach.map_or(String::new(), |(text, _)| format!(", {text}"));
+    let mut state = reach.map_or(String::new(), |(text, _)| format!(", {text}"));
+    if let Some(text) = &origin {
+        state = format!("{state}, {text}");
+    }
     info(&r, &format!("{label}{state}"));
     if r.clicked() {
         open(cx, t);
@@ -158,21 +188,37 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32
     r.on_hover_cursor(CursorIcon::PointingHand);
 }
 
+/// Who knows the title, by the names people know.
+fn origin(t: &Title) -> Option<String> {
+    match (t.origin.seerr, t.origin.catalogue) {
+        (true, true) => Some(format!("Seerr + {}", tr("Catalogue"))),
+        (true, false) => Some("Seerr".into()),
+        (false, true) => Some(tr("Public catalogue").into()),
+        (false, false) => None,
+    }
+}
+
 /// Straight to its page if the server has it, otherwise to the search for it.
 fn open(cx: &mut Cx, t: &Title) {
-    let held = cx.held(&Ident::from_title(t)).map(|h| h.id.clone());
-    cx.go(match held {
-        Some(id) => Route::Detail(Item {
-            id,
-            name: t.name.clone(),
-            kind: if t.series { Kind::Series } else { Kind::Movie },
-            ..Default::default()
-        }),
+    let coming = matches!(t.release(crate::discover::today()), Release::Coming(_));
+    let held = cx.held(&Ident::from_title(t));
+    let held = held.filter(|h| !coming || !h.streamed);
+    cx.go(match held.map(|h| h.id.clone()) {
+        Some(id) => detail(t, id),
         None => Route::Find {
             title: t.clone(),
-            missing: false,
+            missing: coming.then_some(Missing::NotYet),
         },
     });
+}
+
+fn detail(t: &Title, id: String) -> Route {
+    Route::Detail(Item {
+        id,
+        name: t.name.clone(),
+        kind: if t.series { Kind::Series } else { Kind::Movie },
+        ..Default::default()
+    })
 }
 
 /// Outside titles in the same grid as those of the library.
@@ -195,13 +241,14 @@ pub fn grid(ui: &mut Ui, cx: &mut Cx, titles: &[&Title]) {
                 t,
                 None,
                 width,
+                false,
             );
         }
     }
 }
 
 /// A row of outside titles.
-pub fn row(ui: &mut Ui, cx: &mut Cx, heading: &str, titles: &[Title], ranked: bool) {
+pub fn row(ui: &mut Ui, cx: &mut Cx, heading: &str, titles: &[Title], ranked: bool, told: bool) {
     if titles.is_empty() {
         return;
     }
@@ -215,7 +262,7 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, heading: &str, titles: &[Title], ranked: bo
         titles.len(),
         |ui, i| {
             ui.push_id((heading, i), |ui| {
-                card(ui, cx, &titles[i], ranked.then_some(i + 1), width);
+                card(ui, cx, &titles[i], ranked.then_some(i + 1), width, told);
             });
         },
     );
@@ -223,7 +270,7 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, heading: &str, titles: &[Title], ranked: bo
 
 // --- Waiting for streams ---
 
-/// Rings and sparks around a magnifier, and what is being done. `since` is when the wait began.
+/// Poring looks for it, with rings around, and what is being done. `since` is when the wait began.
 pub fn searching(ui: &Ui, p: &Painter, center: egui::Pos2, since: f64, name: &str) {
     let now = ui.input(|i| i.time);
     let t = (now - since) as f32;
@@ -239,24 +286,11 @@ pub fn searching(ui: &Ui, p: &Painter, center: egui::Pos2, since: f64, name: &st
         };
         p.circle_stroke(
             center,
-            22.0 + k * 46.0,
-            Stroke::new(2.0, alpha(accent, (1.0 - k) * 0.55)),
+            34.0 + k * 60.0,
+            Stroke::new(1.5, alpha(accent, (1.0 - k) * 0.28)),
         );
     }
-    // Sparks circling on a tilted path.
-    for i in 0..9 {
-        let a = phase * 2.1 + i as f32 / 9.0 * TAU;
-        let depth = (a.sin() + 1.0) / 2.0;
-        let at = center + vec2(a.cos() * 52.0, a.sin() * 17.0);
-        p.circle_filled(at, 1.6 + depth * 2.4, alpha(accent, 0.3 + depth * 0.7));
-    }
-    let wobble = vec2((phase * 2.6).cos(), (phase * 2.6).sin()) * 4.0;
-    let lens = center + wobble - vec2(3.0, 3.0);
-    p.circle_stroke(lens, 11.0, Stroke::new(3.0, theme::text()));
-    p.line_segment(
-        [lens + vec2(8.0, 8.0), lens + vec2(17.0, 17.0)],
-        Stroke::new(3.5, theme::text()),
-    );
+    super::poring::wait(p, center + vec2(0.0, 34.0), 100, t);
 
     let steps = [
         tr("Searching for sources…"),
@@ -287,204 +321,533 @@ pub fn searching(ui: &Ui, p: &Painter, center: egui::Pos2, since: f64, name: &st
         vec2(70.0, 4.0),
     );
     p.add(Shape::rect_filled(knob, 2.0, accent));
-    ui.ctx().request_repaint();
+    if !still {
+        ui.ctx().request_repaint_after_secs(1.0 / 40.0);
+    }
 }
 
-/// The page between a click on an outside title and its page on the server.
+/// The page between a click on an outside title and its page on the server. Where nothing can be
+/// played, it says why and offers to ask for it.
 pub struct Find {
     pub title: Title,
-    /// The server is known to have nothing to play.
-    missing: bool,
+    missing: Option<Missing>,
     since: Option<f64>,
-    search: Load<Option<Item>>,
-    asked: Load<()>,
-    /// Seerr's entry for it, which knows its number there and whether it was asked for.
+    search: Load<Found>,
+    /// Something on the server that may be it.
+    similar: Option<Box<Item>>,
+    /// Seerr's entry for it, which knows the day and whether it was asked for.
     seerr: Load<Option<Title>>,
+    /// The same again after a while, as its state changes on the server.
+    news: Load<Option<Title>>,
+    asked_at: f64,
 }
 
-/// Seerr's entry for a title.
-fn matching(found: Vec<Title>, t: &Title) -> Option<Title> {
-    let wanted = Ident::from_title(t);
-    let same = |f: &&Title| Ident::from_title(f).same(&wanted);
-    let exact = |f: &&Title| t.tmdb.is_some() && f.tmdb == t.tmdb;
-    let found = || found.iter().filter(same);
-    found().find(exact).or_else(|| found().next()).cloned()
-}
+/// Seerr's answer decides whether to look for sources at all, but it isn't waited for longer.
+const PATIENCE: f64 = 6.0;
+const NEWS: f64 = 60.0;
 
 impl Find {
-    pub fn new(title: Title, missing: bool) -> Self {
+    pub fn new(title: Title, missing: Option<Missing>) -> Self {
         Self {
             title,
             missing,
             since: None,
             search: Load::Idle,
-            asked: Load::Idle,
+            similar: None,
             seerr: Load::Idle,
+            news: Load::Idle,
+            asked_at: 0.0,
+        }
+    }
+
+    /// Loads Seerr's entry, and again once a minute while the page is looked at.
+    fn ask_seerr(&mut self, ui: &Ui, cx: &Cx, now: f64) {
+        let lookup = |cx: &Cx, t: &Title| {
+            let s = cx.cfg.requests.session(&cx.me.id)?;
+            let t = t.clone();
+            Some(cx.rt.fetch(async move { s.lookup(&t).await }))
+        };
+        if self.seerr.is_idle()
+            && let Some(load) = lookup(cx, &self.title)
+        {
+            (self.seerr, self.asked_at) = (load, now);
+        }
+        if self.seerr.poll()
+            && let Load::Ready(Some(t)) = &self.seerr
+        {
+            self.title = learn(&self.title, t);
+        }
+        if matches!(self.seerr, Load::Ready(_)) && super::pet::in_front(ui.ctx()) {
+            let left = self.asked_at + NEWS - now;
+            if left <= 0.0 && !self.news.is_pending() {
+                self.asked_at = now;
+                self.news = lookup(cx, &self.title).unwrap_or_default();
+            }
+            ui.ctx().request_repaint_after_secs(left.max(1.0) as f32);
+        }
+        // A failure in between isn't worth a word.
+        if let Some(Ok(Some(t))) = self.news.take() {
+            self.seerr = Load::Ready(Some(t));
         }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let now = ui.input(|i| i.time);
         let since = *self.since.get_or_insert(now);
-        if self.search.is_idle() && !self.missing {
-            let (c, t) = (cx.client.clone(), self.title.clone());
-            self.search = cx.rt.fetch(crate::discover::find(c, t));
+        self.ask_seerr(ui, cx, now);
+        // A file on the server beats everything. Known without a search, which would be Gelato's.
+        let held = cx.held(&Ident::from_title(&self.title));
+        if self.missing != Some(Missing::NoSource)
+            && let Some(id) = held.filter(|h| !h.streamed).map(|h| h.id.clone())
+        {
+            cx.act(Action::Instead(detail(&self.title, id)));
+            return;
+        }
+        let release = self.title.release(crate::discover::today());
+        if self.missing.is_none() {
+            match release {
+                // Whatever turned up now would be something else.
+                Release::Coming(_) => self.missing = Some(Missing::NotYet),
+                Release::Unknown if self.seerr.is_pending() && now - since < PATIENCE => {}
+                _ if self.search.is_idle() => {
+                    let (c, t) = (cx.client.clone(), self.title.clone());
+                    self.search = cx.rt.fetch(crate::discover::find(c, t));
+                }
+                _ => {}
+            }
         }
         self.search.poll();
-        self.seerr.poll();
-        self.asked.poll();
-        match &self.search {
-            Load::Ready(Some(item)) => {
-                cx.act(Action::Found(Box::new(item.clone())));
+        match &mut self.search {
+            Load::Ready(Found::Playable(item)) => {
+                cx.act(Action::Instead(Route::Detail((**item).clone())));
                 return;
             }
-            Load::Ready(None) => self.missing = true,
-            Load::Failed(e) => {
-                if super::widgets::failed(ui, e) {
-                    self.search = Load::Idle;
-                    self.since = None;
-                }
-                return;
+            Load::Ready(Found::NoSource) => self.missing = Some(Missing::NoSource),
+            Load::Ready(Found::Nothing(similar)) => {
+                self.missing = Some(Missing::NotFound);
+                self.similar = similar.take().or(self.similar.take());
             }
             _ => {}
         }
-        let rect = ui.available_rect_before_wrap();
-        if !self.missing {
+        let failed = matches!(self.search, Load::Failed(_));
+        if self.missing.is_none() && !failed {
+            let rect = ui.available_rect_before_wrap();
             let p = ui.painter().clone();
-            searching(
-                ui,
-                &p,
-                rect.center() - vec2(0.0, 40.0),
-                since,
-                &self.title.name,
-            );
-            return;
+            let at = rect.center() - vec2(0.0, 40.0);
+            return searching(ui, &p, at, since, &self.title.name);
         }
-        self.offer(ui, cx);
+        egui::ScrollArea::vertical()
+            .id_salt("find")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                self.offer(ui, cx, release);
+                super::widgets::page_end(ui);
+            });
     }
 
-    /// Nothing to play: asking for it is what is left.
-    fn offer(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let session = cx.cfg.requests.session(&cx.me.id);
-        if let Some(s) = &session
-            && self.seerr.is_idle()
-        {
-            let (s, t) = (s.clone(), self.title.clone());
-            self.seerr = cx
-                .rt
-                .fetch(async move { s.search(&t.name).await.map(|f| matching(f, &t)) });
-        }
+    fn offer(&mut self, ui: &mut Ui, cx: &mut Cx, release: Release) {
         ui.add_space(theme::TOP + 20.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             ui.add_space(MARGIN);
-            let width = Art::Poster.width() * 1.3;
-            let (cover, _) =
-                ui.allocate_exact_size(vec2(width, width * Art::Poster.ratio()), Sense::hover());
-            let p = ui.painter().clone();
-            cx.images.paint_url(&p, cover, &self.title.poster, 18.0);
-            ui.add_space(24.0);
+            let wide = ui.available_width() > 620.0;
+            if wide {
+                let width = Art::Poster.width() * 1.6;
+                let size = vec2(width, width * Art::Poster.ratio());
+                let (cover, _) = ui.allocate_exact_size(size, Sense::hover());
+                let p = ui.painter().clone();
+                if !cx.images.paint_url(&p, cover, &self.title.poster, 18.0) {
+                    let font = regular(width * 0.22);
+                    super::symbol::paint(
+                        &p,
+                        cover.center(),
+                        icon::FILM_STRIP,
+                        font,
+                        theme::faint(),
+                    );
+                }
+                ui.add_space(28.0);
+            }
             ui.vertical(|ui| {
                 ui.set_max_width((ui.available_width() - MARGIN).min(560.0));
-                wrapped_plain(ui, &self.title.name, display(30.0), theme::text());
-                ui.label(egui::RichText::new(sub(&self.title)).color(theme::muted()));
-                ui.add_space(6.0);
-                wrapped_plain(
-                    ui,
-                    &self.title.overview,
-                    regular(14.0),
-                    alpha(theme::text(), 0.85),
-                );
-                ui.add_space(14.0);
-                self.asking(ui, cx, session.is_some());
+                wrapped_plain(ui, &self.title.name, display(32.0), theme::text());
+                let mut facts = sub(&self.title);
+                if !self.title.genres.is_empty() {
+                    let genres: Vec<&str> =
+                        self.title.genres.iter().take(3).map(|g| tr(g)).collect();
+                    facts = format!("{facts}  ·  {}", genres.join(", "));
+                }
+                wrapped_plain(ui, &facts, regular(14.0), theme::muted());
+                ui.add_space(10.0);
+                self.why(ui, cx, release);
+                ui.add_space(10.0);
+                let color = alpha(theme::text(), 0.85);
+                wrapped_plain(ui, &self.title.overview, regular(14.0), color);
+                ui.add_space(18.0);
+                self.asking(ui, cx, release);
+                self.maybe(ui, cx);
             });
         });
     }
 
-    fn asking(&mut self, ui: &mut Ui, cx: &mut Cx, connected: bool) {
-        super::widgets::wrapped(
-            ui,
-            tr("There is nothing to play for this yet."),
-            semibold(16.0),
-            theme::amber(),
-        );
-        if !connected {
-            super::widgets::wrapped(
+    /// What is the matter, each case in its own words.
+    fn why(&mut self, ui: &mut Ui, cx: &mut Cx, release: Release) {
+        if let Load::Failed(e) = &self.search {
+            // Nobody knows yet whether it is there.
+            let text = tr("The search for it didn't work.");
+            notice(
                 ui,
-                tr("Connect Seerr to ask for it from here."),
-                regular(13.5),
-                theme::muted(),
+                icon::WIFI_SLASH,
+                text,
+                &crate::i18n::error(e),
+                theme::amber(),
             );
+            ui.add_space(4.0);
+            if pill(ui, icon::ARROW_CLOCKWISE, tr("Search again"), false).clicked() {
+                (self.search, self.since) = (Load::Idle, None);
+            }
+            return;
+        }
+        let series = self.title.series;
+        match (self.missing, release) {
+            (Some(Missing::NotYet), Release::Coming(Some(day))) => {
+                let on = [("date", &i18n::day(day) as &dyn std::fmt::Display)];
+                let text = tr_with("Coming on {date}", &on);
+                notice(
+                    ui,
+                    icon::CALENDAR_BLANK,
+                    tr("Not released yet"),
+                    &text,
+                    theme::amber(),
+                );
+            }
+            (Some(Missing::NotYet), _) => {
+                let text = tr("The day isn't known yet.");
+                notice(
+                    ui,
+                    icon::CALENDAR_BLANK,
+                    tr("Not released yet"),
+                    text,
+                    theme::amber(),
+                );
+            }
+            (Some(Missing::NoSource), _) => {
+                let text = tr("Your server knows it, but has nothing that can be played.");
+                let title = tr("No confirmed source found");
+                notice(ui, icon::FILM_STRIP, title, text, theme::amber());
+            }
+            _ => {
+                let title = if series {
+                    tr("Series not found")
+                } else {
+                    tr("Movie not found")
+                };
+                let gelato = cx.services.status().map(|s| s.gelato);
+                let text = if gelato == Some(Presence::Present) {
+                    tr("Neither your library nor Gelato has it.")
+                } else {
+                    tr("Your library doesn't have it.")
+                };
+                notice(
+                    ui,
+                    icon::MAGNIFYING_GLASS_MINUS,
+                    title,
+                    text,
+                    theme::amber(),
+                );
+            }
+        }
+    }
+
+    /// Asking for it through Seerr, or how far that is.
+    fn asking(&mut self, ui: &mut Ui, cx: &mut Cx, release: Release) {
+        if cx.cfg.requests.address(&cx.me.id).is_empty() {
+            let text = tr("Connect Seerr to ask for it from here.");
+            wrapped(ui, text, regular(13.5), theme::muted());
             ui.add_space(6.0);
             if pill(ui, icon::PLUG, tr("Connect Seerr"), true).clicked() {
                 cx.go(Route::Requests);
             }
             return;
         }
-        if matches!(self.asked, Load::Ready(())) {
-            super::widgets::wrapped(
-                ui,
-                tr("Requested. It appears once your server has it."),
-                regular(14.0),
-                theme::green(),
-            );
-            return;
-        }
-        if let Load::Failed(e) = &self.asked {
-            let text = crate::i18n::error(e);
-            super::widgets::wrapped(ui, &text, regular(13.5), theme::amber());
-        }
-        match &self.seerr {
-            Load::Ready(Some(found)) => {
-                let known = crate::discover::reach(found, None, None);
-                if let Some((text, color)) = status(known) {
-                    ui.label(egui::RichText::new(text).color(color));
-                }
-                // Partly there: a series may miss seasons.
-                let open = matches!(found.availability, Availability::Unknown)
-                    || (found.series && found.availability == Availability::Partial);
-                let Some(tmdb) = found.tmdb.filter(|_| open) else {
-                    return;
-                };
-                let busy = self.asked.is_pending();
-                let label = if found.series {
-                    tr("Request all seasons")
-                } else {
-                    tr("Request it")
-                };
-                ui.add_space(6.0);
-                ui.add_enabled_ui(!busy, |ui| {
-                    if pill(ui, icon::PAPER_PLANE_TILT, label, true).clicked()
-                        && let Some(s) = cx.cfg.requests.session(&cx.me.id)
-                    {
-                        let series = found.series;
-                        self.asked = cx.rt.load(async move { s.ask_for(tmdb, series).await });
-                    }
-                });
-            }
+        ui.label(egui::RichText::new(tr("Request through Seerr")).font(semibold(15.0)));
+        ui.add_space(4.0);
+        let entry = match &self.seerr {
+            Load::Ready(Some(entry)) => entry.clone(),
             Load::Ready(None) => {
-                let text = tr_with(
-                    "Seerr doesn't know “{name}”.",
-                    &[("name", &self.title.name)],
-                );
-                super::widgets::wrapped(ui, &text, regular(13.5), theme::muted());
+                let name = [("name", &self.title.name as &dyn std::fmt::Display)];
+                let text = tr_with("Seerr doesn't know “{name}”.", &name);
+                return wrapped(ui, &text, regular(13.5), theme::muted());
             }
             Load::Failed(e) => {
-                let text = crate::i18n::error(e);
-                super::widgets::wrapped(ui, &text, regular(13.5), theme::amber());
-                if pill(ui, icon::PLUG, tr("Connect Seerr"), false).clicked() {
-                    cx.go(Route::Requests);
+                let ended = matches!(e, gstream_api::Error::Unauthorized);
+                let text = if ended {
+                    tr("Your sign-in to Seerr has ended. Sign in again to keep requesting.")
+                } else {
+                    tr("Seerr doesn't answer right now.")
+                };
+                wrapped(ui, text, regular(13.5), theme::amber());
+                ui.add_space(4.0);
+                if ended {
+                    if pill(ui, icon::PLUG, tr("Connect Seerr"), true).clicked() {
+                        cx.go(Route::Requests);
+                    }
+                } else if pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked() {
+                    self.seerr = Load::Idle;
                 }
+                return;
             }
-            _ => {
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                super::widgets::spin(ui.painter(), r.center(), 12.0, theme::text());
+            _ => return super::widgets::spinner_small(ui),
+        };
+        let stage = cx.asked.about(&entry).cloned();
+        let standing = standing(&entry, release, stage.as_ref());
+        if let Some(Stage::Failed(why)) = &stage {
+            wrapped(ui, why, regular(13.5), theme::amber());
+            ui.add_space(4.0);
+        }
+        match standing {
+            Standing::Asking => {
+                ui.add_enabled_ui(false, |ui| {
+                    pill(ui, "", tr("Requesting…"), true);
+                });
+            }
+            Standing::Is(reach) => {
+                let (text, color) = status(reach).unwrap_or((tr("Requested"), theme::amber()));
+                let more = match reach {
+                    Reach::Processing => {
+                        tr("Seerr passed it on. It appears once your server has it.")
+                    }
+                    Reach::Available => tr(
+                        "Seerr says that your server has it, but nothing certain was found there.",
+                    ),
+                    _ => tr("It appears once your server has it."),
+                };
+                notice(ui, icon::CHECK_CIRCLE, text, more, color);
+            }
+            Standing::Open { rest, doubt } => {
+                if rest {
+                    let (text, color) = (tr("Partly there"), theme::green());
+                    ui.label(egui::RichText::new(text).font(semibold(13.5)).color(color));
+                }
+                let label = match (entry.series, rest) {
+                    (true, true) => tr("Request missing seasons"),
+                    (true, false) => tr("Request all seasons"),
+                    _ => tr("Request movie"),
+                };
+                let r = pill(ui, icon::PAPER_PLANE_TILT, label, true);
+                if r.clicked() {
+                    cx.act(Action::Request(Box::new(entry), r.rect));
+                }
+                if doubt {
+                    ui.add_space(4.0);
+                    let text = tr(
+                        "Your Seerr believes that the server has it already, because Gelato lists it there. It may close the request without looking for it.",
+                    );
+                    wrapped(ui, text, regular(12.5), theme::muted());
+                }
             }
         }
     }
+
+    /// Something that has the same name, for somebody to decide. Never opened by itself.
+    fn maybe(&self, ui: &mut Ui, cx: &mut Cx) {
+        let Some(item) = &self.similar else { return };
+        ui.add_space(14.0);
+        let text = tr("Something with this name is in your library. Is it this one?");
+        wrapped(ui, text, regular(13.0), theme::muted());
+        let name = match item.production_year {
+            Some(y) => format!("{} ({y})", item.name),
+            None => item.name.clone(),
+        };
+        if pill(ui, icon::FILM_STRIP, &name, false).clicked() {
+            cx.act(Action::Instead(Route::Detail((**item).clone())));
+        }
+    }
+}
+
+/// How far asking for a title is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Standing {
+    /// It can be asked for. `rest` for a series that is partly there, `doubt` if Seerr is wrong
+    /// about having it.
+    Open {
+        rest: bool,
+        doubt: bool,
+    },
+    Asking,
+    Is(Reach),
+}
+
+fn standing(entry: &Title, release: Release, stage: Option<&Stage>) -> Standing {
+    let coming = matches!(release, Release::Coming(_));
+    match stage {
+        Some(Stage::Asking) => return Standing::Asking,
+        Some(Stage::Asked(Availability::Processing)) => return Standing::Is(Reach::Processing),
+        Some(Stage::Asked(_)) if entry.availability != Availability::Processing => {
+            return Standing::Is(Reach::Requested);
+        }
+        _ => {}
+    }
+    match entry.availability {
+        Availability::Processing => Standing::Is(Reach::Processing),
+        Availability::Requested => Standing::Is(Reach::Requested),
+        // Before it is out, that is only Gelato's entry.
+        Availability::Available | Availability::Partial if coming && entry.asked => {
+            Standing::Is(Reach::Requested)
+        }
+        Availability::Available | Availability::Partial if coming => Standing::Open {
+            rest: false,
+            doubt: true,
+        },
+        Availability::Available => Standing::Is(Reach::Available),
+        Availability::Partial if entry.series => Standing::Open {
+            rest: true,
+            doubt: false,
+        },
+        Availability::Partial => Standing::Is(Reach::Partial),
+        Availability::Unknown if entry.asked => Standing::Is(Reach::Requested),
+        Availability::Unknown => Standing::Open {
+            rest: false,
+            doubt: false,
+        },
+    }
+}
+
+/// Fills in what the first source didn't know.
+fn learn(known: &Title, seerr: &Title) -> Title {
+    let mut t = known.clone();
+    // The day of the source that also says how far it is.
+    t.released = seerr.released.or(t.released);
+    t.unfinished = seerr.unfinished;
+    t.year = t.year.or(seerr.year);
+    t.rating = t.rating.or(seerr.rating);
+    t.tmdb = t.tmdb.or(seerr.tmdb);
+    t.imdb = t.imdb.or_else(|| seerr.imdb.clone());
+    for (mine, other) in [
+        (&mut t.poster, &seerr.poster),
+        (&mut t.overview, &seerr.overview),
+    ] {
+        if mine.is_empty() {
+            mine.clone_from(other);
+        }
+    }
+    if t.genres.is_empty() {
+        t.genres.clone_from(&seerr.genres);
+    }
+    t
+}
+
+fn notice(ui: &mut Ui, glyph: &str, title: &str, text: &str, color: Color32) {
+    egui::Frame::NONE
+        .fill(alpha(color, 0.09))
+        .corner_radius(16.0)
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                super::symbol::alone(ui, glyph, regular(22.0), color);
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    wrapped(ui, title, semibold(15.0), color);
+                    wrapped(ui, text, regular(13.0), alpha(theme::text(), 0.8));
+                });
+            });
+        });
 }
 
 /// The wait for streams of an item that is on the server already, over `rect`.
 pub fn wait(ui: &Ui, rect: Rect, item: &Item, since: f64) {
     let p = ui.painter_at(rect);
     searching(ui, &p, rect.center() - vec2(0.0, 40.0), since, &item.name);
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+
+    use super::*;
+
+    fn entry(availability: Availability, asked: bool, series: bool) -> Title {
+        Title {
+            name: "Film".into(),
+            tmdb: Some(1),
+            availability,
+            asked,
+            series,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn every_state_of_seerr_is_told_apart() {
+        use Availability::*;
+        let out = |a, asked, series| standing(&entry(a, asked, series), Release::Out, None);
+        let open = |rest, doubt| Standing::Open { rest, doubt };
+        assert_eq!(out(Unknown, false, false), open(false, false));
+        assert_eq!(out(Unknown, true, false), Standing::Is(Reach::Requested));
+        assert_eq!(out(Requested, true, false), Standing::Is(Reach::Requested));
+        assert_eq!(
+            out(Processing, true, false),
+            Standing::Is(Reach::Processing)
+        );
+        assert_eq!(out(Available, false, false), Standing::Is(Reach::Available));
+        assert_eq!(out(Partial, false, false), Standing::Is(Reach::Partial));
+        // Seasons may be missing.
+        assert_eq!(out(Partial, true, true), open(true, false));
+    }
+
+    #[test]
+    fn before_the_release_seerr_is_not_believed_to_have_it() {
+        use Availability::*;
+        let soon = Release::Coming(NaiveDate::from_ymd_opt(2027, 4, 28));
+        let see = |a, asked| standing(&entry(a, asked, false), soon, None);
+        let doubt = Standing::Open {
+            rest: false,
+            doubt: true,
+        };
+        assert_eq!(see(Available, false), doubt);
+        // Asked already: not a second time.
+        assert_eq!(see(Available, true), Standing::Is(Reach::Requested));
+        assert_eq!(see(Processing, false), Standing::Is(Reach::Processing));
+    }
+
+    #[test]
+    fn a_click_counts_at_once_and_a_failure_offers_it_again() {
+        let e = entry(Availability::Unknown, false, false);
+        let see = |s: &Stage| standing(&e, Release::Out, Some(s));
+        assert_eq!(see(&Stage::Asking), Standing::Asking);
+        let asked = Stage::Asked(Availability::Requested);
+        assert_eq!(see(&asked), Standing::Is(Reach::Requested));
+        let approved = Stage::Asked(Availability::Processing);
+        assert_eq!(see(&approved), Standing::Is(Reach::Processing));
+        assert!(matches!(
+            see(&Stage::Failed("no".into())),
+            Standing::Open { .. }
+        ));
+        // Later the server knows more than the answer back then.
+        let later = entry(Availability::Processing, true, false);
+        let standing = standing(&later, Release::Out, Some(&asked));
+        assert_eq!(standing, Standing::Is(Reach::Processing));
+    }
+
+    #[test]
+    fn seerrs_day_wins_and_gaps_are_filled() {
+        let known = Title {
+            name: "Film".into(),
+            poster: "mine".into(),
+            year: Some(2027),
+            ..Default::default()
+        };
+        let seerr = Title {
+            released: NaiveDate::from_ymd_opt(2027, 4, 28),
+            poster: "theirs".into(),
+            overview: "About it".into(),
+            ..entry(Availability::Unknown, false, false)
+        };
+        let t = learn(&known, &seerr);
+        assert_eq!((t.released, t.tmdb), (seerr.released, Some(1)));
+        assert_eq!(
+            (t.poster.as_str(), t.overview.as_str()),
+            ("mine", "About it")
+        );
+    }
 }

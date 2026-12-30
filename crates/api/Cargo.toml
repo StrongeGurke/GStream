@@ -11,6 +11,8 @@ serde.workspace = true
 serde_json.workspace = true
 # Which part of a name somebody can register: Seerr is never looked for on somebody else's domain.
 psl = "2.1"
+# Days only, to tell what is out from what isn't yet.
+chrono = { version = "0.4", default-features = false }
 tokio.workspace = true
 log.workspace = true
 # Schannel on Windows: OS trust store, no bundled C crypto.

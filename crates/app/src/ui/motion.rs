@@ -554,13 +554,28 @@ pub fn swap(
 
 /// One line of text at its left center. A new text pushes the old one out upwards.
 pub fn morph(p: &egui::Painter, id: Id, at: Pos2, text: &str, font: egui::FontId, color: Color32) {
+    morph_wide(p, id, at, text, font, color, f32::INFINITY, SWIFT);
+}
+
+/// The same for a text that has to end somewhere, and with its own pace.
+#[allow(clippy::too_many_arguments)]
+pub fn morph_wide(
+    p: &egui::Painter,
+    id: Id,
+    at: Pos2,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    width: f32,
+    time: f32,
+) {
     let paint = |text: &str, y: f32, show: f32| {
         let color = theme::alpha(color, show);
-        let g = p.layout_no_wrap(text.to_owned(), font.clone(), color);
+        let g = super::widgets::layout(p, text, font.clone(), color, width, 1);
         p.galley(at + vec2(0.0, y - g.size().y / 2.0), g, color);
     };
     let step = font.size * 0.7;
-    match change(p.ctx(), id.with("text"), text, SWIFT) {
+    match change(p.ctx(), id.with("text"), text, time) {
         Some((before, t)) => {
             paint(&before, -step * t, (1.0 - t * 1.6).max(0.0));
             paint(text, step * (1.0 - t), t);
@@ -635,10 +650,15 @@ pub fn check(p: &egui::Painter, id: Id, center: Pos2, radius: f32, on: bool, fil
     let ring = Stroke::new(1.5, theme::alpha(fill, filled));
     p.circle_stroke(center, radius - 0.75, ring);
     p.circle_filled(center, (radius - 0.5) * filled, theme::alpha(fill, filled));
-    let drawn = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+    tick(p, center, radius, (t - 0.35) / 0.65, theme::on_accent());
+}
+
+/// The part `drawn` of a check mark for a circle of `radius`.
+pub fn tick(p: &egui::Painter, center: Pos2, radius: f32, drawn: f32, color: Color32) {
+    let drawn = drawn.clamp(0.0, 1.0);
     let [a, b, c] =
         [(-0.42, 0.02), (-0.1, 0.34), (0.44, -0.3)].map(|(x, y)| center + radius * vec2(x, y));
-    let line = Stroke::new((radius * 0.2).max(1.4), theme::on_accent());
+    let line = Stroke::new((radius * 0.2).max(1.4), color);
     let short = (drawn / 0.4).min(1.0);
     let long = ((drawn - 0.4) / 0.6).max(0.0);
     let mut points = vec![a, a + (b - a) * short];
