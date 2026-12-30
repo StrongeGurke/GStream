@@ -1,50 +1,16 @@
-//! The companion: how it looks and what it does next. No drawing and no network here, see
-//! `ui::pet`. Everything works without any assistant.
+//! The companion: which one it is and what it does next. No drawing and no network here, see
+//! `ui::pet`. Its looks come from pet packs, see `pet::pack`. Everything works without any
+//! assistant.
 
+pub mod pack;
 pub mod physics;
+
+use std::collections::{BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
 use crate::theme::Theme;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Coat {
-    /// The cat that belongs to the theme.
-    #[default]
-    Theme,
-    Tuxedo,
-    Snow,
-    Ginger,
-    Gray,
-    Midnight,
-    Sakura,
-    Calico,
-    Siamese,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Species {
-    /// The animal that belongs to the theme.
-    #[default]
-    Theme,
-    Jelly,
-    Cat,
-    Bunny,
-    Dog,
-    Fox,
-    Panda,
-}
-
-impl Species {
-    pub fn of(self, theme: Theme) -> Self {
-        match (self, theme) {
-            (Self::Theme, Theme::Amoled) => Self::Jelly,
-            (Self::Theme, Theme::Nekora) => Self::Cat,
-            (Self::Theme, Theme::Biscuit) => Self::Dog,
-            (other, _) => other,
-        }
-    }
-}
+use pack::{Manifest, Pack, Role, Side};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Personality {
@@ -54,32 +20,21 @@ pub enum Personality {
     Playful,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Eyes {
-    /// The color of the theme's cat.
-    #[default]
-    Theme,
-    Green,
-    Amber,
-    Blue,
-    Pink,
-    Lilac,
+/// A pet of a pack.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub pack: String,
+    pub pet: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Accessory {
-    /// What the theme's cat wears.
-    #[default]
-    Theme,
-    None,
-    Collar,
-    Bow,
-    Glasses,
-    Crown,
-    Scarf,
-    Flower,
-    Headphones,
-    PartyHat,
+impl Choice {
+    pub fn new(pack: &str, pet: &str) -> Self {
+        Self {
+            pack: pack.into(),
+            pet: pet.into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,30 +42,42 @@ pub enum Accessory {
 pub struct PetConfig {
     pub enabled: bool,
     pub name: String,
-    #[serde(rename = "animal")]
-    pub species: Species,
-    /// Where versions before 2.0 kept the animal, with the cat as the default for everybody.
-    #[serde(rename = "species", skip_serializing)]
-    pub legacy: Option<Species>,
+    /// `None` is the one that belongs to the theme.
+    pub choice: Option<Choice>,
     pub personality: Personality,
-    /// The eyes and the face turn towards the pointer.
+    /// It turns towards the pointer.
     pub follow: bool,
     /// It casts a shadow on the ground.
     pub shadow: bool,
-    pub coat: Coat,
-    pub eyes: Eyes,
-    pub accessory: Accessory,
     /// Percent.
     pub size: u32,
+    /// Percent of the speed the animations were drawn for.
+    pub speed: u32,
     /// Where it sits, as a part of the free space: 0 is left and top, 1 right and bottom.
     pub x: f32,
     pub y: f32,
     pub animate: bool,
     pub wander: bool,
+    /// Walks across the whole window instead of staying near its place.
+    pub far: bool,
     pub naps: bool,
     pub react: bool,
+    /// Hearts, stars and notes around it.
+    pub effects: bool,
+    /// Poring comes along to play.
+    pub friend: bool,
     pub tips: bool,
     pub during_video: bool,
+    /// Animations it doesn't do on its own, as `pack/animation`.
+    pub muted: BTreeSet<String>,
+
+    // What versions before 3.0 drew. Read once to find the closest pet, never written.
+    #[serde(rename = "animal", skip_serializing)]
+    pub animal: Option<String>,
+    #[serde(skip_serializing)]
+    pub species: Option<String>,
+    #[serde(skip_serializing)]
+    pub coat: Option<String>,
 }
 
 impl Default for PetConfig {
@@ -118,39 +85,53 @@ impl Default for PetConfig {
         Self {
             enabled: true,
             name: "Mochi".into(),
-            species: Species::Theme,
-            legacy: None,
+            choice: None,
             personality: Personality::Curious,
             follow: true,
             shadow: true,
-            coat: Coat::Theme,
-            eyes: Eyes::Theme,
-            accessory: Accessory::Theme,
             size: 100,
+            speed: 100,
             // The mini player has the other corner.
             x: 0.01,
-            y: 0.99,
+            y: 1.0,
             animate: true,
             wander: true,
+            far: false,
             naps: true,
             react: true,
+            effects: true,
+            friend: true,
             tips: true,
             during_video: false,
+            muted: BTreeSet::new(),
+            animal: None,
+            species: None,
+            coat: None,
         }
     }
 }
 
 impl PetConfig {
-    /// Repairs what a hand-edited file may contain.
+    /// Repairs what a hand-edited file may contain, and takes over older choices.
     pub fn repair(&mut self) {
-        // Somebody who picked another animal keeps it; the old default follows the theme now.
-        if let Some(old) = self.legacy.take()
-            && old != Species::Cat
-            && self.species == Species::Theme
-        {
-            self.species = old;
+        // Before 2.0 the animal was called `species`, with the cat as everybody's default.
+        let animal = self.animal.take();
+        let before = self.species.take().filter(|s| s != "Cat");
+        let animal = animal.filter(|a| a != "Theme").or(before);
+        let coat = self.coat.take().filter(|c| c != "Theme");
+        if self.choice.is_none() {
+            self.choice = match (animal.as_deref(), coat.as_deref()) {
+                (Some("Jelly"), _) => Some(Choice::new("poring", "poring")),
+                (_, Some("Ginger")) => Some(Choice::new("cats", "ginger")),
+                (_, Some("Snow" | "Sakura" | "Calico" | "Siamese")) => {
+                    Some(Choice::new("cats", "white"))
+                }
+                (_, Some(_)) => Some(Choice::new("cats", "black")),
+                _ => None,
+            };
         }
-        self.size = self.size.clamp(60, 170);
+        self.size = self.size.clamp(50, 300);
+        self.speed = self.speed.clamp(50, 200);
         for v in [&mut self.x, &mut self.y] {
             *v = if v.is_finite() {
                 v.clamp(0.0, 1.0)
@@ -161,15 +142,57 @@ impl PetConfig {
         if self.name.chars().count() > 24 {
             self.name = self.name.chars().take(24).collect();
         }
+        while self.muted.len() > 400 {
+            self.muted.pop_last();
+        }
     }
+
+    /// The pet to show. A pack that is gone makes way for the theme's pet, without forgetting the
+    /// choice.
+    pub fn find<'a>(&self, packs: &'a [Pack], theme: Theme) -> Option<(&'a Pack, String)> {
+        let ours = match theme {
+            Theme::Amoled => Choice::new("cats", "black"),
+            Theme::Nekora => Choice::new("cats", "white"),
+            Theme::Biscuit => Choice::new("cats", "ginger"),
+        };
+        [self.choice.as_ref(), Some(&ours)]
+            .into_iter()
+            .flatten()
+            .find_map(|c| {
+                let pack = packs.iter().find(|p| p.manifest.id == c.pack)?;
+                pack.manifest.pet(&c.pet)?;
+                Some((pack, c.pet.clone()))
+            })
+            .or_else(|| {
+                let first = packs.first()?;
+                Some((first, first.manifest.pets.first()?.id.clone()))
+            })
+    }
+
+    pub fn allows(&self, m: &Manifest, animation: usize) -> bool {
+        !self.muted.contains(&key(m, animation))
+    }
+
+    pub fn allow(&mut self, m: &Manifest, animation: usize, on: bool) {
+        let key = key(m, animation);
+        if on {
+            self.muted.remove(&key);
+        } else {
+            self.muted.insert(key);
+        }
+    }
+}
+
+fn key(m: &Manifest, animation: usize) -> String {
+    format!("{}/{}", m.id, m.animations[animation].id)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mood {
     #[default]
     Rest,
-    Blink,
-    Tail,
+    /// Something small on its own.
+    Idle,
     /// From one `x` to another.
     Walk(f32, f32),
     Sleep,
@@ -177,37 +200,56 @@ pub enum Mood {
     Happy,
     Eat,
     Dance,
-    Stretch,
+    /// Before it falls asleep.
     Yawn,
-    /// Washes itself.
-    Groom,
     Jump,
-    /// With a ball.
     Play,
     Wave,
+    /// Has something to say, or something is ready.
+    Talk,
+    Greet,
     /// Carried by the scruff.
     Held,
     /// Shaken too much.
     Dizzy,
-    /// Turns over once.
     Trick,
 }
 
 impl Mood {
-    /// How long it lasts once started.
-    fn seconds(self) -> f64 {
+    fn role(self) -> Role {
         match self {
-            Self::Blink => 0.18,
-            Self::Tail => 1.4,
-            Self::Walk(..) => 1.6,
-            Self::Jump => 1.0,
-            Self::Stretch | Self::Yawn => 1.8,
-            Self::Play => 4.0,
-            Self::Groom => 2.8,
-            Self::Trick => 0.9,
-            Self::Dizzy => 3.0,
-            _ => 2.0,
+            Self::Rest => Role::Rest,
+            Self::Idle => Role::Idle,
+            Self::Walk(..) => Role::Walk,
+            Self::Sleep => Role::Sleep,
+            Self::Happy => Role::Happy,
+            Self::Eat => Role::Eat,
+            Self::Dance => Role::Dance,
+            Self::Yawn => Role::Yawn,
+            Self::Jump => Role::Jump,
+            Self::Play => Role::Play,
+            Self::Wave => Role::Wave,
+            Self::Talk => Role::Talk,
+            Self::Greet => Role::Greet,
+            Self::Held => Role::Held,
+            Self::Dizzy => Role::Dizzy,
+            Self::Trick => Role::Trick,
         }
+    }
+
+    /// At least this long, however short its animation is.
+    pub fn least(self) -> f64 {
+        match self {
+            Self::Happy | Self::Dizzy => 1.6,
+            Self::Play => 4.0,
+            Self::Eat | Self::Trick => 1.2,
+            _ => 0.0,
+        }
+    }
+
+    /// Stays until something else happens.
+    fn stays(self) -> bool {
+        matches!(self, Self::Rest | Self::Sleep | Self::Dance | Self::Held)
     }
 }
 
@@ -217,21 +259,47 @@ pub struct World {
     pub music: bool,
     /// Animations are wanted and motion isn't reduced.
     pub moving: bool,
+    /// Width it can walk over, in pixels of its pictures.
+    pub room: f32,
+    /// Where the pointer is.
+    pub look: Side,
+    /// Where there is room for a friend to play with.
+    pub company: Side,
+}
+
+/// One animation of a sequence.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Clip {
+    pub animation: usize,
+    pub mirrored: bool,
+    /// Infinite for what stays.
+    seconds: f64,
 }
 
 /// Without attention for this long, it dozes off.
 const DROWSY: f64 = 90.0;
+/// Asleep it breathes for this long and then lies still, so that it costs nothing any more.
+const BREATHE: f64 = 45.0;
 /// How far it walks from its place, as a part of the free width.
 const ROAM: f32 = 0.08;
+/// Further than this it runs.
+const FAR: f32 = 0.3;
 
 #[derive(Debug, Default)]
 pub struct Brain {
     pub mood: Mood,
-    pub since: f64,
-    until: f64,
+    clip: Clip,
+    /// Start of the clip.
+    since: f64,
+    /// Clips that lead to the mood's own, and that one.
+    then: VecDeque<Clip>,
+    /// Start of the mood's own clip, which a walk is measured from.
+    begun: f64,
     next: f64,
     noticed: Option<f64>,
     seed: u32,
+    yawned: bool,
+    ready: bool,
 }
 
 impl Brain {
@@ -245,78 +313,230 @@ impl Brain {
         (s % 1000) as f32 / 1000.0
     }
 
-    fn set(&mut self, mood: Mood, now: f64, seconds: f64) {
-        (self.mood, self.since, self.until) = (mood, now, now + seconds);
+    fn any(&mut self, of: &[usize]) -> usize {
+        of[(self.random() * of.len() as f32) as usize % of.len()]
+    }
+
+    /// Changes to a mood by way of the poses in between.
+    fn start(&mut self, mood: Mood, now: f64, m: &Manifest, world: World) {
+        let pose = m.animations[self.clip.animation].pose.clone();
+        let list = m.of(mood.role());
+        let same: Vec<usize> = list
+            .iter()
+            .copied()
+            .filter(|i| m.animations[*i].pose == pose)
+            .collect();
+        let (animation, mirrored) = match mood {
+            Mood::Walk(from, to) => {
+                let side = if to < from { Side::Left } else { Side::Right };
+                let run = (to - from).abs() > FAR;
+                m.facing(&m.of(if run { Role::Run } else { Role::Walk }), side)
+            }
+            Mood::Play => {
+                let near: Vec<usize> = (list.iter().copied())
+                    .filter(|i| m.animations[*i].side == world.company)
+                    .collect();
+                if near.is_empty() {
+                    m.facing(&list, world.company)
+                } else {
+                    (self.any(&near), false)
+                }
+            }
+            // Stays as it is: sitting, standing or lying.
+            Mood::Rest => m.facing(if same.is_empty() { &list } else { &same }, world.look),
+            Mood::Talk | Mood::Dance | Mood::Happy if !same.is_empty() => (self.any(&same), false),
+            _ => (self.any(&list), false),
+        };
+        self.play(mood, animation, mirrored, now, m, world);
+    }
+
+    fn play(
+        &mut self,
+        mood: Mood,
+        animation: usize,
+        mirrored: bool,
+        now: f64,
+        m: &Manifest,
+        world: World,
+    ) {
+        let (from, to) = (&m.animations[self.clip.animation], &m.animations[animation]);
+        let seconds = match mood {
+            Mood::Walk(a, b) => {
+                let speed = f64::from((to.stride * to.fps).max(1.0));
+                (f64::from((a - b).abs() * world.room) / speed).clamp(0.2, 20.0)
+            }
+            _ if mood.stays() => f64::INFINITY,
+            _ => to.seconds().max(mood.least()),
+        };
+        self.then.clear();
+        // Nobody drops flat on the floor or jumps up from it, except in somebody's hand.
+        let lies = |pose: &str| pose == "lie";
+        let sudden = mood == Mood::Held || self.mood == Mood::Held || !self.ready;
+        if lies(&from.pose) != lies(&to.pose) && !sudden && world.moving {
+            let low = if lies(&to.pose) { to.side } else { from.side };
+            let settle: Vec<usize> = (0..m.animations.len())
+                .filter(|i| m.animations[*i].is(Role::Settle))
+                .collect();
+            if !settle.is_empty() {
+                let (animation, mirrored) = m.facing(&settle, low);
+                self.then.push_back(Clip {
+                    animation,
+                    mirrored,
+                    seconds: m.animations[animation].seconds().max(0.2),
+                });
+            }
+        }
+        self.then.push_back(Clip {
+            animation,
+            mirrored,
+            seconds,
+        });
+        self.mood = mood;
+        self.ready = true;
+        self.advance(now);
+    }
+
+    fn advance(&mut self, now: f64) {
+        if let Some(clip) = self.then.pop_front() {
+            (self.clip, self.since) = (clip, now);
+            if self.then.is_empty() {
+                self.begun = now;
+            }
+        }
     }
 
     /// Something to do while nobody does anything with it.
-    fn pick(&mut self, x: f32, cfg: &PetConfig) -> Mood {
-        use Mood::{Blink, Groom, Jump, Play, Stretch, Tail, Yawn};
-        // Mostly small things; the big ones depend on its character.
-        let choices: [Mood; 10] = match cfg.personality {
-            Personality::Calm => [
-                Blink, Blink, Blink, Blink, Tail, Tail, Yawn, Stretch, Groom, Groom,
-            ],
-            Personality::Curious => [
-                Blink, Blink, Blink, Tail, Tail, Groom, Yawn, Stretch, Jump, Play,
-            ],
-            Personality::Playful => [
-                Blink, Blink, Tail, Jump, Jump, Play, Play, Groom, Stretch, Tail,
-            ],
-        };
-        if cfg.wander && self.random() < 0.12 {
-            let step = 0.04 + 0.1 * self.random();
-            let to = if (self.random() < 0.5 && x > step) || x > 1.0 - step {
-                x - step
+    fn pick(&mut self, x: f32, now: f64, m: &Manifest, world: World, cfg: &PetConfig) {
+        if cfg.wander && self.random() < if cfg.far { 0.3 } else { 0.15 } {
+            let (low, high) = if cfg.far {
+                (0.0, 1.0)
             } else {
-                x + step
+                // Never far from where it was put.
+                ((cfg.x - ROAM).max(0.0), (cfg.x + ROAM).min(1.0))
             };
-            // Never far from where it was put.
-            let to = to.clamp((cfg.x - ROAM).max(0.0), (cfg.x + ROAM).min(1.0));
-            return Mood::Walk(x, to);
+            let to = low + (high - low) * self.random();
+            if (to - x).abs() * world.room > 24.0 {
+                return self.start(Mood::Walk(x, to), now, m, world);
+            }
         }
-        choices[(self.random() * 10.0) as usize % 10]
+        let weight = |i: usize| match (m.animations[i].lively, cfg.personality) {
+            (true, Personality::Calm) => 0.15,
+            (true, Personality::Playful) => 2.5,
+            _ => 1.0,
+        };
+        let list: Vec<(usize, f32)> = m
+            .of(Role::Idle)
+            .into_iter()
+            .filter(|i| cfg.allows(m, *i))
+            .map(|i| (i, weight(i)))
+            .collect();
+        let mut left = self.random() * list.iter().map(|(_, w)| w).sum::<f32>();
+        let chosen = list.iter().find(|(_, w)| {
+            left -= w;
+            left <= 0.0
+        });
+        match chosen.or(list.last()) {
+            Some((i, _)) => self.play(Mood::Idle, *i, false, now, m, world),
+            None => self.pause(now, cfg),
+        }
+    }
+
+    fn pause(&mut self, now: f64, cfg: &PetConfig) {
+        let pause = match cfg.personality {
+            Personality::Calm => 11.0,
+            Personality::Curious => 6.0,
+            Personality::Playful => 3.0,
+        };
+        self.next = now + pause * (1.0 + 1.4 * f64::from(self.random()));
     }
 
     /// Somebody did something with it.
-    pub fn touch(&mut self, mood: Mood, now: f64) {
+    pub fn touch(&mut self, mood: Mood, now: f64, m: &Manifest, world: World) {
         self.noticed = Some(now);
-        self.set(mood, now, mood.seconds());
+        self.start(mood, now, m, world);
     }
 
-    /// How far into the current mood, 0 to 1.
-    pub fn progress(&self, now: f64) -> f32 {
-        let all = (self.until - self.since).max(0.001);
-        ((now - self.since) / all).clamp(0.0, 1.0) as f32
+    /// Seconds in the current mood, without the way there.
+    pub fn time(&self, now: f64) -> f64 {
+        if self.then.is_empty() {
+            now - self.begun
+        } else {
+            0.0
+        }
     }
 
-    /// Moves on to `now`. Returns in how many seconds the next frame is needed, 0 for right away.
-    pub fn tick(&mut self, now: f64, x: f32, world: World, cfg: &PetConfig) -> Option<f64> {
+    /// Where a walk has it right now.
+    pub fn place(&self, now: f64) -> Option<f32> {
+        let Mood::Walk(from, to) = self.mood else {
+            return None;
+        };
+        // Steadily, or the feet would slide.
+        let k = (self.time(now) / self.clip.seconds).clamp(0.0, 1.0) as f32;
+        Some(from + (to - from) * if self.then.is_empty() { k } else { 0.0 })
+    }
+
+    /// The clip and the number of its frame.
+    pub fn frame(&self, now: f64, m: &Manifest, moving: bool) -> (Clip, usize) {
+        let a = &m.animations[self.clip.animation];
+        let t = if moving && !self.dozing(now) {
+            now - self.since
+        } else if moving {
+            0.0
+        } else {
+            // Without motion, a picture from the middle says what it is.
+            a.round() / 2.0
+        };
+        (self.clip, a.at(t, true).0)
+    }
+
+    /// Asleep for so long that it lies still.
+    fn dozing(&self, now: f64) -> bool {
+        self.mood == Mood::Sleep && self.time(now) > BREATHE
+    }
+
+    /// Moves on to `now`. Returns in how many seconds the next frame is needed, `None` for as long
+    /// as nothing happens to it.
+    pub fn tick(
+        &mut self,
+        now: f64,
+        x: f32,
+        world: World,
+        m: &Manifest,
+        cfg: &PetConfig,
+    ) -> Option<f64> {
         let noticed = *self.noticed.get_or_insert(now);
-        let dancing = world.music && cfg.react;
-        if self.mood == Mood::Held {
-            return Some(0.0);
+        if !self.ready {
+            self.start(Mood::Rest, now, m, world);
+            self.pause(now, cfg);
         }
-        if now >= self.until && !matches!(self.mood, Mood::Rest | Mood::Sleep | Mood::Dance) {
-            self.set(Mood::Rest, now, 0.0);
-            let pause = match cfg.personality {
-                Personality::Calm => 9.0,
-                Personality::Curious => 5.0,
-                Personality::Playful => 2.5,
-            };
-            self.next = now + pause * (1.0 + 1.4 * f64::from(self.random()));
-        }
-        match self.mood {
-            Mood::Rest | Mood::Sleep | Mood::Dance if dancing => {
-                if self.mood != Mood::Dance {
-                    self.set(Mood::Dance, now, 0.0);
-                }
+        if now >= self.since + self.clip.seconds {
+            if self.then.is_empty() {
+                self.start(Mood::Rest, now, m, world);
+                self.pause(now, cfg);
+            } else {
+                self.advance(now);
             }
-            Mood::Dance => self.set(Mood::Rest, now, 0.0),
-            Mood::Rest if cfg.naps && now - noticed > DROWSY => self.set(Mood::Sleep, now, 0.0),
-            Mood::Rest if world.moving && now >= self.next => {
-                let mood = self.pick(x, cfg);
-                self.set(mood, now, mood.seconds());
+        }
+        let dancing = world.music && cfg.react;
+        match self.mood {
+            Mood::Rest | Mood::Sleep if dancing => self.start(Mood::Dance, now, m, world),
+            Mood::Dance if !dancing => {
+                self.start(Mood::Rest, now, m, world);
+                self.pause(now, cfg);
+            }
+            Mood::Rest if cfg.naps && now - noticed > DROWSY => {
+                let mood = if world.moving && !self.yawned {
+                    Mood::Yawn
+                } else {
+                    Mood::Sleep
+                };
+                self.yawned = mood == Mood::Yawn;
+                self.start(mood, now, m, world);
+            }
+            Mood::Rest if world.moving && now >= self.next => self.pick(x, now, m, world, cfg),
+            // Turns to the pointer.
+            Mood::Rest if m.animations[self.clip.animation].side != world.look => {
+                self.start(Mood::Rest, now, m, world);
             }
             _ => {}
         }
@@ -324,17 +544,23 @@ impl Brain {
             // Only the end of a reaction changes the picture.
             return match self.mood {
                 Mood::Rest if cfg.naps => Some((noticed + DROWSY - now).max(1.0)),
-                Mood::Rest | Mood::Sleep | Mood::Dance => None,
-                _ => Some((self.until - now).max(0.05)),
+                Mood::Rest | Mood::Sleep | Mood::Dance | Mood::Held => None,
+                _ => Some((self.since + self.clip.seconds - now).max(0.05)),
             };
         }
-        Some(match self.mood {
-            Mood::Rest => (self.next - now).max(0.05),
-            // Asleep it lies still until somebody wakes it.
-            Mood::Sleep => return None,
-            Mood::Dance => 0.08,
-            _ => 0.0,
-        })
+        let a = &m.animations[self.clip.animation];
+        let frame = a.at(now - self.since, true).1;
+        let end = self.since + self.clip.seconds - now;
+        let until = match self.mood {
+            Mood::Rest => (self.next - now).max(0.02),
+            // Until somebody wakes it.
+            Mood::Sleep if self.dozing(now) => return None,
+            // Between two steps it moves on, so frames alone would make it jerk.
+            Mood::Walk(..) => 1.0 / 30.0,
+            _ => end.max(0.02),
+        };
+        let wait = frame.map_or(until, |f| f.min(until));
+        wait.is_finite().then_some(wait)
     }
 }
 
@@ -345,119 +571,230 @@ mod tests {
     const STILL: World = World {
         music: false,
         moving: false,
+        room: 500.0,
+        look: Side::Front,
+        company: Side::Right,
     };
     const MOVING: World = World {
-        music: false,
         moving: true,
+        ..STILL
     };
+
+    fn packs() -> Vec<Pack> {
+        pack::all(std::path::Path::new("does-not-exist"))
+    }
+
+    /// Runs the same check with every built-in pack.
+    fn each(check: impl Fn(&Manifest)) {
+        for p in packs() {
+            check(&p.manifest);
+        }
+    }
 
     #[test]
     fn petting_passes_and_then_it_naps() {
-        let cfg = PetConfig::default();
-        let mut b = Brain::default();
-        b.tick(0.0, 0.5, STILL, &cfg);
-        b.touch(Mood::Happy, 1.0);
-        b.tick(2.0, 0.5, STILL, &cfg);
-        assert_eq!(b.mood, Mood::Happy);
-        b.tick(3.1, 0.5, STILL, &cfg);
-        assert_eq!(b.mood, Mood::Rest);
-        b.tick(200.0, 0.5, STILL, &cfg);
-        assert_eq!(b.mood, Mood::Sleep);
+        each(|m| {
+            let cfg = PetConfig::default();
+            let mut b = Brain::default();
+            b.tick(0.0, 0.5, STILL, m, &cfg);
+            b.touch(Mood::Happy, 1.0, m, STILL);
+            b.tick(1.5, 0.5, STILL, m, &cfg);
+            assert_eq!(b.mood, Mood::Happy);
+            b.tick(9.0, 0.5, STILL, m, &cfg);
+            assert_eq!(b.mood, Mood::Rest);
+            b.tick(200.0, 0.5, STILL, m, &cfg);
+            assert_eq!(b.mood, Mood::Sleep);
+        });
     }
 
     #[test]
     fn reduced_motion_never_walks_and_asks_for_no_frames() {
-        let cfg = PetConfig {
-            naps: false,
-            ..Default::default()
-        };
-        let mut b = Brain::default();
-        for i in 0..500 {
-            assert_eq!(b.tick(f64::from(i), 0.5, STILL, &cfg), None);
-            assert_eq!(b.mood, Mood::Rest);
-        }
-    }
-
-    #[test]
-    fn walks_stay_on_screen_and_idle_frames_are_rare() {
-        let cfg = PetConfig::default();
-        let mut b = Brain::default();
-        let (mut now, mut x, mut walked) = (0.0, cfg.x, false);
-        for _ in 0..8000 {
-            let wait = b.tick(now, x, MOVING, &cfg).unwrap();
-            if let Mood::Walk(_, to) = b.mood {
-                assert!((to - cfg.x).abs() <= ROAM + 0.001 && (0.0..=1.0).contains(&to));
-                (x, walked) = (to, true);
-            }
-            now += wait.max(0.03);
-            b.noticed = Some(now);
-        }
-        assert!(walked);
-    }
-
-    #[test]
-    fn dances_to_music_only_if_allowed() {
-        let mut cfg = PetConfig::default();
-        let mut b = Brain::default();
-        let loud = World {
-            music: true,
-            moving: true,
-        };
-        b.tick(0.0, 0.5, loud, &cfg);
-        assert_eq!(b.mood, Mood::Dance);
-        cfg.react = false;
-        b.tick(1.0, 0.5, loud, &cfg);
-        assert_eq!(b.mood, Mood::Rest);
-    }
-
-    #[test]
-    fn every_character_gets_up_to_something() {
-        for personality in [
-            Personality::Calm,
-            Personality::Curious,
-            Personality::Playful,
-        ] {
+        each(|m| {
             let cfg = PetConfig {
-                personality,
                 naps: false,
                 ..Default::default()
             };
             let mut b = Brain::default();
-            let (mut now, mut seen) = (0.0, Vec::new());
-            for _ in 0..4000 {
-                let wait = b.tick(now, cfg.x, MOVING, &cfg).unwrap();
-                if !seen.contains(&std::mem::discriminant(&b.mood)) {
-                    seen.push(std::mem::discriminant(&b.mood));
-                }
-                now += wait.max(0.05);
+            for i in 0..500 {
+                assert_eq!(b.tick(f64::from(i), 0.5, STILL, m, &cfg), None);
+                assert_eq!(b.mood, Mood::Rest);
             }
-            assert!(seen.len() >= 6, "{personality:?}: {}", seen.len());
+        });
+    }
+
+    #[test]
+    fn asleep_it_costs_nothing_after_a_while() {
+        each(|m| {
+            let cfg = PetConfig::default();
+            let mut b = Brain::default();
+            b.tick(0.0, 0.5, MOVING, m, &cfg);
+            b.tick(91.0, 0.5, MOVING, m, &cfg);
+            assert_eq!(b.mood, Mood::Yawn);
+            b.tick(99.0, 0.5, MOVING, m, &cfg);
+            b.tick(99.1, 0.5, MOVING, m, &cfg);
+            assert_eq!(b.mood, Mood::Sleep);
+            b.start(Mood::Sleep, 1.0, m, MOVING);
+            let (mut now, mut frames) = (1.0, 0);
+            while let Some(wait) = b.tick(now, 0.5, MOVING, m, &cfg) {
+                now += wait;
+                frames += 1;
+                assert!(now < 60.0);
+            }
+            assert!(frames < 60, "{frames}");
+            assert_eq!(b.mood, Mood::Sleep);
+            // Somebody wakes it.
+            b.touch(Mood::Happy, now + 100.0, m, MOVING);
+            assert!(b.tick(now + 100.0, 0.5, MOVING, m, &cfg).is_some());
+        });
+    }
+
+    #[test]
+    fn walks_stay_near_and_idle_frames_are_rare() {
+        each(|m| {
+            for far in [false, true] {
+                let cfg = PetConfig {
+                    far,
+                    naps: false,
+                    ..Default::default()
+                };
+                let mut b = Brain::default();
+                let (mut now, mut x, mut walked, mut frames) = (0.0, cfg.x, false, 0);
+                while now < 3600.0 {
+                    let wait = b.tick(now, x, MOVING, m, &cfg).unwrap();
+                    if let Some(at) = b.place(now) {
+                        assert!((0.0..=1.0).contains(&at));
+                        assert!(far || (at - cfg.x).abs() <= ROAM + 0.001);
+                        (x, walked) = (at, true);
+                    }
+                    now += wait;
+                    frames += 1;
+                }
+                assert!(walked);
+                // Nowhere near one per refresh of the screen.
+                assert!(frames < 3600 * 8, "{far} {frames}");
+            }
+        });
+    }
+
+    #[test]
+    fn lying_down_and_getting_up_take_a_step() {
+        let packs = packs();
+        let Some(cats) = packs.iter().find(|p| p.manifest.id == "cats") else {
+            return;
+        };
+        let m = &cats.manifest;
+        let cfg = PetConfig::default();
+        let mut b = Brain::default();
+        b.tick(0.0, 0.5, MOVING, m, &cfg);
+        let pose = |b: &Brain| m.animations[b.clip.animation].pose.clone();
+        assert_eq!(pose(&b), "sit");
+        b.start(Mood::Sleep, 1.0, m, MOVING);
+        assert_eq!(pose(&b), "crouch");
+        b.tick(1.3, 0.5, MOVING, m, &cfg);
+        assert_eq!(pose(&b), "lie");
+        b.touch(Mood::Wave, 5.0, m, MOVING);
+        assert_eq!(pose(&b), "crouch");
+        b.tick(5.3, 0.5, MOVING, m, &cfg);
+        assert_eq!(pose(&b), "sit");
+        // From the hand it goes at once.
+        b.touch(Mood::Held, 6.0, m, MOVING);
+        assert!(b.then.is_empty());
+    }
+
+    #[test]
+    fn dances_to_music_only_if_allowed() {
+        each(|m| {
+            let mut cfg = PetConfig::default();
+            let mut b = Brain::default();
+            let loud = World {
+                music: true,
+                ..MOVING
+            };
+            b.tick(0.0, 0.5, loud, m, &cfg);
+            assert_eq!(b.mood, Mood::Dance);
+            cfg.react = false;
+            b.tick(1.0, 0.5, loud, m, &cfg);
+            assert_eq!(b.mood, Mood::Rest);
+        });
+    }
+
+    #[test]
+    fn muted_animations_stay_away_and_the_others_all_come() {
+        let packs = packs();
+        let m = &packs[0].manifest;
+        let idle = m.of(Role::Idle);
+        let mut cfg = PetConfig {
+            personality: Personality::Playful,
+            naps: false,
+            ..Default::default()
+        };
+        cfg.allow(m, idle[0], false);
+        let mut b = Brain::default();
+        let (mut now, mut seen) = (0.0, BTreeSet::new());
+        for _ in 0..60_000 {
+            now += b.tick(now, cfg.x, MOVING, m, &cfg).unwrap();
+            if b.mood == Mood::Idle && b.then.is_empty() {
+                seen.insert(b.clip.animation);
+            }
+        }
+        assert!(!seen.contains(&idle[0]));
+        assert_eq!(seen.len(), idle.len() - 1);
+        cfg.allow(m, idle[0], true);
+        assert!(cfg.muted.is_empty());
+    }
+
+    #[test]
+    fn older_choices_become_the_closest_pet() {
+        for (saved, expected) in [
+            (r#"{"species":"Cat"}"#, None),
+            (r#"{"animal":"Theme","coat":"Theme"}"#, None),
+            (r#"{"animal":"Fox","coat":"Theme","eyes":"Pink"}"#, None),
+            (
+                r#"{"animal":"Jelly"}"#,
+                Some(Choice::new("poring", "poring")),
+            ),
+            (
+                r#"{"animal":"Cat","coat":"Ginger","accessory":"Crown"}"#,
+                Some(Choice::new("cats", "ginger")),
+            ),
+            (
+                r#"{"animal":"Cat","coat":"Siamese"}"#,
+                Some(Choice::new("cats", "white")),
+            ),
+        ] {
+            let mut c: PetConfig = serde_json::from_str(saved).unwrap();
+            c.repair();
+            assert_eq!(c.choice, expected, "{saved}");
+            let written = serde_json::to_string(&c).unwrap();
+            assert!(!written.contains("animal") && !written.contains("coat"));
         }
     }
 
     #[test]
-    fn the_old_default_follows_the_theme_and_a_choice_stays() {
-        for (saved, expected) in [("Cat", Species::Theme), ("Fox", Species::Fox)] {
-            let mut c: PetConfig =
-                serde_json::from_str(&format!(r#"{{"species":"{saved}"}}"#)).unwrap();
-            c.repair();
-            assert_eq!(c.species, expected);
-            let written = serde_json::to_string(&c).unwrap();
-            assert!(written.contains("\"animal\"") && !written.contains("\"species\""));
+    fn a_pack_that_is_gone_leaves_a_pet() {
+        let packs = packs();
+        let cfg = PetConfig {
+            choice: Some(Choice::new("gone", "x")),
+            ..Default::default()
+        };
+        for theme in [Theme::Amoled, Theme::Nekora, Theme::Biscuit] {
+            assert!(cfg.find(&packs, theme).is_some());
         }
-        assert_eq!(Species::Theme.of(Theme::Amoled), Species::Jelly);
+        assert!(cfg.find(&[], Theme::Amoled).is_none());
     }
 
     #[test]
     fn repairs_odd_files() {
         let mut c = PetConfig {
             size: 9999,
+            speed: 0,
             x: f32::NAN,
             y: -3.0,
             name: "x".repeat(99),
             ..Default::default()
         };
         c.repair();
-        assert_eq!((c.size, c.x, c.y, c.name.len()), (170, 1.0, 0.0, 24));
+        assert_eq!((c.size, c.speed, c.x, c.y), (300, 50, 1.0, 0.0));
+        assert_eq!(c.name.len(), 24);
     }
 }

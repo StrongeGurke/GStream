@@ -1,6 +1,5 @@
 pub mod analyzer;
 pub mod collection;
-pub mod critter;
 pub mod cute;
 pub mod dashboard;
 pub mod detail;
@@ -28,8 +27,10 @@ pub mod search;
 pub mod security;
 pub mod settings;
 pub mod setup;
+pub mod sprite;
 pub mod stats;
 pub mod status;
+pub mod studio;
 pub mod symbol;
 pub mod tor;
 pub mod trakt;

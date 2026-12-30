@@ -143,6 +143,7 @@ pub struct Cx<'a> {
     pub client: &'a Client,
     pub rt: &'a Rt,
     pub images: &'a mut Images,
+    pub pets: &'a mut crate::ui::sprite::Shelf,
     pub cfg: &'a mut Config,
     pub me: &'a User,
     pub views: &'a [Item],

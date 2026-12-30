@@ -5,3 +5,9 @@
 
 # Private notes of the maintainer
 /CLAUDE.md
+
+# The cats may be part of GStream.exe but not passed on as files, see docs/PETS.md
+/assets/pets/*.gspet
+# The downloads the packs are made from
+/poring
+/PACK.zip

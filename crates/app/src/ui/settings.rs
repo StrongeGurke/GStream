@@ -41,7 +41,7 @@ enum Section {
 #[derive(Default)]
 pub struct Settings {
     section: Section,
-    companion: super::pet::Page,
+    companion: super::studio::Page,
     requests: super::requests::Page,
     security: super::security::Page,
     optimizer: Optimizer,
@@ -119,7 +119,7 @@ impl Settings {
                 (Section::Audio, tr("Audio")),
                 (Section::Subtitles, tr("Subtitles")),
                 (Section::Interface, tr("Interface")),
-                (Section::Companion, tr("Pet")),
+                (Section::Companion, tr("Pet Studio")),
                 (Section::Requests, tr("Requests")),
                 (Section::Account, tr("Account")),
                 (Section::Privacy, tr("Privacy")),

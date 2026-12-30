@@ -236,6 +236,11 @@ pub fn tor_dir() -> PathBuf {
     dir("LOCALAPPDATA").join("tor")
 }
 
+/// Pet packs somebody added.
+pub fn pets_dir() -> PathBuf {
+    dir("APPDATA").join("pets")
+}
+
 pub fn log_path() -> PathBuf {
     dir("LOCALAPPDATA").join("gstream.log")
 }
@@ -333,6 +338,7 @@ impl Config {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(cache_dir());
         let _ = std::fs::remove_dir_all(tor_dir());
+        let _ = std::fs::remove_dir_all(pets_dir());
         let _ = std::fs::remove_file(log_path());
         // These only go when nothing else is in them.
         let _ = std::fs::remove_dir(dir("APPDATA"));

@@ -21,6 +21,7 @@ use crate::config::{Account, Config};
 use crate::cx::{Action, Dialog, Gpu, Route};
 use crate::images::Images;
 use crate::local::{Copy, Erase};
+use crate::pet::Mood;
 use crate::playback::{Notice, Playback};
 use crate::resolve::Queue;
 use crate::session::{Env, Session};
@@ -65,6 +66,8 @@ pub struct App {
     pb: Playback,
     island: Island,
     pet: crate::ui::pet::Companion,
+    /// Pictures of the pets.
+    shelf: crate::ui::sprite::Shelf,
     /// The screen that asks for the PIN, while locked.
     locked: Option<Box<security::Screen>>,
     /// Last key, click or movement, for locking when idle.
@@ -178,6 +181,7 @@ impl App {
             gate: Gate::Login(Box::default()),
             island: Island::default(),
             pet: Default::default(),
+            shelf: Default::default(),
             locked: crate::lock::has_pin().then(Box::default),
             last_input: Instant::now(),
             captured: None,
@@ -368,6 +372,7 @@ impl App {
                 self.pb.policy = me.policy.clone();
                 let s = Session::new(client.clone(), me, views, &self.rt);
                 self.gate = Gate::In(Box::new(s));
+                self.pet.react(Mood::Greet);
                 ui.ctx().request_repaint();
             }
             Load::Failed(Error::Unauthorized) => {
@@ -557,6 +562,7 @@ impl App {
         let mut env = Env {
             rt: &self.rt,
             images: &mut self.images,
+            pets: &mut self.shelf,
             cfg: &mut self.cfg,
             gpus: &self.gpus,
             updates: &mut self.updates,
@@ -1047,6 +1053,7 @@ impl App {
             let mut env = Env {
                 rt: &self.rt,
                 images: &mut self.images,
+                pets: &mut self.shelf,
                 cfg: &mut self.cfg,
                 gpus: &self.gpus,
                 updates: &mut self.updates,
@@ -1088,6 +1095,7 @@ impl App {
             let mut env = Env {
                 rt: &self.rt,
                 images: &mut self.images,
+                pets: &mut self.shelf,
                 cfg: &mut self.cfg,
                 gpus: &self.gpus,
                 updates: &mut self.updates,
@@ -1115,6 +1123,7 @@ impl App {
         let mut env = Env {
             rt: &self.rt,
             images: &mut self.images,
+            pets: &mut self.shelf,
             cfg: &mut self.cfg,
             gpus: &self.gpus,
             updates: &mut self.updates,
@@ -1180,6 +1189,7 @@ impl App {
                 self.asleep = true;
                 log::debug!("hidden, releasing textures");
                 self.images.release();
+                self.shelf.release();
                 // Textures are freed by painting, so paint one last, empty frame.
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             } else if !self.asleep {
@@ -1224,6 +1234,7 @@ impl App {
             match new {
                 // The notification with its button shows up by itself.
                 Some(_) if !failed => {
+                    self.pet.react(Mood::Talk);
                     if self.cfg.prepare_updates && self.updates.obstacle().is_none() {
                         self.updates.prepare(&self.rt);
                     }

@@ -1,0 +1,513 @@
+{
+ "format": 1,
+ "id": "poring",
+ "name": "Poring",
+ "author": "Gbzoid",
+ "license": "CC BY 4.0",
+ "source": "https://gbzoid.itch.io/poring",
+ "about": "Fan art. Arranged on one sheet for GStream.",
+ "cell": [
+  124,
+  72
+ ],
+ "body": [
+  41,
+  26,
+  75,
+  58
+ ],
+ "center": 57,
+ "pets": [
+  {
+   "id": "poring",
+   "name": "Poring",
+   "sheet": "poring.png"
+  }
+ ],
+ "animations": [
+  {
+   "id": "sit",
+   "name": "Sit",
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ],
+   "fps": 8,
+   "pose": "sit",
+   "side": "right",
+   "ground": 57,
+   "repeat": false,
+   "roles": [
+    "rest",
+    "sleep"
+   ]
+  },
+  {
+   "id": "jelly",
+   "name": "Wobble",
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     0
+    ],
+    [
+     3,
+     0
+    ]
+   ],
+   "fps": 7.7,
+   "pose": "sit",
+   "side": "right",
+   "ground": 58,
+   "repeat": true,
+   "rounds": 3,
+   "roles": [
+    "idle",
+    "happy",
+    "dance",
+    "groom",
+    "talk",
+    "eat"
+   ]
+  },
+  {
+   "id": "hop",
+   "name": "Hop",
+   "cells": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     7,
+     1
+    ]
+   ],
+   "fps": 12.5,
+   "pose": "sit",
+   "side": "right",
+   "ground": 60,
+   "repeat": true,
+   "stride": 5,
+   "roles": [
+    "walk",
+    "run",
+    "jump",
+    "play",
+    "idle"
+   ],
+   "lively": true
+  },
+  {
+   "id": "blink",
+   "name": "Blink and flatten",
+   "cells": [
+    [
+     0,
+     3
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     5,
+     3
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     7,
+     3
+    ],
+    [
+     8,
+     3
+    ],
+    [
+     9,
+     3
+    ]
+   ],
+   "fps": 12.5,
+   "pose": "sit",
+   "side": "right",
+   "ground": 59,
+   "repeat": false,
+   "center": 22,
+   "roles": [
+    "idle",
+    "yawn",
+    "wave",
+    "greet"
+   ]
+  },
+  {
+   "id": "settle",
+   "name": "Come to rest",
+   "cells": [
+    [
+     0,
+     6
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     3,
+     6
+    ],
+    [
+     4,
+     6
+    ]
+   ],
+   "fps": 12.5,
+   "pose": "sit",
+   "side": "right",
+   "ground": 59,
+   "repeat": false,
+   "center": 22,
+   "roles": [
+    "settle"
+   ]
+  },
+  {
+   "id": "flat",
+   "name": "Carried",
+   "cells": [
+    [
+     3,
+     1
+    ]
+   ],
+   "fps": 8,
+   "pose": "sit",
+   "side": "right",
+   "ground": 60,
+   "repeat": false,
+   "roles": [
+    "held"
+   ]
+  },
+  {
+   "id": "burst",
+   "name": "Burst and come back",
+   "cells": [
+    [
+     0,
+     2
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     6,
+     2
+    ],
+    [
+     6,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     0,
+     2
+    ]
+   ],
+   "fps": 12.5,
+   "pose": "sit",
+   "side": "right",
+   "ground": 60,
+   "repeat": false,
+   "roles": [
+    "dizzy"
+   ]
+  },
+  {
+   "id": "round",
+   "name": "Once around",
+   "cells": [
+    [
+     0,
+     3
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     5,
+     3
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     7,
+     3
+    ],
+    [
+     8,
+     3
+    ],
+    [
+     9,
+     3
+    ],
+    [
+     0,
+     4
+    ],
+    [
+     1,
+     4
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     5,
+     4
+    ],
+    [
+     6,
+     4
+    ],
+    [
+     7,
+     4
+    ],
+    [
+     8,
+     4
+    ],
+    [
+     9,
+     4
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     2,
+     5
+    ],
+    [
+     3,
+     5
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     5,
+     5
+    ],
+    [
+     6,
+     5
+    ],
+    [
+     7,
+     5
+    ],
+    [
+     8,
+     5
+    ],
+    [
+     9,
+     5
+    ],
+    [
+     0,
+     6
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     3,
+     6
+    ],
+    [
+     4,
+     6
+    ]
+   ],
+   "fps": 12.5,
+   "pose": "sit",
+   "side": "right",
+   "ground": 59,
+   "repeat": true,
+   "center": 62,
+   "wide": true,
+   "roles": [
+    "stage"
+   ]
+  }
+ ]
+}

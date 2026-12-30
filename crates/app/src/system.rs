@@ -333,14 +333,21 @@ pub fn hide_from_capture(on: bool) -> bool {
 
 /// Lets the user pick a picture. Blocks until the dialog closes, so not for the UI thread.
 pub fn pick_picture() -> Option<std::path::PathBuf> {
+    pick("Pictures", "*.jpg;*.jpeg;*.png;*.webp")
+}
+
+/// The same for a pet pack.
+pub fn pick_pack() -> Option<std::path::PathBuf> {
+    pick("GStream pet packs", "*.gspet;*.zip")
+}
+
+fn pick(what: &str, patterns: &str) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
     };
     // Pairs of name and pattern, ended by an empty string.
-    let filter: Vec<u16> = "Pictures\0*.jpg;*.jpeg;*.png;*.webp\0\0"
-        .encode_utf16()
-        .collect();
+    let filter: Vec<u16> = format!("{what}\0{patterns}\0\0").encode_utf16().collect();
     let mut file = [0u16; 1024];
     let mut o = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,

@@ -1,8 +1,11 @@
-//! Embeds icon and version information into the Windows executable.
+//! Embeds icon and version information into the Windows executable, and the cats if they are there.
+
+use std::path::Path;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../assets/icon.ico");
+    pets();
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
@@ -14,4 +17,26 @@ fn main() {
             println!("cargo:warning=no icon embedded: {e}");
         }
     }
+}
+
+/// The cats' licence keeps their pictures out of the repository, see docs/PETS.md. A build without
+/// them works and says so.
+fn pets() {
+    // The folder, as a file that doesn't exist would make every build run this again.
+    println!("cargo:rerun-if-changed=../../assets/pets");
+    let pack = Path::new("../../assets/pets/cats.gspet");
+    let code = match pack.canonicalize() {
+        Ok(p) => {
+            println!("cargo:rerun-if-changed=../../assets/pets/cats.gspet");
+            format!("Some(include_bytes!({:?}))", p.display().to_string())
+        }
+        Err(_) => {
+            println!("cargo:warning=assets/pets/cats.gspet is missing, building without the cats");
+            "None".to_owned()
+        }
+    };
+    let out = std::env::var("OUT_DIR").expect("set by cargo");
+    let code =
+        format!("/// The cats, if this build has them.\npub const CATS: Option<&[u8]> = {code};\n");
+    std::fs::write(Path::new(&out).join("pets.rs"), code).expect("OUT_DIR is writable");
 }

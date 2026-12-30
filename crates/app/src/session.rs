@@ -77,6 +77,7 @@ pub struct Session {
 pub struct Env<'a> {
     pub rt: &'a Rt,
     pub images: &'a mut Images,
+    pub pets: &'a mut crate::ui::sprite::Shelf,
     pub cfg: &'a mut Config,
     pub gpus: &'a [Gpu],
     pub updates: &'a mut crate::update::Updater,
@@ -385,6 +386,7 @@ impl Session {
             client: &self.client,
             rt: env.rt,
             images: env.images,
+            pets: env.pets,
             cfg: env.cfg,
             me: &self.me,
             views: &self.views,
