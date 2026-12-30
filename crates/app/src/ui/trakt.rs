@@ -9,13 +9,13 @@ use gstream_api::Error;
 use gstream_api::models::Item;
 use gstream_api::trakt::{Account, Library, Managed, Recommendation, Schedule, Switch, Task};
 
-use super::settings::row;
+use super::settings::{heading, row};
 use super::status::{Sign, headline};
 use super::widgets::{self as w, chip, danger, pill, toggle};
 use crate::cx::{Action, Cx};
 use crate::i18n::{mark, tr, tr_with};
 use crate::task::Load;
-use crate::theme::{self, display, regular, semibold};
+use crate::theme::{self, display, regular};
 
 /// How long trakt.tv accepts a code.
 const CODE: Duration = Duration::from_secs(600);
@@ -644,11 +644,6 @@ fn missing(ui: &mut Ui, cx: &mut Cx) {
             cx.act(Action::OpenUrl(catalog));
         }
     });
-}
-
-fn heading(ui: &mut Ui, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)));
 }
 
 fn about(ui: &mut Ui) {

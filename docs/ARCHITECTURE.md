@@ -9,6 +9,7 @@
 - `crates/app/src/ui` – `island.rs` shape and modes, `dashboard.rs` its panels, `setup.rs` first run, `settings.rs` + `privacy.rs` settings pages.
 - Playback problems: `caps.rs` what libmpv can decode, `recovery.rs` causes and steps, `analyzer.rs` server check, `resolve.rs` queue and version choice.
 - Which file plays: `source.rs` (points and reasons, no I/O). Songs without a gap and fading: `playback/ahead.rs`. Tracks: `playback/tracks.rs`. Playback info and its report: `ui/diagnostics.rs`. Menus of the player: `ui/video/menus.rs`. Why: `docs/decisions/0013-sources-and-sound.md`.
+- `ui/finder.rs` the search of the settings. A new row or heading there needs an entry in `ENTRIES`, a test tells.
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
 - Tor in the app: `tor.rs` setting ↔ `crates/tor`, `ui/tor.rs`. Discord: `presence.rs` texts, templates, privacy (no I/O), `discord.rs` named pipe, `ui/discord.rs`. Both share the card in `ui/status.rs`. Why: `docs/decisions/0006-discord.md`.
@@ -22,7 +23,7 @@
 - Whether Gelato and Seerr are there: `services.rs` (api asks, app keeps the answer and decides the hints), `ui/hints.rs` the card. Outside rows and Seerr calls depend on it.
 - Security: `lock.rs` choices and PIN (PBKDF2 in the Credential Manager), `ui/security.rs` page and lock screen, `App::guard` and `App::show_lock` in `app.rs`. Why: `docs/decisions/0009-app-lock.md`.
 - `ui/cute.rs` paws, bones, ears and click effects of Nekora and Biscuit. Long menus use `widgets::search_list`.
-- Pet: `pet.rs` behaviour, `pet/pack.rs` packs and their checks, `pet/physics.rs` carrying and throwing (no drawing), `ui/sprite.rs` textures and drawing, `ui/pet.rs` on screen, `ui/studio.rs` settings. Format: `docs/PETS.md`. Why: `docs/decisions/0011-pets.md`. Assistant: `ai.rs` settings, keys and programs,
+- Pet: `pet.rs` behaviour, `pet/pack.rs` packs and their checks, `pet/physics.rs` carrying and throwing in steps of 1/240 s (no drawing), `pet/gaze.rs` when it looks to a side, `ui/impact.rs` dust and sparks, `ui/sprite.rs` textures and drawing, `ui/pet.rs` on screen, `ui/studio.rs` settings. Format: `docs/PETS.md`. Why: `docs/decisions/0011-pets.md`. Assistant: `ai.rs` settings, keys and programs,
   `crates/api/src/ai.rs` HTTP through `net`. Why: `docs/decisions/0008-assistant.md`.
 - Windows: `desktop/calls.rs` commands from other processes, `jump.rs` taskbar menu, `pad.rs` controllers → keys, `toast.rs` notifications, `ui/desktop.rs` settings. Why: `docs/decisions/0014-desktop.md`.
 - Problem reports: `ui/report.rs`, issue form `.github/ISSUE_TEMPLATE/problem.yml`; diagnostics come from `local::report`.
@@ -51,6 +52,8 @@
 - `test_server.py` also uses port 8097, so `mock_server.py` and `perf.sh` can't run at the same time. `scripts/taskbar.ps1` and `scripts/pick.ps1` look at the taskbar and fill file dialogs.
 
 ## Rules learned the hard way
+- Never read `ctx.input` inside of `ctx.data_mut`: both take the same lock, and the window hangs.
+- What moves between two frames needs `request_repaint`, not a slower clock. A slower one looks fine only while the pointer moves.
 - The cats' pictures must not get into Git (`assets/pets/*.gspet` is ignored), see `docs/PETS.md`.
 - A player that took over in a fade has no window: `Playback::load` makes a new one for videos.
 - mpv's own screenshots don't show picture subtitles. Look at the window (`screenshot-to-file … window`).

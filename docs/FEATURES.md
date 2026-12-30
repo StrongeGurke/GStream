@@ -30,7 +30,7 @@ plugins that change the web interface, which no native client can run · deletin
 - **App lock and protection:** PIN, only encrypted connections, hidden from screen capture, sign-out and clean-up on exit.
 - **Themes:** AMOLED (default), Nekora and Biscuit. Colors come from one palette in `theme.rs`.
 - **Pet:** three cats and Poring from sprite packs ([PETS.md](PETS.md)), more can be added. Each theme has its own, or pick one. Carried and
-  thrown with physics, naps, dancing to music, reactions, shortcuts and status, all without network. A repaint only when the next frame is
+  thrown with physics, smooth while walking, naps, dancing to music, reactions, shortcuts and status, all without network. A repaint only when the next frame is
   due: about one per second on average while awake, none once it sleeps, is hidden or motion is reduced.
 - **Assistant (optional, off):** a server with the OpenAI chat protocol (`/chat/completions`), on this PC or online over
   HTTPS, or an `.exe` that reads the question and prints the answer. One question at a time, no history, no control of the app.
@@ -51,9 +51,9 @@ plugins that change the web interface, which no native client can run · deletin
 
 ## Streaming and requests
 
-- **Both are optional.** GStream asks the server for Gelato's own route and Seerr for the signed-in user, once per start, when the Seerr address changes and on **Check again**. What is missing is named once on Home and can be dismissed. Without a kept address it looks for Seerr on port 5055 of the Jellyfin host.
+- **Both are optional.** GStream asks the server for Gelato's own route and Seerr for the signed-in user, once per start, when the Seerr address changes and on **Check again**. What is missing is named once on Home and can be dismissed. Without a kept address it looks for Seerr once: on port 5055 of the Jellyfin host, and as `seerr`, `request`, `requests`, `jellyseerr` or `overseerr` beside its name, never above the domain somebody can register ([Public Suffix List](https://publicsuffix.org)). Outside of the home network only over HTTPS with a valid certificate. The request for the version contains nothing of the user and follows no redirect to another host.
 - **Gelato** (server plugin): its search results and stand-ins appear like other titles, and GStream shows that sources are being looked for. Tested with the released plugin 0.26.33.0 and a stand-in addon, not with AIOStreams itself.
-- **Seerr:** sign in with the Jellyfin account or a local one, search, request films and whole series, trending and upcoming rows. Only the session cookie is kept, in the Windows Credential Manager. Tested with a stand-in, not with a real Seerr.
+- **Seerr:** sign in with the Jellyfin account or a local one, search, request films and whole series, trending and upcoming rows. Or without a password through Quick Connect: Seerr asks Jellyfin for a code, and GStream allows it with the session it has. Only the session cookie is kept, in the Windows Credential Manager. Finding it is tested with a real Seerr 3.5.2 behind a proxy, signing in and requesting with a stand-in.
 - **Without Seerr** the popular rows come from Cinemeta, Stremio's public catalogue. Such titles are matched against your server, and requesting them needs Seerr.
 
 ## Watch together and Stupid Mode
@@ -171,4 +171,7 @@ reached the stand-in directly.
 **3.0:** taste, filters and search with a real Jellyfin and Gelato, Seerr as a stand-in. Two PGS subtitles at once in the running player, VobSub and
 text in the engine alone. Gapless on samples, gapless and fading with a real server. What needs hardware is in [TESTING.md](TESTING.md).
 
-**Not tested:** controllers, notifications of Windows, a real Seerr, a real Trakt account, an update from a real GitHub release and of a copy made by the installer, how Discord shows the status on a real profile, Tor in networks that block it, AMD and Intel graphics, HDR displays, a real tuner, real TorBox and Proton Drive accounts.
+**3.1:** finding Seerr 3.5.2 and Gelato 0.26.32.0 on a real server behind a proxy. How evenly pets move with a pointer that stands still, in the window, in the studio, behind
+another window and after minimizing (`scripts/pet_frames.py`): pictures are at most 2 ms late, and while walking there is one per refresh of a 165 Hz screen.
+
+**Not tested:** controllers, notifications of Windows, signing in to a real Seerr and requesting there, a real Trakt account, an update from a real GitHub release and of a copy made by the installer, how Discord shows the status on a real profile, Tor in networks that block it, AMD and Intel graphics, HDR displays, a real tuner, real TorBox and Proton Drive accounts.

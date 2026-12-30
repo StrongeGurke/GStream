@@ -282,7 +282,8 @@ pub fn settings(ui: &mut Ui, cx: &mut Cx) {
 
 fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)).color(onion::PALE));
+    let r = ui.label(RichText::new(text).font(semibold(16.0)).color(onion::PALE));
+    super::finder::mark_place(ui, text, r.rect.expand2(vec2(10.0, 4.0)));
 }
 
 fn note(ui: &mut Ui, glyph: &str, title: &str, text: &str) {

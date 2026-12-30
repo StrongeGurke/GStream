@@ -251,11 +251,7 @@ pub fn capsule(
     let t = ui.ctx().animate_bool(r.id, r.hovered());
     let fill = fills[0].lerp_to_gamma(fills[1], t);
     let p = ui.painter();
-    let body = rect.shrink(if r.is_pointer_button_down_on() {
-        1.5
-    } else {
-        0.0
-    });
+    let body = motion::squashed(rect, motion::press(&r));
     p.rect_filled(body, 21.0, fill);
     if !primary {
         p.rect_stroke(
@@ -264,11 +260,12 @@ pub fn capsule(
             Stroke::new(1.0, Color32::from_white_alpha(18)),
             StrokeKind::Inside,
         );
+        motion::edge_glow(p, body, 21.0, t);
     }
     let mut x = rect.left() + if text.is_empty() { 9.0 } else { 19.0 };
     if !glyph.is_empty() {
-        let f = symbol::font(glyph, 18.0, primary);
-        symbol::paint(p, pos2(x + 9.0, rect.center().y), glyph, f, color);
+        let font = |g: &str| symbol::font(g, 18.0, primary);
+        motion::swap(p, r.id, pos2(x + 9.0, rect.center().y), glyph, font, color);
         x += icon_w;
     }
     p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
@@ -301,13 +298,9 @@ fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bo
     } else {
         theme::muted().lerp_to_gamma(Color32::WHITE, t)
     };
-    let scale = if r.is_pointer_button_down_on() {
-        0.9
-    } else {
-        1.0
-    };
-    let font = symbol::font(glyph, size * scale, on);
-    symbol::paint(p, rect.center(), glyph, font, color);
+    let scale = (1.0 - 0.12 * motion::press(r)) * motion::pop(ui.ctx(), r.id, on);
+    let font = |g: &str| symbol::font(g, size * scale, on);
+    motion::swap(p, r.id, rect.center(), glyph, font, color);
     focus_ring(p, r, rect, rect.width() / 2.0);
 }
 
@@ -349,10 +342,15 @@ pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -
         let y = rect.center().y;
         let inset = 14.0 + SYMBOL / 2.0;
         let (left, right) = (rect.left() + inset, rect.right() - inset);
-        symbol::paint(p, pos2(left, y), before, regular(SYMBOL), color);
+        motion::swap(p, r.id, pos2(left, y), before, |_| regular(SYMBOL), color);
         symbol::paint(p, pos2(right, y), after, regular(SYMBOL), color);
         let x = rect.left() + 14.0 + extra(before);
-        p.galley(pos2(x, y - g.size().y / 2.0), g, color);
+        if after == icon::CARET_DOWN {
+            // The value of a menu, which somebody just changed.
+            motion::morph(p, r.id, pos2(x, y), text, regular(13.0), color);
+        } else {
+            p.galley(pos2(x, y - g.size().y / 2.0), g, color);
+        }
     }
     focus_ring(p, &r, rect, 16.0);
     r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, text));
@@ -370,14 +368,20 @@ pub fn toggle_in(ui: &mut Ui, on: &mut bool, label: &str, color: Color32) -> Res
         *on = !*on;
         r.mark_changed();
     }
-    let t = theme::ease_out(ui.ctx().animate_bool(r.id, *on));
+    let k = ui
+        .ctx()
+        .animate_bool_with_time(r.id, *on, motion::secs(motion::SWIFT));
+    let (t, pressed) = (theme::ease_out(k), motion::press(&r));
     let p = ui.painter();
     p.rect_filled(rect, 14.0, theme::hover().lerp_to_gamma(color, t));
-    let x = egui::lerp(rect.left() + 13.5..=rect.right() - 13.5, t);
+    // Long while it travels and under the finger, round once it is there.
+    let long = 4.0 * k * (1.0 - k) * 6.0 + pressed * 3.0;
+    let half = vec2(10.5 + long / 2.0, 10.5 - long * 0.16);
+    let x = egui::lerp(rect.left() + 3.0 + half.x..=rect.right() - 3.0 - half.x, t);
     let knob = pos2(x, rect.center().y);
-    p.circle_filled(
-        knob,
-        10.5,
+    p.rect_filled(
+        Rect::from_center_size(knob, 2.0 * half),
+        half.y,
         theme::muted().lerp_to_gamma(theme::on_accent(), t),
     );
     if cute::on() {
@@ -688,9 +692,17 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         p.rect_stroke(
             image_rect,
             radius,
-            Stroke::new(1.5, alpha(Color32::from_white_alpha(150), t)),
+            // The rest of the light is where the pointer is.
+            Stroke::new(
+                1.5,
+                alpha(
+                    Color32::from_white_alpha(if motion::still() { 150 } else { 70 }),
+                    t,
+                ),
+            ),
             StrokeKind::Inside,
         );
+        motion::edge_glow(&p, image_rect, radius, t);
     }
     let mut play = false;
     if playable(item.kind) && t > 0.0 {
@@ -1452,14 +1464,13 @@ pub fn slider(
             });
         }
         *value = (min + ((wanted - min) / step).round() * step).clamp(min, max);
-        ui.add_sized(
-            vec2(44.0, 20.0),
-            egui::Label::new(
-                RichText::new(text(*value))
-                    .font(semibold(13.0))
-                    .color(theme::text()),
-            ),
-        );
+        let (text, font) = (text(*value), semibold(13.0));
+        let g = ui
+            .painter()
+            .layout_no_wrap(text.clone(), font.clone(), theme::text());
+        let (rect, _) = ui.allocate_exact_size(vec2(g.size().x.max(44.0), 20.0), Sense::hover());
+        let at = pos2(rect.center().x - g.size().x / 2.0, rect.center().y);
+        motion::odometer(ui.painter(), r.id, at, &text, font, theme::text(), false);
     });
 }
 

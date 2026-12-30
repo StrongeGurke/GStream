@@ -10,7 +10,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::Release;
 use gstream_api::update::is_newer;
 
-use super::settings::switch;
+use super::settings::{heading, switch};
 use super::status::{Sign, headline};
 use super::widgets::{self as w, pill};
 use super::{motion, symbol};
@@ -312,8 +312,7 @@ pub fn settings(ui: &mut Ui, cx: &mut Cx) {
             &mut cx.cfg.prepare_updates,
         );
     }
-    ui.add_space(10.0);
-    ui.label(RichText::new(tr("Version history")).font(semibold(16.0)));
+    heading(ui, tr("Version history"));
     let list = history(&cx.updates.releases);
     for (i, r) in list.iter().enumerate() {
         release(ui, r, i == 0);

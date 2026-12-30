@@ -3,20 +3,15 @@
 use eframe::egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
 
-use super::settings::{row, switch};
+use super::settings::{heading, row, switch};
 use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx};
 use crate::i18n::tr;
 use crate::services::SeerrState;
 use crate::theme::{self, regular, semibold};
 
-fn title(ui: &mut Ui, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)));
-}
-
 pub fn settings(ui: &mut Ui, cx: &mut Cx) {
-    title(ui, tr("Taskbar"));
+    heading(ui, tr("Taskbar"));
     switch(
         ui,
         tr("Progress on the taskbar"),
@@ -32,7 +27,7 @@ pub fn settings(ui: &mut Ui, cx: &mut Cx) {
         &mut cx.cfg.desktop.jump_titles,
     );
 
-    title(ui, tr("Controller"));
+    heading(ui, tr("Controller"));
     switch(
         ui,
         tr("Use a controller"),
@@ -81,7 +76,7 @@ pub fn settings(ui: &mut Ui, cx: &mut Cx) {
         }
     }
 
-    title(ui, tr("Notifications"));
+    heading(ui, tr("Notifications"));
     switch(
         ui,
         tr("Notifications of Windows"),

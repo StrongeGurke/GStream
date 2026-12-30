@@ -7,7 +7,7 @@ use gstream_api::models::{Item, Kind};
 use gstream_api::taste::{Ident, Opinion};
 
 use super::motion;
-use super::settings::{row, switch};
+use super::settings::{heading, row, switch};
 use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx};
 use crate::discovery::Home;
@@ -178,7 +178,7 @@ impl Page {
             ),
             &mut cx.cfg.discovery.search_outside,
         );
-        title(ui, tr("Rows of the home page"));
+        heading(ui, tr("Rows of the home page"));
         rows(ui, &mut cx.cfg.home, cx.cfg.discovery.personal);
         self.genres(ui, cx);
         self.said(ui, cx);
@@ -186,7 +186,7 @@ impl Page {
 
     fn genres(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let hidden = cx.cfg.feedback().hidden_genres;
-        title(ui, tr("Hidden genres"));
+        heading(ui, tr("Hidden genres"));
         if hidden.is_empty() {
             quiet(ui, tr("None. The menu of a title can hide its genres."));
         }
@@ -204,7 +204,7 @@ impl Page {
 
     fn said(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let said = cx.cfg.feedback();
-        title(ui, tr("What you said about titles"));
+        heading(ui, tr("What you said about titles"));
         if said.remarks.is_empty() {
             quiet(
                 ui,
@@ -262,11 +262,6 @@ impl Page {
             },
         );
     }
-}
-
-fn title(ui: &mut Ui, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text).font(semibold(16.0)));
 }
 
 fn quiet(ui: &mut Ui, text: &str) {

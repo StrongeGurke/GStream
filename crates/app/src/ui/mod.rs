@@ -10,6 +10,7 @@ pub mod discord;
 pub mod discover;
 pub mod equalizer;
 pub mod explore;
+mod finder;
 pub mod hardware;
 pub mod hints;
 pub mod home;

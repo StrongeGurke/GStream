@@ -93,7 +93,7 @@ impl Physics {
         self.grab.is_some()
     }
 
-    pub fn pos(&self) -> Pos2 {
+    pub fn place(&self) -> Pos2 {
         self.shown
     }
 
@@ -430,7 +430,7 @@ mod tests {
         for _ in 0..(fps * 12.0) as usize {
             p.step(1.0 / fps, None, AREA, SIDE);
             hits.extend(p.hits());
-            assert!(AREA.contains(p.pos()) && p.pos().x <= 800.0 - SIDE + 0.01);
+            assert!(AREA.contains(p.place()) && p.place().x <= 800.0 - SIDE + 0.01);
         }
         assert!(!p.moving());
         assert_eq!((p.tilt, p.squash), (0.0, 0.0));
@@ -443,12 +443,12 @@ mod tests {
         p.rest(pos2(100.0, 100.0));
         p.pick_up(pos2(140.0, 110.0), SIDE);
         // Reports of a mouse are uneven: nothing in one frame, twice as much in the next.
-        let (mut last, mut speeds) = (p.pos().x, Vec::new());
+        let (mut last, mut speeds) = (p.place().x, Vec::new());
         for i in 0..60 {
             let x = 140.0 + 16.0 * (i / 2) as f32;
             p.step(DT, Some(pos2(x, 110.0)), AREA, SIDE);
-            speeds.push(p.pos().x - last);
-            last = p.pos().x;
+            speeds.push(p.place().x - last);
+            last = p.place().x;
         }
         assert!(speeds.iter().all(|s| *s > -0.01), "{speeds:?}");
         let late = &speeds[20..];
@@ -458,7 +458,7 @@ mod tests {
         assert!(low > 3.0 && high < 13.0, "{low} {high}");
         // Feet trail behind, and it caught up with the hand.
         assert!(p.tilt > 0.05, "{}", p.tilt);
-        assert!((p.pos().x - (140.0 + 16.0 * 29.0 - 40.0)).abs() < 14.0);
+        assert!((p.place().x - (140.0 + 16.0 * 29.0 - 40.0)).abs() < 14.0);
     }
 
     #[test]
@@ -480,16 +480,16 @@ mod tests {
         let mut p = throw(pos2(300.0, 200.0), Vec2::ZERO, 0.5, 60.0);
         assert_eq!(p.landed(), Some(false));
         assert!(settle(&mut p, 60.0).is_empty());
-        assert!((p.pos() - pos2(300.0, 200.0)).length() < 1.0);
+        assert!((p.place() - pos2(300.0, 200.0)).length() < 1.0);
 
         // Gently: a little further, but it doesn't fall.
         let mut p = throw(pos2(100.0, 200.0), vec2(350.0, 0.0), 0.5, 60.0);
-        let let_go = p.pos();
+        let let_go = p.place();
         assert_eq!(p.landed(), None);
         assert!(settle(&mut p, 60.0).is_empty());
         assert_eq!(p.landed(), Some(false));
-        assert!((20.0..200.0).contains(&(p.pos().x - let_go.x)));
-        assert!((p.pos().y - 200.0).abs() < 1.0);
+        assert!((20.0..200.0).contains(&(p.place().x - let_go.x)));
+        assert!((p.place().y - 200.0).abs() < 1.0);
     }
 
     #[test]
@@ -523,17 +523,17 @@ mod tests {
             p.step(DT, Some(pos2(540.0 + 30.0 * i as f32, 320.0)), AREA, SIDE);
         }
         assert_eq!(p.hits().len(), 1);
-        assert!((p.pos().x - (800.0 - SIDE)).abs() < 0.01);
+        assert!((p.place().x - (800.0 - SIDE)).abs() < 0.01);
         p.drop_it(SIDE);
         settle(&mut p, 60.0);
-        assert!(p.pos().x < 800.0 - SIDE - 20.0, "{:?}", p.pos());
+        assert!(p.place().x < 800.0 - SIDE - 20.0, "{:?}", p.place());
     }
 
     #[test]
     fn thrown_it_falls_bounces_ever_lower_and_lies_on_the_ground() {
         let mut p = throw(pos2(100.0, 250.0), vec2(900.0, -500.0), 0.25, 60.0);
         let hits = settle(&mut p, 60.0);
-        assert!((p.pos().y - (600.0 - SIDE)).abs() < 0.01);
+        assert!((p.place().y - (600.0 - SIDE)).abs() < 0.01);
         let floor: Vec<f32> = (hits.iter().filter(|h| h.normal.y < 0.0))
             .map(|h| h.strength)
             .collect();
@@ -567,7 +567,7 @@ mod tests {
         let end = |fps: f32| {
             let mut p = throw(pos2(100.0, 300.0), vec2(1200.0, -900.0), 0.2, fps);
             let hits = settle(&mut p, fps);
-            (p.pos(), hits.len())
+            (p.place(), hits.len())
         };
         let (place, hits) = end(240.0);
         for fps in [30.0, 60.0, 144.0, 165.0] {
@@ -586,7 +586,7 @@ mod tests {
             let from = Vec2::splat(SIDE / 2.0) - pivot;
             let (sin, cos) = p.tilt.sin_cos();
             let turned = vec2(from.x * cos - from.y * sin, from.x * sin + from.y * cos);
-            p.pos() + pivot + turned + slip
+            p.place() + pivot + turned + slip
         };
         let mut last = drawn(&p);
         while p.moving() {
@@ -601,7 +601,7 @@ mod tests {
     fn shaking_makes_it_dizzy() {
         let mut p = Physics::default();
         p.rest(pos2(300.0, 200.0));
-        p.pick_up(p.pos(), SIDE);
+        p.pick_up(p.place(), SIDE);
         for i in 0..90 {
             let x = if (i / 6) % 2 == 0 { 380.0 } else { 220.0 };
             p.step(DT, Some(pos2(x, 200.0)), AREA, SIDE);
@@ -620,7 +620,7 @@ mod tests {
         let tiny = Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(40.0));
         for dt in [0.0, 300.0, -1.0, 0.016] {
             p.step(dt, Some(pos2(9000.0, -9000.0)), tiny, SIDE);
-            assert!(p.pos().x.is_finite() && p.pos() == tiny.min);
+            assert!(p.place().x.is_finite() && p.place() == tiny.min);
         }
     }
 }

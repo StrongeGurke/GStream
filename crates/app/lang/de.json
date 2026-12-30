@@ -1674,5 +1674,8 @@
  "That isn't possible with this Seerr or server. Use your password instead.": "Das geht mit diesem Seerr oder Server nicht. Nimm stattdessen dein Passwort.",
  "With your Jellyfin account": "Mit deinem Jellyfin-Konto",
  "Without a password: your server gives this Seerr a sign-in of its own, as if you signed in there.": "Ohne Passwort: Dein Server gibt diesem Seerr eine eigene Anmeldung, als hättest du dich dort angemeldet.",
- "Your Seerr was found at {address}. Connect it to request titles from here.": "Dein Seerr wurde unter {address} gefunden. Verbinde es, um Titel von hier aus anzufragen."
+ "Your Seerr was found at {address}. Connect it to request titles from here.": "Dein Seerr wurde unter {address} gefunden. Verbinde es, um Titel von hier aus anzufragen.",
+ "Nothing found for “{text}”": "Nichts gefunden für „{text}“",
+ "Search the settings": "Einstellungen durchsuchen",
+ "Try another word, for example what the setting is about.": "Versuch es mit einem anderen Wort, zum Beispiel worum es dabei geht."
 }

@@ -28,6 +28,9 @@ const FILES: [(&str, &str); 3] = [
     ("es", include_str!("../lang/es.json")),
 ];
 
+/// English and the others.
+pub const LANGUAGES: usize = FILES.len() + 1;
+
 type Table = HashMap<String, String>;
 
 static TABLES: [OnceLock<Table>; FILES.len()] = [const { OnceLock::new() }; FILES.len()];

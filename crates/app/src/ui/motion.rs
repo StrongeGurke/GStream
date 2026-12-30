@@ -9,9 +9,11 @@ use eframe::egui::{
     Popup, PopupCloseBehavior, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
     Vec2, WidgetInfo,
     emath::{TSTransform, lerp},
-    epaint::RectShape,
+    epaint::{PathShape, PathStroke, RectShape},
     vec2,
 };
+
+use egui_phosphor::regular as icon;
 
 use crate::theme::{self, Spring, regular, semibold};
 
@@ -388,6 +390,276 @@ impl Sheet {
     }
 }
 
+// --- Small things ---
+
+/// How long something small takes that answers a click, and something that travels or changes.
+pub const QUICK: f32 = 0.09;
+pub const SWIFT: f32 = 0.2;
+
+/// How far a button is pressed in, 0 to 1. It gives way at once and comes back a little slower.
+pub fn press(r: &Response) -> f32 {
+    let down = r.is_pointer_button_down_on();
+    let time = secs(if down { QUICK } else { SWIFT });
+    let t = (r.ctx).animate_bool_with_time(r.id.with("press"), down, time);
+    theme::ease_out(t)
+}
+
+/// Pressed in a button gets flat before it gets small, so it feels soft.
+pub fn squashed(rect: Rect, pressed: f32) -> Rect {
+    rect.shrink2(vec2(0.8, 2.0) * pressed)
+}
+
+/// Something that was just switched on swells for a moment. 1 at rest.
+pub fn pop(ctx: &Context, id: Id, on: bool) -> f32 {
+    let t = ctx.animate_bool_with_time(id.with("pop"), on, secs(SWIFT));
+    // Only on the way in: taking something back isn't worth a celebration.
+    if on {
+        1.0 + 0.2 * (t * std::f32::consts::PI).sin()
+    } else {
+        1.0
+    }
+}
+
+/// Points around a rounded rectangle, at most `gap` apart.
+fn outline(rect: Rect, radius: f32, gap: f32) -> Vec<Pos2> {
+    let radius = radius.clamp(0.0, rect.size().min_elem() / 2.0);
+    let inner = rect.shrink(radius);
+    let corners = [
+        inner.right_bottom(),
+        inner.left_bottom(),
+        inner.left_top(),
+        inner.right_top(),
+    ];
+    let mut out: Vec<Pos2> = Vec::new();
+    for (n, corner) in corners.into_iter().enumerate() {
+        for step in 0..=6 {
+            let a = (n as f32 + step as f32 / 6.0) * std::f32::consts::FRAC_PI_2;
+            let to = corner + radius * vec2(a.cos(), a.sin());
+            line_to(&mut out, to, gap);
+        }
+    }
+    let first = out[0];
+    line_to(&mut out, first, gap);
+    out
+}
+
+fn line_to(out: &mut Vec<Pos2>, to: Pos2, gap: f32) {
+    if let Some(from) = out.last().copied() {
+        let parts = ((to - from).length() / gap).ceil().max(1.0) as usize;
+        out.extend((1..parts).map(|i| from + (to - from) * (i as f32 / parts as f32)));
+    }
+    out.push(to);
+}
+
+/// The edge next to the pointer catches light. `t` fades it in. Costs nothing while the pointer
+/// rests, as it only follows that.
+pub fn edge_glow(p: &egui::Painter, rect: Rect, radius: f32, t: f32) {
+    if t <= 0.01 || still() {
+        return;
+    }
+    let Some(light) = p.ctx().input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let reach = (rect.size().max_elem() * 0.55).clamp(46.0, 170.0);
+    let mut points = outline(rect.shrink(0.75), radius - 0.75, 9.0);
+    // The path closes itself.
+    points.pop();
+    let stroke = PathStroke::new_uv(1.5, move |_, at| {
+        let shine = (1.0 - (at - light).length() / reach).max(0.0);
+        Color32::from_white_alpha((190.0 * shine * shine * t) as u8)
+    });
+    p.add(PathShape::closed_line(points, stroke));
+}
+
+/// Symbols that stand for two states of the same thing and turn into each other.
+const PAIRS: [&[&str]; 5] = [
+    &[icon::PLAY, icon::PAUSE],
+    &[icon::SPEAKER_HIGH, icon::SPEAKER_LOW, icon::SPEAKER_X],
+    &[icon::CHECK, icon::PROHIBIT],
+    &[icon::EYE, icon::EYE_SLASH],
+    &[icon::ARROWS_OUT, icon::ARROWS_IN],
+];
+
+fn belong(a: &str, b: &str) -> bool {
+    PAIRS.iter().any(|p| p.contains(&a) && p.contains(&b))
+}
+
+/// What something showed before, what it shows now and since when.
+#[derive(Clone)]
+struct Change {
+    before: String,
+    now: String,
+    since: f64,
+    /// The last frame that drew it.
+    frame: u64,
+}
+
+/// What `id` showed at the last frame. Ids contain the position, so on another page the same one
+/// can belong to something else.
+fn shown(ctx: &Context, id: Id) -> Option<Change> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|d| d.get_temp::<Change>(id))
+        .filter(|c| frame <= c.frame + 1)
+}
+
+/// Remembers what `id` shows. Returns the text before and the progress while one replaces the
+/// other.
+fn change(ctx: &Context, id: Id, text: &str, time: f32) -> Option<(String, f32)> {
+    let now = ctx.input(|i| i.time);
+    let mut c = shown(ctx, id).unwrap_or_else(|| Change {
+        before: String::new(),
+        now: text.to_owned(),
+        since: f64::NEG_INFINITY,
+        frame: 0,
+    });
+    if c.now != text {
+        // One change after the other goes on instead of beginning again and again.
+        let running = now - c.since < f64::from(time);
+        c.before = std::mem::replace(&mut c.now, text.to_owned());
+        c.since = if running { c.since } else { now };
+    }
+    c.frame = ctx.cumulative_frame_nr();
+    let (since, before) = (c.since, c.before.clone());
+    ctx.data_mut(|d| d.insert_temp(id, c));
+    let t = ((now - since) / f64::from(time)) as f32;
+    if t >= 1.0 || still() {
+        return None;
+    }
+    ctx.request_repaint();
+    Some((before, theme::ease_out(t)))
+}
+
+/// Paints a symbol of a button. Play turns into pause and so on, anything else is simply there.
+pub fn swap(
+    p: &egui::Painter,
+    id: Id,
+    center: Pos2,
+    glyph: &str,
+    font: impl Fn(&str) -> egui::FontId,
+    color: Color32,
+) {
+    let paint = |glyph: &str, scale: f32, show: f32| {
+        let mut font = font(glyph);
+        font.size *= scale;
+        super::symbol::paint(p, center, glyph, font, theme::alpha(color, show));
+    };
+    match change(p.ctx(), id.with("glyph"), glyph, SWIFT) {
+        Some((before, t)) if belong(&before, glyph) => {
+            paint(&before, 1.0 - 0.45 * t, 1.0 - t);
+            paint(glyph, 0.55 + 0.45 * t, t);
+        }
+        _ => paint(glyph, 1.0, 1.0),
+    }
+}
+
+/// One line of text at its left center. A new text pushes the old one out upwards.
+pub fn morph(p: &egui::Painter, id: Id, at: Pos2, text: &str, font: egui::FontId, color: Color32) {
+    let paint = |text: &str, y: f32, show: f32| {
+        let color = theme::alpha(color, show);
+        let g = p.layout_no_wrap(text.to_owned(), font.clone(), color);
+        p.galley(at + vec2(0.0, y - g.size().y / 2.0), g, color);
+    };
+    let step = font.size * 0.7;
+    match change(p.ctx(), id.with("text"), text, SWIFT) {
+        Some((before, t)) => {
+            paint(&before, -step * t, (1.0 - t * 1.6).max(0.0));
+            paint(text, step * (1.0 - t), t);
+        }
+        None => paint(text, 0.0, 1.0),
+    }
+}
+
+/// A number whose changed digits roll over, at its left center. With `count` it also rolls up from
+/// zero when it first appears.
+pub fn odometer(
+    p: &egui::Painter,
+    id: Id,
+    at: Pos2,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    count: bool,
+) {
+    let id = id.with("digits");
+    let time = if count { 0.7 } else { SWIFT };
+    if count && shown(p.ctx(), id).is_none() {
+        let zero = |c: char| if c.is_ascii_digit() { '0' } else { c };
+        change(
+            p.ctx(),
+            id,
+            &text.chars().map(zero).collect::<String>(),
+            time,
+        );
+    }
+    let g = p.layout_no_wrap(text.to_owned(), font.clone(), color);
+    let top = at - vec2(0.0, g.size().y / 2.0);
+    let Some((before, t)) = change(p.ctx(), id, text, time) else {
+        p.galley(top, g, color);
+        return;
+    };
+    let height = g.size().y;
+    let clip = Rect::from_min_size(top, g.size()).expand2(vec2(4.0, 0.0));
+    let p = p.with_clip_rect(p.clip_rect().intersect(clip));
+    // Compared from the right, where the ones are.
+    let (old, new): (Vec<char>, Vec<char>) = (before.chars().collect(), text.chars().collect());
+    let mut x = top.x;
+    for (i, c) in new.iter().enumerate() {
+        let was = (i + old.len()).checked_sub(new.len()).map(|n| old[n]);
+        let one = |c: char, show: f32| {
+            p.layout_no_wrap(c.to_string(), font.clone(), theme::alpha(color, show))
+        };
+        let now = one(*c, 1.0);
+        let width = now.size().x;
+        if was == Some(*c) {
+            p.galley(egui::pos2(x, top.y), now, color);
+        } else {
+            let (now, was) = (one(*c, t), was.map(|w| one(w, 1.0 - t)));
+            p.galley(egui::pos2(x, top.y + height * (1.0 - t)), now, color);
+            if let Some(was) = was {
+                p.galley(egui::pos2(x, top.y - height * t), was, color);
+            }
+        }
+        x += width;
+    }
+}
+
+/// The mark of a choice: a ring that fills, then the check draws itself.
+pub fn check(p: &egui::Painter, id: Id, center: Pos2, radius: f32, on: bool, fill: Color32) {
+    let t = p
+        .ctx()
+        .animate_bool_with_time(id.with("check"), on, secs(0.28));
+    if t <= 0.0 {
+        return;
+    }
+    let filled = theme::ease_out(t / 0.6);
+    let ring = Stroke::new(1.5, theme::alpha(fill, filled));
+    p.circle_stroke(center, radius - 0.75, ring);
+    p.circle_filled(center, (radius - 0.5) * filled, theme::alpha(fill, filled));
+    let drawn = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+    let [a, b, c] =
+        [(-0.42, 0.02), (-0.1, 0.34), (0.44, -0.3)].map(|(x, y)| center + radius * vec2(x, y));
+    let line = Stroke::new((radius * 0.2).max(1.4), theme::on_accent());
+    let short = (drawn / 0.4).min(1.0);
+    let long = ((drawn - 0.4) / 0.6).max(0.0);
+    let mut points = vec![a, a + (b - a) * short];
+    if long > 0.0 {
+        points.push(b + (c - b) * long);
+    }
+    if drawn > 0.0 {
+        p.add(Shape::line(points, line));
+    }
+}
+
+/// How far a thing that is on its way from one place to another is above the straight line. `gone`
+/// and `left` are the distances to both ends.
+pub fn arc(gone: f32, left: f32) -> f32 {
+    let whole = gone + left;
+    if whole < 30.0 || still() {
+        return 0.0;
+    }
+    (gone / whole * std::f32::consts::PI).sin() * (whole * 0.16).min(26.0)
+}
+
 // --- Content ---
 
 /// Lets content float in whenever `key` changes; `shift` says from where.
@@ -417,6 +689,36 @@ pub fn fresh<R>(
     ui.push_id(key, |ui| {
         ui.multiply_opacity(t);
         let moved = TSTransform::from_translation(shift * (1.0 - t));
+        ui.with_visual_transform(moved, add).inner
+    })
+    .inner
+}
+
+/// Entries of a list that appear one after the other when the list does. What changes in it later
+/// is simply there.
+pub fn staggered<R>(ui: &mut Ui, list: &str, n: usize, add: impl FnOnce(&mut Ui) -> R) -> R {
+    const EACH: f64 = 0.028;
+    const MOST: usize = 9;
+    let id = Id::unique(("staggered", list));
+    let (now, frame) = (ui.input(|i| i.time), ui.ctx().cumulative_frame_nr());
+    // Not drawn at the last frame, so it is new.
+    let since = ui
+        .data(|d| d.get_temp::<(u64, f64)>(id))
+        .filter(|(last, _)| frame <= last + 1)
+        .map_or(now, |(_, since)| since);
+    ui.data_mut(|d| d.insert_temp(id, (frame, since)));
+    let t = if still() {
+        1.0
+    } else {
+        theme::ease_out(((now - since - EACH * n.min(MOST) as f64) / 0.24) as f32)
+    };
+    if t >= 1.0 {
+        return add(ui);
+    }
+    ui.ctx().request_repaint();
+    ui.scope(|ui| {
+        ui.multiply_opacity(t);
+        let moved = TSTransform::from_translation(vec2(0.0, 12.0 * (1.0 - t)));
         ui.with_visual_transform(moved, add).inner
     })
     .inner
@@ -513,6 +815,65 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Draws for `count` frames and returns how many asked for another one at once.
+    fn busy(ctx: &Context, start: usize, count: usize, draw: impl Fn(&egui::Painter)) -> usize {
+        let mut busy = 0;
+        for n in start..start + count {
+            let input = egui::RawInput {
+                screen_rect: Some(rect(0.0, 0.0, 400.0, 300.0)),
+                time: Some(n as f64 / 60.0),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| draw(ui.painter()));
+            out.textures_delta.clear();
+            let delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            busy += usize::from(delay.is_zero());
+        }
+        busy
+    }
+
+    #[test]
+    fn small_effects_only_need_frames_while_something_changes() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let (id, at) = (Id::unique("t"), egui::pos2(100.0, 100.0));
+        let all = |glyph: &'static str, text: &'static str, on: bool| {
+            move |p: &egui::Painter| {
+                swap(p, id, at, glyph, |_| regular(18.0), Color32::WHITE);
+                morph(p, id, at, text, regular(14.0), Color32::WHITE);
+                odometer(p, id, at, text, regular(14.0), Color32::WHITE, false);
+                check(p, id, at, 9.0, on, Color32::WHITE);
+            }
+        };
+        // egui itself takes a few frames to start.
+        busy(&ctx, 0, 10, all(icon::PLAY, "10 %", false));
+        assert_eq!(busy(&ctx, 10, 30, all(icon::PLAY, "10 %", false)), 0);
+        let changing = busy(&ctx, 40, 60, all(icon::PAUSE, "25 %", true));
+        assert!((8..30).contains(&changing), "{changing}");
+        assert_eq!(busy(&ctx, 100, 30, all(icon::PAUSE, "25 %", true)), 0);
+        // Another page in between: what has the same id then isn't a change.
+        busy(&ctx, 130, 3, |_| {});
+        let other = |p: &egui::Painter| morph(p, id, at, "x", regular(14.0), Color32::WHITE);
+        assert_eq!(busy(&ctx, 133, 10, other), 0);
+    }
+
+    #[test]
+    fn the_outline_is_closed_and_on_the_edge() {
+        let r = rect(10.0, 10.0, 200.0, 60.0);
+        let points = outline(r, 30.0, 9.0);
+        assert_eq!(points.first(), points.last());
+        assert!(points.windows(2).all(|w| (w[1] - w[0]).length() <= 9.01));
+        assert!(points.iter().all(|p| r.expand(0.01).contains(*p)));
+        assert!(!points.iter().any(|p| r.shrink(12.0).contains(*p)));
+    }
+
+    #[test]
+    fn a_way_starts_and_ends_without_an_arc() {
+        assert_eq!(arc(0.0, 200.0), 0.0);
+        assert!(arc(200.0, 0.0).abs() < 0.001);
+        assert!(arc(100.0, 100.0) > 20.0 && arc(5.0, 5.0) == 0.0);
+    }
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::from_min_size(egui::pos2(x, y), vec2(w, h))

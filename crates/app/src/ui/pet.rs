@@ -216,7 +216,7 @@ impl Companion {
             .filter(|(home, _)| *home == cfg.x)
             .map_or(cfg.x, |(_, x)| x);
         self.physics.stand(home(x));
-        let pos = if still { home(x) } else { self.physics.pos() };
+        let pos = if still { home(x) } else { self.physics.place() };
         let area = egui::Area::new(Id::unique("pet"))
             .order(Order::Foreground)
             .constrain(false)
@@ -330,7 +330,7 @@ impl Companion {
         if r.drag_stopped() && self.physics.held() {
             self.physics.drop_it(side);
             if on.still {
-                self.physics.rest(self.physics.pos());
+                self.physics.rest(self.physics.place());
                 self.physics.landed();
                 self.brain.settle(now, on.m, on.world, &cx.cfg.pet);
             }
@@ -355,7 +355,7 @@ impl Companion {
             None => {}
         }
         if carried && free.x > 0.0 && free.y > 0.0 {
-            let at = (self.physics.pos() - area.min) / free;
+            let at = (self.physics.place() - area.min) / free;
             let (x, y) = (at.x.clamp(0.0, 1.0), at.y.clamp(0.0, 1.0));
             if (cx.cfg.pet.x, cx.cfg.pet.y) != (x, y) {
                 (cx.cfg.pet.x, cx.cfg.pet.y) = (x, y);
