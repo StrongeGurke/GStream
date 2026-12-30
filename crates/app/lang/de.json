@@ -1717,5 +1717,6 @@
  "Your Seerr believes that the server has it already, because Gelato lists it there. It may close the request without looking for it.": "Dein Seerr glaubt, der Server hätte den Titel schon, weil Gelato ihn dort führt. Es könnte die Anfrage schließen, ohne danach zu suchen.",
  "Your library doesn't have it.": "Deine Bibliothek hat ihn nicht.",
  "Your server knows it, but has nothing that can be played.": "Dein Server kennt den Titel, hat aber nichts Abspielbares.",
- "“{name}” was requested": "„{name}“ wurde angefragt"
+ "“{name}” was requested": "„{name}“ wurde angefragt",
+ "This episode isn't released yet.": "Diese Folge ist noch nicht erschienen."
 }

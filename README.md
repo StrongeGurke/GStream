@@ -81,6 +81,7 @@ download with `SHA256SUMS.txt` in the release.
 **Yours**
 - Three themes: AMOLED true black, Nekora in pink with cat ears, Biscuit in brown with dog ears
 - A search for the settings that also understands other words, like *GPU* or *cat*
+- Films that aren't out yet show their day and can be requested, instead of playing something else
 - A pixel art cat, or Poring, that you can carry, throw and play with. The Pet Studio shows every animation and takes [packs of your own](docs/PETS.md). It has shortcuts and status, and can ask a local or online model, if you turn that on
 - An app lock with a PIN
 

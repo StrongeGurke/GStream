@@ -563,17 +563,18 @@ impl Seerr {
             Some(n) => Some(n),
             None => {
                 let wanted = crate::taste::Ident::from_title(t);
-                let term = match &t.imdb {
-                    Some(id) => format!("imdb:{id}"),
-                    None => t.name.clone(),
-                };
-                let by_number = t.imdb.is_some();
-                (self.search(&term).await?.iter())
-                    .find(|f| {
-                        let same = crate::taste::Ident::from_title(f).surely(&wanted);
-                        f.series == t.series && (by_number || same)
-                    })
-                    .and_then(|f| f.tmdb)
+                let mut found = None;
+                if let Some(id) = &t.imdb {
+                    // Seerr finds these numbers, whatever the title is called there.
+                    let list = self.search(&format!("imdb:{id}")).await?;
+                    found = (list.iter().find(|f| f.series == t.series)).and_then(|f| f.tmdb);
+                }
+                if found.is_none() {
+                    let list = self.search(&t.name).await?;
+                    let same = |f: &&Title| crate::taste::Ident::from_title(f).surely(&wanted);
+                    found = list.iter().find(same).and_then(|f| f.tmdb);
+                }
+                found
             }
         };
         let Some(number) = number else {

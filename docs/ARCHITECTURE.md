@@ -10,6 +10,8 @@
 - Playback problems: `caps.rs` what libmpv can decode, `recovery.rs` causes and steps, `analyzer.rs` server check, `resolve.rs` queue and version choice.
 - Which file plays: `source.rs` (points and reasons, no I/O). Songs without a gap and fading: `playback/ahead.rs`. Tracks: `playback/tracks.rs`. Playback info and its report: `ui/diagnostics.rs`. Menus of the player: `ui/video/menus.rs`. Why: `docs/decisions/0013-sources-and-sound.md`.
 - `ui/finder.rs` the search of the settings. A new row or heading there needs an entry in `ENTRIES`, a test tells.
+- What was asked for in Seerr: `asking.rs`, once per title for the whole app. Signing in: `services::Link`. Pages only send `Action::Request` and `Action::ConnectSeerr` with the place of the button; `Island::send` and `answer` show how it goes (`ui/errand.rs`, pictures depend only on the time).
+- `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the recommendation of Seerr.
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
 - Tor in the app: `tor.rs` setting ↔ `crates/tor`, `ui/tor.rs`. Discord: `presence.rs` texts, templates, privacy (no I/O), `discord.rs` named pipe, `ui/discord.rs`. Both share the card in `ui/status.rs`. Why: `docs/decisions/0006-discord.md`.
@@ -52,6 +54,9 @@
 - `test_server.py` also uses port 8097, so `mock_server.py` and `perf.sh` can't run at the same time. `scripts/taskbar.ps1` and `scripts/pick.ps1` look at the taskbar and fill file dialogs.
 
 ## Rules learned the hard way
+- Gelato has entries with the right numbers for films that aren't out, and Seerr calls those available. Ask `Title::release` and `discover::not_yet` before anything else.
+- Playing needs `Ident::surely`. `Ident::same` guesses and is only for suggestions.
+- Whether the pet looks alive is seen on the screen, not in frame times: perfect timing of a picture that doesn't change is still a standstill.
 - Never read `ctx.input` inside of `ctx.data_mut`: both take the same lock, and the window hangs.
 - What moves between two frames needs `request_repaint`, not a slower clock. A slower one looks fine only while the pointer moves.
 - The cats' pictures must not get into Git (`assets/pets/*.gspet` is ignored), see `docs/PETS.md`.

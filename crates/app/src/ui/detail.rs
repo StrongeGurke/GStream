@@ -246,6 +246,17 @@ impl Detail {
             cx.act(Action::Instead(find));
             return;
         }
+        // Everything is known, and there is no source: better said now than after "Play".
+        if self.item.ready().is_some()
+            && !crate::discover::confirmed(&item)
+            && let Some(title) = crate::discover::title_of(&item)
+        {
+            cx.act(Action::Instead(Route::Find {
+                title,
+                missing: Some(crate::discover::Missing::NoSource),
+            }));
+            return;
+        }
         ScrollArea::vertical()
             .id_salt(("detail", &self.seed.id))
             .auto_shrink(false)

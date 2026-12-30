@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.2.0
+
+**Films that aren't there yet**
+- A film that isn't released leads straight to its page with the day it comes out and a button to request it. Nobody looks for sources any more, which only found something else
+- This also holds where Gelato has an entry for it and Seerr calls it available because of that. Such entries say **Not released yet** and have no play button
+- Not found, not released, no confirmed source, a search that failed, requested, on its way and partly there are different things now, and are told apart
+- Only what is certainly the same title is opened by itself: a number of TMDB or IMDb decides, otherwise kind, name and year have to be equal. Something similar in your library is offered, never opened
+
+**Requests**
+- The paper plane leaves its button, flies into the Dynamic Island and turns into a ring, then a check or the reason why not
+- Nothing can be requested twice, wherever the button is
+- Connecting Seerr is recommended once: in the setup, or on the home page after the update. **Not now** is kept, for every account on its own
+
+**Search**
+- Every title from outside says who knows it: Seerr, the public catalogue or both. How many each source found stands above the results
+- Your server failing no longer hides what Seerr has found
+
+**Pets**
+- The pet breathes while it rests, and has shorter breaks. Before, it could stand still for up to 14 seconds unless the pointer moved
+- Behind another window it stops, and goes on where it was
+- **Poring** keeps you company while something loads
+
+**Everywhere**
+- Going from one library to another, the title turns into the next, the number rolls up and tabs follow
+- **More like this** and **Less like this** are buttons on every film and series, and on covers you point at
+
+**Fixed**
+- Descriptions no longer show HTML such as `<br>`
+
 ## 3.1.0
 
 **Search the settings**

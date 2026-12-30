@@ -697,6 +697,10 @@ impl App {
                     shuffle,
                 } => match crate::discover::not_yet(&item) {
                     // Whatever Gelato found for it would be something else.
+                    Some(_) if item.kind == gstream_api::models::Kind::Episode => {
+                        let text = tr("This episode isn't released yet.");
+                        self.island.toast(text, icon::CALENDAR_BLANK);
+                    }
                     Some(_) => session.go(Route::Find {
                         missing: Some(crate::discover::Missing::NotYet),
                         title: crate::discover::title_of(&item).unwrap_or_default(),

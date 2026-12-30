@@ -385,6 +385,14 @@ pub fn not_yet(item: &Item) -> Option<Release> {
     Some(known.release(today())).filter(|r| matches!(r, Release::Coming(_)))
 }
 
+/// Whether there is something to play behind a film that was loaded with everything. Where Gelato
+/// found nothing, it leaves an entry without a name and without tracks.
+pub fn confirmed(item: &Item) -> bool {
+    let real =
+        |s: &gstream_api::models::MediaSource| !s.name.is_empty() || !s.media_streams.is_empty();
+    !is_streamed(item) || item.kind != Kind::Movie || item.media_sources.iter().any(real)
+}
+
 /// Why there is nothing to play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Missing {
@@ -424,7 +432,7 @@ pub async fn find(client: Client, title: Title) -> Result<Found> {
     if is_streamed(item) && item.kind == Kind::Movie {
         // Opening it makes Gelato look for sources.
         let full = client.item(&item.id).await?;
-        if full.media_sources.is_empty() {
+        if !confirmed(&full) {
             return Ok(Found::NoSource);
         }
         return Ok(Found::Playable(Box::new(full)));
@@ -528,6 +536,22 @@ mod tests {
             "Zelda2026"
         );
         assert!(pick(&results, &film(Some(2026), None)).is_some());
+    }
+
+    #[test]
+    fn an_entry_without_tracks_is_no_source() {
+        use gstream_api::models::MediaSource;
+        let mut film = item("Ghost", 2022, "1");
+        assert!(confirmed(&film));
+        film.provider_ids.insert("Stremio".into(), "tt1".into());
+        assert!(!confirmed(&film));
+        film.media_sources = vec![MediaSource::default()];
+        assert!(!confirmed(&film));
+        film.media_sources.push(MediaSource {
+            name: "Ghost.2022.1080p".into(),
+            ..Default::default()
+        });
+        assert!(confirmed(&film));
     }
 
     #[test]
@@ -666,68 +690,5 @@ mod tests {
         };
         assert_eq!(see(&asked, &seerr), Reach::Processing);
         assert_eq!(reach(&asked, None, None), Reach::Processing);
-    }
-}
-
-#[cfg(test)]
-mod probe {
-    use super::*;
-
-    /// Prints what the real servers of GSTREAM_PROFILE say about GSTREAM_TITLE.
-    #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "asks real servers"]
-    async fn probe() {
-        let cfg = crate::config::Config::load();
-        let a = cfg.account().unwrap().clone();
-        let token = secrets::load(&a.key()).unwrap();
-        let c = Client::new(&a.server, cfg.device())
-            .unwrap()
-            .with_session(&token, &a.user_id);
-        let name = std::env::var("GSTREAM_TITLE").unwrap();
-        let q = ItemQuery {
-            search: name.clone(),
-            kinds: "Movie,Series",
-            limit: 30,
-            fields: "ProviderIds",
-            count: false,
-            ..Default::default()
-        };
-        for i in c.items(&q).await.unwrap().items {
-            println!(
-                "JF {:?} {:?} {:?} prem={} streamed={} ids={:?}",
-                i.kind,
-                i.name,
-                i.production_year,
-                i.premiere_date,
-                is_streamed(&i),
-                i.provider_ids
-            );
-        }
-        let Some(cookies) = secrets::load(&key(&std::env::var("GSTREAM_SEERR").unwrap())) else {
-            println!("no seerr session");
-            return;
-        };
-        let s = Seerr::resume(&std::env::var("GSTREAM_SEERR").unwrap(), &cookies);
-        println!("SEERR {:?}", s.check().await);
-        for t in s.search(&name).await.unwrap().iter().take(6) {
-            println!(
-                "S {:?} {:?} {:?} {:?} {:?} {:?}",
-                t.name, t.series, t.year, t.released, t.tmdb, t.availability
-            );
-        }
-        let t = s.search(&name).await.unwrap()[0].clone();
-        println!(
-            "D {:?}",
-            s.title(t.tmdb.unwrap(), t.series).await.unwrap().map(|d| (
-                d.name,
-                d.released,
-                d.unfinished,
-                d.imdb,
-                d.availability
-            ))
-        );
-        for t in s.upcoming().await.unwrap().iter().take(8) {
-            println!("U {:?} {:?} {:?}", t.name, t.released, t.availability);
-        }
     }
 }
