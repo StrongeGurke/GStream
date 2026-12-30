@@ -8,6 +8,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use gstream_api::discover::Title;
 use gstream_api::models::{Item, Kind, Recommendation, SyncGroup};
+use gstream_api::taste::Feedback;
 use gstream_api::{Error, ForYou};
 
 use super::motion;
@@ -97,20 +98,7 @@ impl Home {
     fn sift(&mut self, cx: &Cx) {
         let said = cx.cfg.feedback();
         let items = |list: &mut Vec<Item>| list.retain(|i| said.allows_item(i));
-        let m = &mut self.mine;
-        for list in [
-            &mut m.picks,
-            &mut m.best,
-            &mut m.gems,
-            &mut m.added,
-            &mut m.streamed,
-        ] {
-            items(list);
-        }
-        let named = [&mut m.because, &mut m.people, &mut m.genres];
-        for (_, list) in named.into_iter().flatten() {
-            items(list);
-        }
+        sift_mine(&mut self.mine, &said);
         self.server = self.recommended.ready().cloned().unwrap_or_default();
         for r in &mut self.server {
             items(&mut r.items);
@@ -526,6 +514,26 @@ fn reason(r: &Recommendation) -> Option<String> {
     })
 }
 
+/// Takes what the user doesn't want to see out of the rows made for them. Favourites stay, as they
+/// were chosen on purpose.
+fn sift_mine(m: &mut ForYou, said: &Feedback) {
+    let items = |list: &mut Vec<Item>| list.retain(|i| said.allows_item(i));
+    for list in [
+        &mut m.picks,
+        &mut m.best,
+        &mut m.gems,
+        &mut m.added,
+        &mut m.streamed,
+        &mut m.again,
+    ] {
+        items(list);
+    }
+    let named = [&mut m.because, &mut m.people, &mut m.genres];
+    for (_, list) in named.into_iter().flatten() {
+        items(list);
+    }
+}
+
 /// Every title once, and only rows with enough to choose from.
 fn worthwhile(mut rows: Vec<Recommendation>) -> Vec<Recommendation> {
     let mut seen = std::collections::HashSet::new();
@@ -543,6 +551,44 @@ fn worthwhile(mut rows: Vec<Recommendation>) -> Vec<Recommendation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feedback_reaches_the_watch_again_row_at_once() {
+        use crate::discovery::Discovery;
+        use gstream_api::taste::{Ident, Opinion};
+        let film = |name: &str| Item {
+            id: name.into(),
+            name: name.into(),
+            kind: Kind::Movie,
+            ..Item::default()
+        };
+        let loaded = ForYou {
+            again: vec![film("A"), film("B")],
+            mine: vec![film("A")],
+            ..ForYou::default()
+        };
+        let about = Ident::of(&film("A")).unwrap();
+        let mut d = Discovery::default();
+        let shown = |d: &Discovery| {
+            let mut rows = loaded.clone();
+            sift_mine(&mut rows, &d.of("me"));
+            assert_eq!(rows.mine.len(), 1, "favourites stay");
+            rows.again.into_iter().map(|i| i.id).collect::<Vec<_>>()
+        };
+        for (opinion, hidden) in [
+            (Opinion::Hidden, true),
+            (Opinion::NotInterested, true),
+            (Opinion::Seen, true),
+            (Opinion::More, false),
+            (Opinion::Less, false),
+            (Opinion::Ignore, false),
+        ] {
+            d.change("me", |f| f.say(about.clone(), &[], opinion));
+            assert_eq!(!shown(&d).contains(&"A".to_owned()), hidden, "{opinion:?}");
+            assert!(d.undo("me"));
+            assert_eq!(shown(&d), ["A", "B"], "after undoing {opinion:?}");
+        }
+    }
 
     #[test]
     fn recommendations_do_not_repeat() {

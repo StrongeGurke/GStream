@@ -308,7 +308,7 @@ impl Client {
         out.gems = deal.row(waiting.unwrap_or_default(), &none);
         out.best = deal.row(best, &none);
         out.mine = mine;
-        out.again = again.into_iter().take(ROW).collect();
+        out.again = cut(again);
         Ok(out)
     }
 
@@ -393,6 +393,46 @@ mod tests {
         let row = deal.row(lists.concat(), &votes);
         assert_eq!(ids(&row)[0], "d");
         assert_eq!(row.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn what_is_hidden_isnt_offered_to_watch_again() {
+        let (base, _seen) = crate::client::tests::serve(
+            "200 OK",
+            r#"{"Items":[{"Id":"1","Name":"One","Type":"Movie","UserData":{"Played":true}},
+                {"Id":"2","Name":"Two","Type":"Movie","UserData":{"Played":true}}]}"#,
+        )
+        .await;
+        let device = crate::DeviceInfo {
+            name: "t".into(),
+            id: "t".into(),
+            version: "0",
+        };
+        let client = Client::new(&base, device).unwrap().with_session("t", "u");
+        let again = async |said: &Feedback| {
+            let rows = client.for_you(Some(said.clone())).await.unwrap();
+            ids(&rows.again).join(" ")
+        };
+        let one = Ident {
+            name: "One".into(),
+            ..Default::default()
+        };
+        let mut said = Feedback::default();
+        for (opinion, left) in [
+            (Opinion::Hidden, "2"),
+            (Opinion::NotInterested, "2"),
+            (Opinion::Seen, "2"),
+            (Opinion::More, "1 2"),
+            (Opinion::Less, "1 2"),
+            (Opinion::Ignore, "1 2"),
+        ] {
+            said.say(one.clone(), &[], opinion);
+            assert_eq!(again(&said).await, left, "{opinion:?}");
+        }
+        // Taken back, it is there again.
+        said.say(one.clone(), &[], Opinion::Hidden);
+        said.forget(&one);
+        assert_eq!(again(&said).await, "1 2");
     }
 
     #[tokio::test]
