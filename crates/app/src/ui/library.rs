@@ -927,3 +927,44 @@ pub fn genres(ui: &mut Ui, cx: &mut Cx, items: &[Item], parent: &str, music: boo
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_view_with_cards_can_be_kept() {
+        let kinds = [
+            "movies",
+            "tvshows",
+            "music",
+            "musicvideos",
+            "boxsets",
+            "playlists",
+            "books",
+            "homevideos",
+            "",
+        ];
+        let mut all: Vec<Library> = kinds
+            .iter()
+            .map(|k| {
+                Library::new(&Item {
+                    collection_type: (*k).into(),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        all.extend([
+            Library::genre("a", "b", true),
+            Library::genre("a", "b", false),
+            Library::studio("a", "b"),
+            Library::favorites(),
+            Library::history(),
+        ]);
+        for library in &all {
+            for tab in library.tabs.iter().filter(|t| t.source == Source::Items) {
+                assert!(Filter::of(&tab.query).is_some(), "{}", tab.query.kinds);
+            }
+        }
+    }
+}

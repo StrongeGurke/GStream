@@ -9,7 +9,7 @@ pub const MOST: usize = 12;
 /// Cards in one row.
 pub const CARDS: usize = 24;
 
-const KINDS: [&str; 11] = [
+const KINDS: [&str; 12] = [
     "",
     "Movie",
     "Series",
@@ -21,9 +21,17 @@ const KINDS: [&str; 11] = [
     "MusicVideo",
     "Book,AudioBook",
     "Photo,Video",
+    "Movie,Episode,Video",
 ];
 /// Kinds that have one tab of their own.
-const MORE: [&str; 5] = ["Book", "AudioBook", "Photo", "Video", "Playlist"];
+const MORE: [&str; 6] = [
+    "Book",
+    "AudioBook",
+    "Photo",
+    "Video",
+    "Playlist",
+    "MusicArtist",
+];
 const STATUS: [&str; 3] = ["", "Continuing", "Ended"];
 
 fn known(value: &str, list: &[&'static str]) -> Option<&'static str> {
