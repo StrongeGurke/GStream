@@ -11,7 +11,7 @@ import base64, glob, io, json, os, subprocess, sys, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "assets" / "pets"
-SECRET = 48_000  # GitHub takes 48 KB each
+SECRET = 41_000  # GitHub takes a little less than 48 KB each, encrypted
 
 
 def anim(id, name, row, count=None, fps=8, cells=None, pose="sit", side="front", ground=48, repeat=False, **more):
