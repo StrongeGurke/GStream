@@ -65,6 +65,8 @@ pub(super) struct Flyer {
     /// The ring of the button it sits in: how much the pointer is on it, and whether the keyboard
     /// is. It belongs to the picture and arrives with it.
     ring: Option<(f32, bool)>,
+    /// How far it still has to go.
+    away: f32,
 }
 
 impl Flyer {
@@ -73,6 +75,7 @@ impl Flyer {
     fn step(&mut self, dt: f32, still: bool, bounds: Rect) -> Option<(Rect, bool)> {
         let Some(to) = self.slot.take() else {
             self.ring = None;
+            self.away = 0.0;
             self.now = None;
             return None;
         };
@@ -92,6 +95,7 @@ impl Flyer {
         };
         let [x, mut y, size] = self.now?.map(|s| s.pos);
         let here = pos2(x, y);
+        self.away = (to.center() - here).length();
         let from = match self.way {
             Some((from, goal)) if goal == to.center() => from,
             _ => here,
@@ -146,6 +150,57 @@ pub struct Island {
     focus_search: bool,
     nav_width: f32,
     errands: Errands,
+}
+
+/// A tab of the bar, painted after the highlight that travels between them.
+struct Tab {
+    rect: Rect,
+    text: std::sync::Arc<egui::Galley>,
+    color: Color32,
+    on: bool,
+    /// Smaller while it is held down.
+    scale: f32,
+}
+
+/// One shared highlight that slides between the tabs. Each word turns dark exactly where the
+/// highlight is, so none disappears while it passes.
+fn highlight(ui: &Ui, under: egui::layers::ShapeIdx, tabs: Vec<Tab>) {
+    let light = tabs.iter().find(|t| t.on).map(|t| {
+        let id = Id::unique("island-highlight");
+        let from = ui.max_rect().left();
+        let left = motion::spring(ui.ctx(), id.with("x"), t.rect.left() - from) + from;
+        let width = motion::spring(ui.ctx(), id.with("w"), t.rect.width());
+        Rect::from_min_size(pos2(left, t.rect.top()), vec2(width, t.rect.height()))
+    });
+    let p = ui.painter();
+    if let Some(light) = light {
+        p.set(
+            under,
+            egui::epaint::RectShape::filled(light, 19.0, theme::accent()),
+        );
+    }
+    for t in tabs {
+        let at = t.rect.center() - t.text.size() * t.scale / 2.0;
+        let paint = |p: &egui::Painter, color| {
+            let mut shape = egui::epaint::TextShape::new(at, t.text.clone(), color)
+                .with_override_text_color(color);
+            if t.scale != 1.0 {
+                // Scaled around its own corner.
+                shape.transform(egui::emath::TSTransform::new(
+                    at.to_vec2() * (1.0 - t.scale),
+                    t.scale,
+                ));
+            }
+            p.add(shape);
+        };
+        paint(p, t.color);
+        if let Some(light) = light.filter(|l| l.intersects(t.rect)) {
+            paint(
+                &p.with_clip_rect(p.clip_rect().intersect(light)),
+                theme::on_accent(),
+            );
+        }
+    }
 }
 
 /// Where we are, for highlighting and the compact title.
@@ -452,7 +507,13 @@ impl Island {
             );
             content.set_clip_rect(clip);
             if self.leaving.is_some() || !matches!(shown, Mode::Panel(_)) {
-                content.set_opacity(opacity);
+                // While the picture crosses the bar on its way back, what is under it waits.
+                let clear = if shown == Mode::Nav && !still {
+                    1.0 - 0.85 * ((self.avatar.away - 40.0) / 240.0).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                content.set_opacity(opacity * clear);
             }
             let ui = &mut content;
             match shown {
@@ -513,6 +574,15 @@ impl Island {
             body
         });
         self.errands.fly(ctx, goal, now);
+        // The click that closes a panel closes it and nothing more.
+        if matches!(mode, Mode::Panel(_)) {
+            Area::new(Id::unique("island-shield"))
+                .order(Order::Middle)
+                .fixed_pos(screen.min)
+                .show(ctx, |ui| {
+                    ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+                });
+        }
         if toast && matches!(mode, Mode::Panel(_)) {
             self.bubble(
                 ctx,
@@ -567,19 +637,23 @@ impl Island {
                         + if cx.cfg.tor.enabled { 40.0 } else { 0.0 }
                         + if place.can_go_back { 40.0 } else { 0.0 };
                     let mut room = screen - fixed;
-                    if self.tab(ui, "home", tr("Home"), place, &mut room) {
+                    // The highlight lies under the words and is painted once all are placed.
+                    let under = ui.painter().add(egui::Shape::Noop);
+                    let mut tabs = Vec::new();
+                    if self.tab(ui, "home", tr("Home"), place, &mut room, &mut tabs) {
                         cx.go(Route::Home);
                     }
                     let mut rest = Vec::new();
                     for v in &views {
                         if room > 60.0 && self.fits(ui, &v.name, room) {
-                            if self.tab(ui, &v.id, &v.name, place, &mut room) {
+                            if self.tab(ui, &v.id, &v.name, place, &mut room, &mut tabs) {
                                 w::activate(cx, v);
                             }
                         } else {
                             rest.push(v);
                         }
                     }
+                    highlight(ui, under, tabs);
                     if !rest.is_empty()
                         && round(ui, icon::CARET_DOWN, tr("All libraries"), 34.0, false).clicked()
                     {
@@ -646,34 +720,31 @@ impl Island {
             < room
     }
 
-    fn tab(&self, ui: &mut Ui, key: &str, text: &str, place: &Place, room: &mut f32) -> bool {
+    fn tab(
+        &self,
+        ui: &mut Ui,
+        key: &str,
+        text: &str,
+        place: &Place,
+        room: &mut f32,
+        tabs: &mut Vec<Tab>,
+    ) -> bool {
         let on = place.tab == key;
         let g = layout(ui.painter(), text, semibold(13.5), theme::text(), 170.0, 1);
         let size = vec2(g.size().x + 28.0, 38.0);
         *room -= size.x + 2.0;
         let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-        let p = ui.painter();
-        if on {
-            // One shared highlight that slides between tabs.
-            let id = Id::unique("island-highlight");
-            let from = ui.max_rect().left();
-            let left = motion::spring(ui.ctx(), id.with("x"), rect.left() - from) + from;
-            let width = motion::spring(ui.ctx(), id.with("w"), rect.width());
-            p.rect_filled(
-                Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height())),
-                19.0,
-                theme::accent(),
-            );
-        }
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(r.id.with("on"), on, crate::ui::motion::secs(0.18));
         let hover = ui.ctx().animate_bool(r.id, r.hovered());
-        let color = theme::muted()
-            .lerp_to_gamma(Color32::WHITE, hover)
-            .lerp_to_gamma(theme::on_accent(), t);
-        p.galley_with_override_text_color(rect.center() - g.size() / 2.0, g, color);
-        w::focus_ring(p, &r, rect.shrink(2.0), 17.0);
+        let color = theme::muted().lerp_to_gamma(Color32::WHITE, hover);
+        let scale = 1.0 - 0.06 * motion::press(&r);
+        tabs.push(Tab {
+            rect,
+            text: g,
+            color,
+            on,
+            scale,
+        });
+        w::focus_ring(ui.painter(), &r, rect.shrink(2.0), 17.0);
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, text));
         r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
