@@ -133,6 +133,8 @@ pub struct Failure {
     pub why: String,
     pub advice: String,
     pub tried: Vec<String>,
+    /// The server has nothing to play at all, so asking for the title is what is left.
+    pub missing: bool,
 }
 
 #[derive(Default)]
@@ -358,6 +360,7 @@ impl Assistant {
                         "Playing it takes another version of the file or conversion on the server.",
                     ),
                     Refusal::TooManyStreams => tr("Stop playback on another device first."),
+                    Refusal::Nothing => tr("There may be no source for it yet. Try again later."),
                     _ => tr("The server's owner can check your account's permissions."),
                 },
             ),
@@ -376,6 +379,7 @@ impl Assistant {
             why,
             advice: advice.into(),
             tried,
+            missing: matches!(cause, Cause::Request(Error::Refused(Refusal::Nothing))),
         }
     }
 }

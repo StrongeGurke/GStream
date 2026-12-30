@@ -1,0 +1,422 @@
+//! Titles that are not necessarily on the server yet: the public catalogue of Stremio (Cinemeta)
+//! and Seerr, where the user can also ask for them. Everything goes through `net`.
+
+use reqwest::{Method, Url, header};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::client::decode;
+use crate::error::{Error, Result};
+use crate::net::{self, is_local};
+
+/// Lists are a few dozen titles; pictures a few hundred kilobytes.
+const MAX_LIST: usize = 4 << 20;
+const MAX_PICTURE: usize = 8 << 20;
+
+pub const CINEMETA: &str = "https://v3-cinemeta.strem.io";
+const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p/w342";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Availability {
+    /// Nobody has asked for it, or the source doesn't know.
+    #[default]
+    Unknown,
+    Requested,
+    Processing,
+    Partial,
+    Available,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Title {
+    pub name: String,
+    pub year: Option<i32>,
+    pub series: bool,
+    pub overview: String,
+    /// A public address of the cover, or empty.
+    pub poster: String,
+    pub rating: Option<f32>,
+    pub tmdb: Option<u64>,
+    pub imdb: Option<String>,
+    pub availability: Availability,
+}
+
+/// The first four digits of "2024", "2024–2026" or "2024-05-01".
+fn year(text: &str) -> Option<i32> {
+    text.get(..4)?.parse().ok().filter(|y| *y > 1800)
+}
+
+async fn read(mut res: net::Answer, limit: usize) -> Result<Vec<u8>> {
+    if !res.status().is_success() {
+        return Err(match res.status().as_u16() {
+            401 | 403 => Error::Unauthorized,
+            code => Error::Server(code),
+        });
+    }
+    let mut out = Vec::new();
+    while let Some(part) = res.chunk().await? {
+        out.extend(part);
+        if out.len() > limit {
+            return Err(Error::TooLarge);
+        }
+    }
+    Ok(out)
+}
+
+/// A cover from a public database. Nothing of the user is sent along.
+pub async fn picture(url: &str) -> Result<Vec<u8>> {
+    if !url.starts_with("https://") && !is_local(url) {
+        return Err(Error::Insecure);
+    }
+    read(net::request(Method::GET, url).send().await?, MAX_PICTURE).await
+}
+
+// --- Cinemeta ---
+
+#[derive(Deserialize)]
+struct Catalog {
+    #[serde(default)]
+    metas: Vec<Meta>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Meta {
+    id: String,
+    name: String,
+    #[serde(rename = "releaseInfo")]
+    release_info: Option<String>,
+    description: Option<String>,
+    poster: Option<String>,
+    #[serde(rename = "imdbRating")]
+    rating: Option<String>,
+    moviedb_id: Option<u64>,
+}
+
+/// What is popular right now.
+pub async fn popular(base: &str, series: bool) -> Result<Vec<Title>> {
+    let kind = if series { "series" } else { "movie" };
+    let url = format!("{base}/catalog/{kind}/top.json");
+    let res = net::request(Method::GET, &url).send().await?;
+    let catalog: Catalog = decode(&read(res, MAX_LIST).await?)?;
+    Ok(catalog
+        .metas
+        .into_iter()
+        .filter(|m| !m.name.is_empty())
+        .map(|m| Title {
+            year: m.release_info.as_deref().and_then(year),
+            series,
+            overview: m.description.unwrap_or_default(),
+            poster: m.poster.unwrap_or_default(),
+            rating: m.rating.and_then(|r| r.parse().ok()),
+            tmdb: m.moviedb_id,
+            imdb: m.id.starts_with("tt").then_some(m.id),
+            availability: Availability::Unknown,
+            name: m.name,
+        })
+        .collect())
+}
+
+// --- Seerr ---
+
+/// The address requests go to, or why it can't be used. The password goes there, so it is only
+/// sent unencrypted inside of the own network.
+pub fn seerr_address(base: &str) -> std::result::Result<String, &'static str> {
+    let url = Url::parse(base.trim()).map_err(|_| "That isn't a web address.")?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("That isn't a web address.");
+    }
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return Err("The address must not contain credentials or a question mark.");
+    }
+    if url.scheme() == "http" && !is_local(url.as_str()) {
+        return Err("Outside of your own network the address has to start with https://.");
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seerr {
+    base: String,
+    /// The `Cookie` header of the session.
+    cookies: String,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    #[serde(default)]
+    results: Vec<Value>,
+}
+
+/// One entry of a Seerr list, `None` for people and whatever else isn't watchable.
+fn entry(v: &Value, fallback: Option<bool>) -> Option<Title> {
+    let series = match v["mediaType"].as_str() {
+        Some("movie") => false,
+        Some("tv") => true,
+        Some(_) => return None,
+        None => fallback?,
+    };
+    let text = |keys: [&str; 2]| {
+        keys.iter()
+            .find_map(|k| v[*k].as_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let name = text(["title", "name"]);
+    if name.is_empty() {
+        return None;
+    }
+    let availability = match v["mediaInfo"]["status"].as_u64() {
+        Some(2) => Availability::Requested,
+        Some(3) => Availability::Processing,
+        Some(4) => Availability::Partial,
+        Some(5) => Availability::Available,
+        _ => Availability::Unknown,
+    };
+    Some(Title {
+        year: year(&text(["releaseDate", "firstAirDate"])),
+        series,
+        overview: v["overview"].as_str().unwrap_or_default().to_owned(),
+        poster: v["posterPath"]
+            .as_str()
+            .filter(|p| p.starts_with('/'))
+            .map(|p| format!("{TMDB_IMAGES}{p}"))
+            .unwrap_or_default(),
+        rating: v["voteAverage"]
+            .as_f64()
+            .filter(|r| *r > 0.0)
+            .map(|r| r as f32),
+        tmdb: v["id"].as_u64(),
+        imdb: None,
+        availability,
+        name,
+    })
+}
+
+/// Seerr wants spaces as `%20`, not as `+`.
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Keeps name and value of every `Set-Cookie`, newer ones replacing older ones.
+fn merge(cookies: &str, set: &[String]) -> String {
+    let mut jar: Vec<(String, String)> = Vec::new();
+    for pair in cookies
+        .split("; ")
+        .chain(set.iter().filter_map(|c| c.split(';').next()))
+    {
+        let Some((name, value)) = pair.trim().split_once('=') else {
+            continue;
+        };
+        jar.retain(|(n, _)| n != name);
+        jar.push((name.to_owned(), value.to_owned()));
+    }
+    jar.iter()
+        .map(|(n, v)| format!("{n}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+impl Seerr {
+    /// A session that was signed in before.
+    pub fn resume(base: &str, cookies: &str) -> Self {
+        Self {
+            base: base.to_owned(),
+            cookies: cookies.to_owned(),
+        }
+    }
+
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    pub fn cookies(&self) -> &str {
+        &self.cookies
+    }
+
+    /// With the Jellyfin account, or with a local account of Seerr for an e-mail address. The
+    /// password is used once and not kept.
+    pub async fn sign_in(base: &str, user: &str, password: &str) -> Result<Self> {
+        let base = seerr_address(base).map_err(|e| Error::Playback(e.into()))?;
+        let mut seerr = Self {
+            base,
+            cookies: String::new(),
+        };
+        // Gives the CSRF cookie where that protection is on; failing only means it is off.
+        let url = format!("{}/api/v1/status", seerr.base);
+        if let Ok(res) = net::request(Method::GET, &url).send().await {
+            seerr.cookies = merge("", &res.headers_all(header::SET_COOKIE));
+        }
+        let (path, body) = if user.contains('@') {
+            ("local", json!({ "email": user, "password": password }))
+        } else {
+            (
+                "jellyfin",
+                json!({ "username": user, "password": password }),
+            )
+        };
+        let res = seerr
+            .request(Method::POST, &format!("/auth/{path}"))
+            .json(&body)
+            .send()
+            .await?;
+        seerr.cookies = merge(&seerr.cookies, &res.headers_all(header::SET_COOKIE));
+        read(res, MAX_LIST).await?;
+        if !seerr.cookies.contains("connect.sid=") {
+            return Err(Error::Unauthorized);
+        }
+        Ok(seerr)
+    }
+
+    fn request(&self, method: Method, path: &str) -> net::Request {
+        let mut request = net::request(method.clone(), &format!("{}/api/v1{path}", self.base));
+        if !self.cookies.is_empty() {
+            request = request.header(header::COOKIE, &self.cookies);
+        }
+        if method != Method::GET
+            && let Some(token) = self
+                .cookies
+                .split("; ")
+                .find_map(|c| c.strip_prefix("XSRF-TOKEN="))
+        {
+            request = request.header(header::HeaderName::from_static("x-xsrf-token"), token);
+        }
+        request
+    }
+
+    async fn list(&self, path: &str, fallback: Option<bool>) -> Result<Vec<Title>> {
+        let res = self.request(Method::GET, path).send().await?;
+        let page: Page = decode(&read(res, MAX_LIST).await?)?;
+        Ok(page
+            .results
+            .iter()
+            .filter_map(|v| entry(v, fallback))
+            .collect())
+    }
+
+    pub async fn trending(&self) -> Result<Vec<Title>> {
+        self.list("/discover/trending", None).await
+    }
+
+    pub async fn popular(&self, series: bool) -> Result<Vec<Title>> {
+        let path = if series {
+            "/discover/tv"
+        } else {
+            "/discover/movies"
+        };
+        self.list(path, Some(series)).await
+    }
+
+    pub async fn upcoming(&self) -> Result<Vec<Title>> {
+        self.list("/discover/movies/upcoming", Some(false)).await
+    }
+
+    pub async fn search(&self, term: &str) -> Result<Vec<Title>> {
+        self.list(&format!("/search?query={}", encode(term)), None)
+            .await
+    }
+
+    /// Asks for a movie, or all seasons of a series.
+    pub async fn ask_for(&self, tmdb: u64, series: bool) -> Result<()> {
+        let body = if series {
+            json!({ "mediaType": "tv", "mediaId": tmdb, "seasons": "all" })
+        } else {
+            json!({ "mediaType": "movie", "mediaId": tmdb })
+        };
+        let res = self
+            .request(Method::POST, "/request")
+            .json(&body)
+            .send()
+            .await?;
+        read(res, MAX_LIST).await.map(|_| ())
+    }
+
+    pub async fn sign_out(&self) -> Result<()> {
+        let res = self.request(Method::POST, "/auth/logout").send().await?;
+        read(res, MAX_LIST).await.map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::tests::serve;
+
+    #[tokio::test]
+    async fn reads_the_popular_catalogue() {
+        let (base, mut seen) = serve(
+            "200 OK",
+            r#"{"metas":[{"id":"tt1","name":"A","releaseInfo":"2025–","imdbRating":"8.1","moviedb_id":7,"poster":"https://x/p"},{"id":"tt2","name":""}]}"#,
+        )
+        .await;
+        let got = popular(&base, true).await.unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (got[0].year, got[0].tmdb, got[0].rating, got[0].series),
+            (Some(2025), Some(7), Some(8.1), true)
+        );
+        assert!(
+            seen.recv()
+                .await
+                .unwrap()
+                .contains("GET /catalog/series/top.json")
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_seerr_lists_and_searches_with_percent_spaces() {
+        let (base, mut seen) = serve(
+            "200 OK",
+            r#"{"results":[
+                {"id":1,"mediaType":"movie","title":"Film","releaseDate":"2024-02-01","posterPath":"/p.jpg","mediaInfo":{"status":5}},
+                {"id":2,"mediaType":"tv","name":"Show","firstAirDate":"2023-01-01"},
+                {"id":3,"mediaType":"person","name":"Someone"}]}"#,
+        )
+        .await;
+        let seerr = Seerr::resume(&base, "connect.sid=abc");
+        let got = seerr.search("two words").await.unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].availability, Availability::Available);
+        assert!(got[0].poster.ends_with("/w342/p.jpg"));
+        assert!(got[1].series);
+        let request = seen.recv().await.unwrap();
+        assert!(
+            request.contains("/api/v1/search?query=two%20words"),
+            "{request}"
+        );
+        assert!(request.to_lowercase().contains("cookie: connect.sid=abc"));
+    }
+
+    #[tokio::test]
+    async fn requests_send_the_csrf_token_back() {
+        let (base, mut seen) = serve("201 Created", "{}").await;
+        let seerr = Seerr::resume(&base, "connect.sid=abc; XSRF-TOKEN=t0");
+        seerr.ask_for(42, true).await.unwrap();
+        let request = seen.recv().await.unwrap();
+        assert!(request.starts_with("POST /api/v1/request"), "{request}");
+        assert!(request.to_lowercase().contains("x-xsrf-token: t0"));
+    }
+
+    #[test]
+    fn keeps_cookies_and_addresses_in_order() {
+        let set = [
+            "connect.sid=1; Path=/; HttpOnly".to_owned(),
+            "XSRF-TOKEN=2; Path=/".to_owned(),
+        ];
+        let jar = merge("XSRF-TOKEN=0", &set);
+        assert_eq!(jar, "connect.sid=1; XSRF-TOKEN=2");
+        assert_eq!(
+            seerr_address("http://127.0.0.1:5055/").as_deref(),
+            Ok("http://127.0.0.1:5055")
+        );
+        assert!(seerr_address("http://seerr.example.com").is_err());
+        assert!(seerr_address("https://user:pw@example.com").is_err());
+    }
+}

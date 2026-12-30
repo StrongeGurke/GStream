@@ -1,5 +1,6 @@
 //! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
 
+use crate::discover::Requests;
 use crate::i18n::Language;
 use crate::lock::Security;
 use std::collections::BTreeMap;
@@ -63,7 +64,7 @@ pub struct Config {
     pub skip_forward: u32,
     pub language: Language,
     pub theme: Theme,
-    /// Paws, hearts and ears in the Nekora theme.
+    /// Paws, hearts and ears in the themes with an animal.
     pub cat_effects: bool,
     pub pet: PetConfig,
     pub security: Security,
@@ -86,6 +87,7 @@ pub struct Config {
     pub setup: Option<u8>,
     pub reader: Reader,
     pub home: Home,
+    pub requests: Requests,
     /// Size of posters and cards in percent.
     pub card_size: u32,
     /// Similar songs follow when the queue ends.
@@ -103,9 +105,12 @@ pub struct Home {
     pub spotlight: bool,
     pub reading: bool,
     pub next_up: bool,
-    pub libraries: bool,
-    pub latest: bool,
     pub recommendations: bool,
+    /// Popular and upcoming titles from outside of the library.
+    pub discover: bool,
+    pub my_list: bool,
+    pub genres: bool,
+    pub rewatch: bool,
 }
 
 impl Default for Home {
@@ -114,9 +119,11 @@ impl Default for Home {
             spotlight: true,
             reading: true,
             next_up: true,
-            libraries: true,
-            latest: true,
             recommendations: true,
+            discover: true,
+            my_list: true,
+            genres: true,
+            rewatch: true,
         }
     }
 }
@@ -200,6 +207,7 @@ impl Default for Config {
             setup: None,
             reader: Reader::default(),
             home: Home::default(),
+            requests: Requests::default(),
             card_size: 100,
             keep_playing: false,
             slide: 6,

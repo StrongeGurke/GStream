@@ -15,9 +15,10 @@
 - Trakt: `crates/api/src/trakt.rs` the plugin's endpoints, `ui/trakt.rs` page and rating. The plugin's configuration holds the tokens of all accounts: read it, change only the own entry, never log it.
 - `ui/onion.rs` colours and drawings of Tor mode, used only by `ui/tor.rs`.
 - Themes: `theme.rs` holds one palette per theme; colors are functions (`theme::text()`), so never cache them in constants.
+- Home and requests: `ui/home.rs` rows, `crates/api/src/for_you.rs` picks from the server, `discover.rs` (app and api) Cinemeta and Seerr, `ui/discover.rs` their cards and the search animation, `ui/requests.rs`. Why: `docs/decisions/0010-discover.md`.
 - Security: `lock.rs` choices and PIN (PBKDF2 in the Credential Manager), `ui/security.rs` page and lock screen, `App::guard` and `App::show_lock` in `app.rs`. Why: `docs/decisions/0009-app-lock.md`.
-- `ui/cute.rs` paws, ears and click effects of Nekora. Long menus use `widgets::search_list`.
-- Pet: `pet.rs` behaviour (no drawing), `ui/critter.rs` drawing, `ui/pet.rs` menu and settings. Assistant: `ai.rs` settings, keys and programs,
+- `ui/cute.rs` paws, bones, ears and click effects of Nekora and Biscuit. Long menus use `widgets::search_list`.
+- Pet: `pet.rs` behaviour, `pet/physics.rs` carrying and throwing (no drawing), `ui/critter.rs` and `ui/critter/jelly.rs` drawing, `ui/pet.rs` menu and settings. Assistant: `ai.rs` settings, keys and programs,
   `crates/api/src/ai.rs` HTTP through `net`. Why: `docs/decisions/0008-assistant.md`.
 - Problem reports: `ui/report.rs`, issue form `.github/ISSUE_TEMPLATE/problem.yml`; diagnostics come from `local::report`.
 - Symbols: `ui/symbol.rs` draws every icon by the bounds of its glyph.
@@ -34,6 +35,7 @@
 - `scripts/test_server.py` runs a real Jellyfin with generated media on port 8098 (users `full`, `direct` without conversion, `limited`; `--many` for search). Then `cargo test --workspace -- --ignored`. It also emulates an HDHomeRun tuner with a guide.
 - `scripts/test_plugins.py [--direct]` is the same server with TorBoxfin and Protonfin, for `relayed_media_plays`. Tests of the relay through the Tor gateway are in the same group. `scripts/test_plugins_paths.py` checks that its requests stay inside their folder.
 - Waiting times: `test_server.py --speed`, `scripts/latency.py`, then the ignored test `waiting_times`. It measures and checks nothing.
+- `scripts/test_gelato.py` is a real Jellyfin with the Gelato plugin and stand-ins for AIOStreams and Seerr (port 8102, `admin` / `test`).
 - `scripts/test_update.py` stands in for GitHub Releases, `scripts/test_trakt.py` is a real Jellyfin with the Trakt plugin and a stand-in for trakt.tv.
 - Start the playback tests a few seconds apart if they run side by side: the server fails when two streams create its transcode folder at once.
 - Secrets: `gitleaks git --log-opts=--all .`, known false findings are in `.gitleaksignore`.

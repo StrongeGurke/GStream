@@ -1,5 +1,5 @@
-//! What makes Nekora a cat theme: paws, hearts, ears and fish, and paws that fly up from a click.
-//! All of it is off with AMOLED, and can be switched off in Nekora too.
+//! What makes Nekora a cat theme and Biscuit a dog theme: paws, ears, toys and treats, and paws
+//! that fly up from a click. All of it is off with AMOLED, and can be switched off in the others.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -15,7 +15,7 @@ static ON: AtomicBool = AtomicBool::new(false);
 /// Call once per frame.
 pub fn set(wanted: bool) {
     ON.store(
-        wanted && theme::current() == Theme::Nekora,
+        wanted && theme::current() != Theme::Amoled,
         Ordering::Relaxed,
     );
 }
@@ -52,6 +52,38 @@ pub fn heart(p: &Painter, center: Pos2, size: f32, color: Color32) {
     ));
 }
 
+/// Whether the animal of the theme is the dog.
+fn dog() -> bool {
+    theme::current() == Theme::Biscuit
+}
+
+pub fn bone(p: &Painter, center: Pos2, size: f32, color: Color32, angle: f32) {
+    let at = |x: f32, y: f32| center + turned(vec2(x, y) * size, angle);
+    p.line_segment(
+        [at(-0.3, 0.0), at(0.3, 0.0)],
+        Stroke::new(size * 0.2, color),
+    );
+    for (x, y) in [(-0.33, -0.12), (-0.33, 0.12), (0.33, -0.12), (0.33, 0.12)] {
+        p.circle_filled(at(x, y), size * 0.15, color);
+    }
+}
+
+fn ball(p: &Painter, center: Pos2, size: f32, color: Color32) {
+    let line = Stroke::new((size * 0.07).max(1.0), color);
+    p.circle_stroke(center, size * 0.36, line);
+    for side in [-1.0_f32, 1.0] {
+        p.add(Shape::line(
+            (0..=8)
+                .map(|i| {
+                    let a = (i as f32 / 8.0 - 0.5) * 1.9;
+                    center + vec2(side * (0.46 - a.cos() * 0.3), a.sin() * 0.36) * size
+                })
+                .collect(),
+            line,
+        ));
+    }
+}
+
 fn fish(p: &Painter, center: Pos2, size: f32, color: Color32) {
     let at = |x: f32, y: f32| center + vec2(x, y) * size;
     p.add(egui::epaint::EllipseShape {
@@ -72,6 +104,9 @@ fn fish(p: &Painter, center: Pos2, size: f32, color: Color32) {
 pub fn face(p: &Painter, center: Pos2, size: f32, color: Color32) {
     let at = |x: f32, y: f32| center + vec2(x, y) * size;
     let line = Stroke::new((size * 0.045).max(1.5), color);
+    if dog() {
+        return dog_face(p, center, size, color);
+    }
     p.add(egui::epaint::EllipseShape {
         center: at(0.0, 0.08),
         radius: vec2(0.46, 0.38) * size,
@@ -113,11 +148,61 @@ pub fn face(p: &Painter, center: Pos2, size: f32, color: Color32) {
     heart(p, at(0.0, 0.14), size * 0.09, color);
 }
 
+fn dog_face(p: &Painter, center: Pos2, size: f32, color: Color32) {
+    let at = |x: f32, y: f32| center + vec2(x, y) * size;
+    let line = Stroke::new((size * 0.045).max(1.5), color);
+    p.add(egui::epaint::EllipseShape {
+        center: at(0.0, 0.04),
+        radius: vec2(0.36, 0.38) * size,
+        fill: Color32::TRANSPARENT,
+        stroke: line,
+        angle: 0.0,
+    });
+    for side in [-1.0_f32, 1.0] {
+        // Floppy ears.
+        p.add(Shape::line(
+            vec![
+                at(side * 0.22, -0.32),
+                at(side * 0.46, -0.36),
+                at(side * 0.56, -0.08),
+                at(side * 0.52, 0.14),
+                at(side * 0.4, 0.14),
+                at(side * 0.33, -0.1),
+            ],
+            line,
+        ));
+        p.circle_filled(at(side * 0.15, -0.07), size * 0.045, color);
+        p.add(Shape::line(
+            vec![at(0.0, 0.17), at(side * 0.05, 0.24), at(side * 0.13, 0.19)],
+            line,
+        ));
+    }
+    p.add(egui::epaint::EllipseShape {
+        center: at(0.0, 0.11),
+        radius: vec2(0.085, 0.06) * size,
+        fill: color,
+        stroke: Stroke::NONE,
+        angle: 0.0,
+    });
+    p.circle_filled(at(0.0, 0.31), size * 0.055, alpha(theme::accent(), 0.8));
+}
+
 /// Two ears that stick out above `rect`.
 pub fn ears(p: &Painter, rect: Rect, fur: Color32) {
     for side in [-1.0_f32, 1.0] {
         let x = rect.center().x + side * (rect.width() / 2.0 - 56.0);
         let base = rect.top() + 4.0;
+        if dog() {
+            // Hanging over the edge instead of standing up.
+            p.add(egui::epaint::EllipseShape {
+                center: pos2(x + side * 20.0, base + 7.0),
+                radius: vec2(10.0, 19.0),
+                fill: theme::raised(),
+                stroke: Stroke::new(1.2, theme::accent()),
+                angle: -side * 0.5,
+            });
+            continue;
+        }
         let tip = pos2(x + side * 7.0, base - 18.0);
         p.add(Shape::convex_polygon(
             vec![pos2(x - 18.0, base), tip, pos2(x + 18.0, base)],
@@ -150,7 +235,9 @@ pub fn backdrop(p: &Painter, rect: Rect) {
             let at = pos2(x + (n as f32 - 5.0) * 4.0, y + (n as f32 * 13.0) % 36.0);
             match n {
                 0..=5 => paw(p, at, 30.0, color, (n as f32 - 3.0) * 0.22),
+                6..=8 if dog() => bone(p, at, 34.0, color, (n as f32 - 7.0) * 0.6),
                 6..=8 => heart(p, at, 22.0, color),
+                _ if dog() => ball(p, at, 32.0, color),
                 _ => fish(p, at, 34.0, color),
             }
             x += STEP;
@@ -198,6 +285,8 @@ pub fn bursts(ctx: &Context, still: bool) {
             let color = alpha(theme::accent(), (1.0 - k) * 0.95);
             if i % 2 == 0 {
                 paw(&p, pos, 15.0, color, (i as f32 - 2.0) * 0.35);
+            } else if dog() {
+                bone(&p, pos, 16.0, color, k * 4.0 + i as f32);
             } else {
                 heart(&p, pos, 12.0, color);
             }

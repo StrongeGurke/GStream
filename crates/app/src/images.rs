@@ -1,6 +1,7 @@
 //! Artwork: fetched off-thread, bounded in memory and on disk, blurhash while loading.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -156,6 +157,23 @@ impl Images {
     /// The texture for a server path, requesting it if needed. `None` while loading.
     pub fn get(&mut self, client: &Client, path: String) -> Option<(TextureHandle, f64)> {
         let key = format!("{}{path}", client.base());
+        let client = client.clone();
+        self.load(key, async move { client.bytes(&path).await })
+    }
+
+    /// The same for a cover from a public database.
+    fn get_url(&mut self, url: &str) -> Option<(TextureHandle, f64)> {
+        let asked = url.to_owned();
+        self.load(url.to_owned(), async move {
+            gstream_api::discover::picture(&asked).await
+        })
+    }
+
+    fn load(
+        &mut self,
+        key: String,
+        fetch: impl Future<Output = gstream_api::Result<Vec<u8>>> + Send + 'static,
+    ) -> Option<(TextureHandle, f64)> {
         if let Some(e) = self.entries.get_mut(&key) {
             e.used = self.now;
             match &e.slot {
@@ -171,12 +189,7 @@ impl Images {
                 used: self.now,
             },
         );
-        let (client, limit, tx, ctx) = (
-            client.clone(),
-            self.limit.clone(),
-            self.tx.clone(),
-            self.rt.ctx.clone(),
-        );
+        let (limit, tx, ctx) = (self.limit.clone(), self.tx.clone(), self.rt.ctx.clone());
         let file = self.dir.join(cache_name(&key));
         let keep = self.disk > 0;
         self.rt.spawn(async move {
@@ -190,7 +203,7 @@ impl Images {
             };
             let image = match from_disk {
                 Some(i) => Some(i),
-                None => match client.bytes(&path).await {
+                None => match fetch.await {
                     Ok(bytes) => tokio::task::spawn_blocking(move || {
                         let image = decode(&bytes)?;
                         if keep {
@@ -264,6 +277,33 @@ impl Images {
                 p.ctx().request_repaint();
             }
         }
+        true
+    }
+
+    /// A public cover cropped to fill `rect`. False while there is none to show.
+    pub fn paint_url(&mut self, p: &Painter, rect: Rect, url: &str, radius: f32) -> bool {
+        let radius = CornerRadius::same(radius as u8);
+        let tex = if url.is_empty() {
+            None
+        } else {
+            self.get_url(url)
+        };
+        let Some((tex, since)) = tex else {
+            p.rect_filled(rect, radius, theme::raised());
+            return false;
+        };
+        let fade = ((self.now - since) / 0.3).clamp(0.0, 1.0) as f32;
+        if fade < 1.0 {
+            p.rect_filled(rect, radius, theme::raised());
+            p.ctx().request_repaint();
+        }
+        p.add(textured(
+            rect,
+            radius,
+            &tex,
+            cover(tex.resolution(), rect),
+            fade,
+        ));
         true
     }
 

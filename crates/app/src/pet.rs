@@ -1,7 +1,11 @@
 //! The companion: how it looks and what it does next. No drawing and no network here, see
 //! `ui::pet`. Everything works without any assistant.
 
+pub mod physics;
+
 use serde::{Deserialize, Serialize};
+
+use crate::theme::Theme;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Coat {
@@ -20,12 +24,26 @@ pub enum Coat {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Species {
+    /// The animal that belongs to the theme.
     #[default]
+    Theme,
+    Jelly,
     Cat,
     Bunny,
     Dog,
     Fox,
     Panda,
+}
+
+impl Species {
+    pub fn of(self, theme: Theme) -> Self {
+        match (self, theme) {
+            (Self::Theme, Theme::Amoled) => Self::Jelly,
+            (Self::Theme, Theme::Nekora) => Self::Cat,
+            (Self::Theme, Theme::Biscuit) => Self::Dog,
+            (other, _) => other,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,7 +87,11 @@ pub enum Accessory {
 pub struct PetConfig {
     pub enabled: bool,
     pub name: String,
+    #[serde(rename = "animal")]
     pub species: Species,
+    /// Where versions before 2.0 kept the animal, with the cat as the default for everybody.
+    #[serde(rename = "species", skip_serializing)]
+    pub legacy: Option<Species>,
     pub personality: Personality,
     /// The eyes and the face turn towards the pointer.
     pub follow: bool,
@@ -96,7 +118,8 @@ impl Default for PetConfig {
         Self {
             enabled: true,
             name: "Mochi".into(),
-            species: Species::Cat,
+            species: Species::Theme,
+            legacy: None,
             personality: Personality::Curious,
             follow: true,
             shadow: true,
@@ -120,6 +143,13 @@ impl Default for PetConfig {
 impl PetConfig {
     /// Repairs what a hand-edited file may contain.
     pub fn repair(&mut self) {
+        // Somebody who picked another animal keeps it; the old default follows the theme now.
+        if let Some(old) = self.legacy.take()
+            && old != Species::Cat
+            && self.species == Species::Theme
+        {
+            self.species = old;
+        }
         self.size = self.size.clamp(60, 170);
         for v in [&mut self.x, &mut self.y] {
             *v = if v.is_finite() {
@@ -152,9 +182,15 @@ pub enum Mood {
     /// Washes itself.
     Groom,
     Jump,
-    /// With a ball of yarn.
+    /// With a ball.
     Play,
     Wave,
+    /// Carried by the scruff.
+    Held,
+    /// Shaken too much.
+    Dizzy,
+    /// Turns over once.
+    Trick,
 }
 
 impl Mood {
@@ -168,6 +204,8 @@ impl Mood {
             Self::Stretch | Self::Yawn => 1.8,
             Self::Play => 4.0,
             Self::Groom => 2.8,
+            Self::Trick => 0.9,
+            Self::Dizzy => 3.0,
             _ => 2.0,
         }
     }
@@ -256,6 +294,9 @@ impl Brain {
     pub fn tick(&mut self, now: f64, x: f32, world: World, cfg: &PetConfig) -> Option<f64> {
         let noticed = *self.noticed.get_or_insert(now);
         let dancing = world.music && cfg.react;
+        if self.mood == Mood::Held {
+            return Some(0.0);
+        }
         if now >= self.until && !matches!(self.mood, Mood::Rest | Mood::Sleep | Mood::Dance) {
             self.set(Mood::Rest, now, 0.0);
             let pause = match cfg.personality {
@@ -392,6 +433,19 @@ mod tests {
             }
             assert!(seen.len() >= 6, "{personality:?}: {}", seen.len());
         }
+    }
+
+    #[test]
+    fn the_old_default_follows_the_theme_and_a_choice_stays() {
+        for (saved, expected) in [("Cat", Species::Theme), ("Fox", Species::Fox)] {
+            let mut c: PetConfig =
+                serde_json::from_str(&format!(r#"{{"species":"{saved}"}}"#)).unwrap();
+            c.repair();
+            assert_eq!(c.species, expected);
+            let written = serde_json::to_string(&c).unwrap();
+            assert!(written.contains("\"animal\"") && !written.contains("\"species\""));
+        }
+        assert_eq!(Species::Theme.of(Theme::Amoled), Species::Jelly);
     }
 
     #[test]

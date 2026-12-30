@@ -12,6 +12,7 @@ use super::widgets::{self as w, pill};
 use crate::ai::{AiConfig, Kind, PRESETS};
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_with};
+use crate::pet::physics::Physics;
 use crate::pet::{Accessory, Brain, Coat, Eyes, Mood, Personality, PetConfig, Species, World};
 use crate::playback::Playback;
 use crate::task::Load;
@@ -20,13 +21,7 @@ use crate::theme::{self, regular, semibold};
 /// The pet as it sits, for the settings. It looks after the pointer.
 fn portrait(ui: &mut Ui, cfg: &PetConfig, side: f32) {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
-    let pose = Pose {
-        mood: Mood::Rest,
-        t: 0.0,
-        k: 0.0,
-        gaze: gaze(ui.ctx(), rect),
-        moving: false,
-    };
+    let pose = Pose::still(Mood::Rest, gaze(ui.ctx(), rect));
     draw(ui.painter(), rect, look(cfg, theme::current()), pose);
     r.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("How your pet looks")));
 }
@@ -55,11 +50,47 @@ pub struct Scene<'a> {
 pub struct Companion {
     brain: Brain,
     open: bool,
-    /// Where a drag or a walk has it right now.
+    /// Where a walk has it right now.
     x: Option<(f32, f32)>,
+    physics: Physics,
+    stroke: Stroking,
     question: String,
     answer: Load<String>,
     said: Option<Result<String, String>>,
+}
+
+/// Notices the pointer going to and fro over the pet.
+#[derive(Default)]
+struct Stroking {
+    last: f32,
+    direction: f32,
+    turns: u8,
+    since: f64,
+}
+
+impl Stroking {
+    /// True once it has been stroked.
+    fn feel(&mut self, x: f32, now: f64) -> bool {
+        let moved = x - self.last;
+        if now - self.since > 1.6 {
+            (self.turns, self.since, self.direction) = (0, now, 0.0);
+            self.last = x;
+            return false;
+        }
+        if moved.abs() < 4.0 {
+            return false;
+        }
+        self.last = x;
+        if self.direction * moved < 0.0 {
+            self.turns += 1;
+        }
+        self.direction = moved.signum();
+        if self.turns >= 4 {
+            (self.turns, self.since) = (0, 0.0);
+            return true;
+        }
+        false
+    }
 }
 
 impl Companion {
@@ -108,9 +139,14 @@ impl Companion {
             }
             _ => at,
         };
-        let pos = scene.area.min + vec2(free.x * x, free.y * cfg.y);
+        let home = scene.area.min + vec2(free.x * x, free.y * cfg.y);
+        if !self.physics.moving() {
+            self.physics.rest(home);
+        }
+        let pos = if still { home } else { self.physics.pos };
         let area = egui::Area::new(Id::unique("pet"))
             .order(Order::Foreground)
+            .constrain(false)
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 let (rect, r) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
@@ -125,6 +161,10 @@ impl Companion {
                     k: self.brain.progress(now),
                     gaze,
                     moving: !still,
+                    tilt: self.physics.tilt,
+                    pivot: self.physics.grab_point(side).unwrap_or(vec2(0.5, 0.96)),
+                    sway: self.physics.sway,
+                    squash: self.physics.squash,
                 };
                 draw(ui.painter(), rect, look(&cfg, theme::current()), pose);
                 if cx.updates.available().is_some() {
@@ -134,31 +174,91 @@ impl Companion {
                 w::focus_ring(ui.painter(), &r, rect, side / 2.0);
                 let label = tr_with("{name}, your pet. Opens its menu.", &[("name", &cfg.name)]);
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-                r.on_hover_cursor(CursorIcon::PointingHand)
+                r.on_hover_cursor(if self.physics.held() {
+                    CursorIcon::Grabbing
+                } else {
+                    CursorIcon::PointingHand
+                })
             });
         let r = area.inner;
-        if r.dragged() && free.x > 0.0 && free.y > 0.0 {
-            let d = r.drag_delta();
-            cx.cfg.pet.x = (x + d.x / free.x).clamp(0.0, 1.0);
-            cx.cfg.pet.y = (cfg.y + d.y / free.y).clamp(0.0, 1.0);
-            // Being carried ends a walk.
-            self.x = None;
-            self.brain.touch(Mood::Rest, now);
-        }
-        if r.clicked() {
-            self.open = !self.open;
-            self.brain.touch(Mood::Happy, now);
-            ctx.request_repaint();
-        }
+        self.play_with(ctx, cx, &r, scene.area, side, still, now);
         if self.open {
             self.menu(ctx, cx, pb, scene, r.rect);
         }
         if ctx.input(|i| i.viewport().visible()) != Some(false) {
+            if self.physics.moving() {
+                ctx.request_repaint();
+            }
             match wait {
                 Some(s) if s <= 0.0 => ctx.request_repaint_after_secs(1.0 / 30.0),
                 Some(s) => ctx.request_repaint_after_secs(s as f32),
                 None => {}
             }
+        }
+    }
+
+    /// Carrying, throwing, stroking and poking.
+    #[allow(clippy::too_many_arguments)]
+    fn play_with(
+        &mut self,
+        ctx: &Context,
+        cx: &mut Cx,
+        r: &egui::Response,
+        area: Rect,
+        side: f32,
+        still: bool,
+        now: f64,
+    ) {
+        let free = (area.size() - Vec2::splat(side)).max(Vec2::ZERO);
+        let pointer = ctx.input(|i| i.pointer.latest_pos());
+        let dt = ctx.input(|i| i.stable_dt);
+        if r.drag_started()
+            && let Some(p) = ctx.input(|i| i.pointer.press_origin())
+        {
+            self.open = false;
+            self.physics.pick_up(p);
+            // Ends a walk.
+            self.x = None;
+            self.brain.touch(Mood::Held, now);
+        }
+        if r.drag_stopped() && self.physics.held() {
+            let dizzy = self.physics.drop_it();
+            self.brain
+                .touch(if dizzy { Mood::Dizzy } else { Mood::Jump }, now);
+        }
+        let carried = self.physics.moving();
+        self.physics.step(dt, pointer, area, side);
+        if carried && free.x > 0.0 && free.y > 0.0 {
+            // Without motion it simply follows the hand.
+            if still && !self.physics.held() {
+                self.physics.rest(self.physics.pos);
+            }
+            let at = (self.physics.pos - area.min) / free;
+            let (x, y) = (at.x.clamp(0.0, 1.0), at.y.clamp(0.0, 1.0));
+            if (cx.cfg.pet.x, cx.cfg.pet.y) != (x, y) {
+                (cx.cfg.pet.x, cx.cfg.pet.y) = (x, y);
+            }
+        }
+        let busy = self.physics.held();
+        if !busy
+            && r.hovered()
+            && let Some(p) = pointer
+            && self.stroke.feel(p.x, now)
+        {
+            self.brain.touch(Mood::Happy, now);
+            self.physics.poke(side);
+        }
+        let wheel = r.hovered() && ctx.input(|i| i.smooth_scroll_delta().y.abs()) > 4.0;
+        if r.double_clicked() || (wheel && self.brain.mood != Mood::Trick) {
+            self.open = false;
+            self.brain.touch(Mood::Trick, now);
+            ctx.request_repaint();
+        } else if r.clicked() {
+            self.open = !self.open;
+            self.brain.touch(Mood::Happy, now);
+            self.physics
+                .poke(r.rect.center().x - pointer.map_or(0.0, |p| p.x));
+            ctx.request_repaint();
         }
     }
 
@@ -231,7 +331,12 @@ impl Companion {
             if pill(ui, icon::HEART, tr("Stroke"), true).clicked() {
                 self.brain.touch(Mood::Happy, now);
             }
-            if pill(ui, icon::FISH, tr("Treat"), false).clicked() {
+            let treat = match cx.cfg.pet.species.of(theme::current()) {
+                Species::Dog => icon::BONE,
+                Species::Jelly => icon::SPARKLE,
+                _ => icon::FISH,
+            };
+            if pill(ui, treat, tr("Treat"), false).clicked() {
                 self.brain.touch(Mood::Eat, now);
             }
             for (glyph, label, mood) in [
@@ -357,7 +462,9 @@ impl Page {
         switch(
             ui,
             tr("Pet"),
-            tr("A small animal on the screen. Click it or press Ctrl+P for shortcuts and status."),
+            tr(
+                "A small animal on the screen. Click it or press Ctrl+P for shortcuts and status. Carry, throw, stroke and double-click it.",
+            ),
             &mut pet.enabled,
         );
         if pet.enabled {
@@ -372,6 +479,8 @@ impl Page {
                 "",
                 &mut pet.species,
                 &[
+                    (tr("Theme's choice"), Species::Theme),
+                    (tr("Jellyfish"), Species::Jelly),
                     (tr("Cat"), Species::Cat),
                     (tr("Bunny"), Species::Bunny),
                     (tr("Dog"), Species::Dog),

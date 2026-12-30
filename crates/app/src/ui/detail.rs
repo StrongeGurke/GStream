@@ -37,6 +37,8 @@ pub struct Detail {
     changed: Load<Vec<Item>>,
     epoch: u64,
     loaded: bool,
+    /// When the wait for the item began.
+    since: Option<f64>,
 }
 
 impl Detail {
@@ -70,6 +72,7 @@ impl Detail {
             changed: Load::Idle,
             epoch: 0,
             loaded: false,
+            since: None,
         }
     }
 
@@ -248,6 +251,26 @@ impl Detail {
                 }
                 super::widgets::page_end(ui);
             });
+        self.waiting_for_streams(ui);
+    }
+
+    /// Opening a title that is streamed makes the server look for it first, which takes a moment.
+    fn waiting_for_streams(&mut self, ui: &mut Ui) {
+        if !self.item.is_pending() || !crate::discover::is_streamed(&self.seed) {
+            self.since = None;
+            return;
+        }
+        let now = ui.input(|i| i.time);
+        let since = *self.since.get_or_insert(now);
+        if now - since < super::discover::QUIET {
+            ui.ctx()
+                .request_repaint_after_secs(super::discover::QUIET as f32);
+            return;
+        }
+        let rect = ui.max_rect();
+        ui.painter()
+            .rect_filled(rect, 0.0, theme::alpha(theme::bg(), 0.88));
+        super::discover::wait(ui, rect, &self.seed, since);
     }
 
     // --- Movies, series, episodes, collections ---
@@ -1369,6 +1392,10 @@ fn about(ui: &mut Ui, cx: &mut Cx, item: &Item, version: usize) {
         let Some(s) = item.media_sources.get(version) else {
             return;
         };
+        // A title that is only streamed has nothing to tell before it was played.
+        if s.container.is_empty() && s.media_streams.is_empty() {
+            return;
+        }
         ui.add_space(14.0);
         heading(ui, tr("Media"));
         let mut facts = vec![s.container.to_uppercase()];

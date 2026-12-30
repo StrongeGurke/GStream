@@ -71,10 +71,14 @@ download with `SHA256SUMS.txt` in the release.
 - English, German, French and Spanish
 - Several servers and accounts
 
+**Beyond your library**
+- Rows like in a streaming service: recommendations, a top ten, because you watched
+- Streams what the [Gelato](https://github.com/lostb1t/Gelato) plugin finds, and requests the rest through [Seerr](https://seerr.dev)
+
 **Yours**
-- Two themes: AMOLED true black, and Nekora in pink with cat ears and paws
-- A small animal that keeps you company, and an app lock with a PIN
-- A small cat with shortcuts and status, customizable and optional. It can ask a local or online model, if you turn that on
+- Three themes: AMOLED true black, Nekora in pink with cat ears, Biscuit in brown with dog ears
+- A companion for each theme that you can carry, throw and play with. It has shortcuts and status, and can ask a local or online model, if you turn that on
+- An app lock with a PIN
 
 **Private if you want**
 - **Tor mode** sends everything GStream loads through the Tor network, films included. A kill switch keeps it offline while Tor doesn't work. Other programs aren't touched
@@ -115,7 +119,8 @@ not been tested yet, and neither have HDR displays. Live TV was tested with an e
 ## Privacy
 
 GStream talks to your Jellyfin server and, if update checks are on or you install an update, to GitHub. There is no
-telemetry. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
+telemetry. For rows of popular titles GStream loads lists and posters from Stremio's Cinemeta, which you can turn off under
+**Settings → Requests**; a Seerr server is only contacted if you connect one. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
 handed to the Discord app on your PC, if you turn it on.
 The pet's assistant is off until you turn it on; then your questions go to the model you chose. **Report a problem**
 opens GitHub, Telegram, Signal or your mail program and sends nothing by itself. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords

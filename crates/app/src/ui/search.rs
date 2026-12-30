@@ -3,9 +3,10 @@ use std::time::Instant;
 
 use eframe::egui::{Id, RichText, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
+use gstream_api::discover::Title;
 use gstream_api::models::{Item, Kind};
 
-use super::widgets::{Art, carousel, empty, failed, spinner};
+use super::widgets::{Art, carousel, empty, failed, pill, spinner};
 use crate::cx::Cx;
 use crate::finder::Finder;
 use crate::task::Load;
@@ -17,6 +18,9 @@ pub struct Search {
     finder: Finder,
     groups: [Vec<Item>; GROUPS.len()],
     genres: Load<Vec<Item>>,
+    /// What Seerr knows for this term, asked for when the library has nothing or on a click.
+    wanted: Option<String>,
+    outside: Load<Vec<Title>>,
 }
 
 const GROUPS: [(&str, &[Kind], Art); 11] = [
@@ -62,9 +66,24 @@ impl Search {
             self.idle(ui, cx);
             return;
         }
+        if self.wanted.as_deref().is_some_and(|w| w != query) {
+            (self.wanted, self.outside) = (None, Load::Idle);
+        }
+        self.outside.poll();
         if self.groups.iter().all(Vec::is_empty) {
             if self.finder.busy() {
                 spinner(ui);
+            } else if !cx.cfg.requests.seerr.is_empty() {
+                // Nothing to stream: what can be asked for takes the page.
+                self.ask_seerr(cx, query);
+                ScrollArea::vertical()
+                    .id_salt("search-outside")
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.add_space(theme::TOP + 6.0);
+                        self.requestable(ui, cx);
+                        super::widgets::page_end(ui);
+                    });
             } else {
                 empty(
                     ui,
@@ -100,8 +119,62 @@ impl Search {
                         });
                     }
                 }
+                if !cx.cfg.requests.seerr.is_empty() && !self.finder.busy() {
+                    if self.wanted.is_none() {
+                        ui.horizontal(|ui| {
+                            ui.add_space(MARGIN);
+                            let text = tr("Not what you're looking for? Search Seerr");
+                            if pill(ui, icon::PLUS_CIRCLE, text, false).clicked() {
+                                self.ask_seerr(cx, query);
+                            }
+                        });
+                    } else {
+                        self.requestable(ui, cx);
+                    }
+                }
                 super::widgets::page_end(ui);
             });
+    }
+
+    fn ask_seerr(&mut self, cx: &Cx, query: &str) {
+        if self.wanted.as_deref() == Some(query) {
+            return;
+        }
+        self.wanted = Some(query.to_owned());
+        if let Some(s) = cx.cfg.requests.session() {
+            let term = query.to_owned();
+            self.outside = cx.rt.fetch(async move { s.search(&term).await });
+        }
+    }
+
+    /// Seerr's answers, without what the library shows already.
+    fn requestable(&self, ui: &mut Ui, cx: &mut Cx) {
+        match &self.outside {
+            Load::Ready(found) => {
+                let here = |t: &&Title| {
+                    !self.groups[..2].iter().flatten().any(|i| {
+                        i.name.eq_ignore_ascii_case(&t.name) && i.production_year == t.year
+                    })
+                };
+                let rest: Vec<Title> = found.iter().filter(here).cloned().collect();
+                if rest.is_empty() {
+                    let text = tr("Seerr has nothing else for this.");
+                    ui.horizontal(|ui| {
+                        ui.add_space(MARGIN);
+                        ui.label(RichText::new(text).color(theme::muted()));
+                    });
+                }
+                super::discover::row(ui, cx, tr("Not there yet? Request it"), &rest, false);
+            }
+            Load::Failed(e) => {
+                let text = crate::i18n::error(e);
+                ui.horizontal(|ui| {
+                    ui.add_space(MARGIN);
+                    ui.label(RichText::new(text).color(theme::amber()));
+                });
+            }
+            _ => spinner(ui),
+        }
     }
 
     /// Once per answer instead of once per frame.

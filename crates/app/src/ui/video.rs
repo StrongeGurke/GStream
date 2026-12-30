@@ -74,6 +74,8 @@ pub struct VideoUi {
     /// Short message for the island, e.g. "Volume 80%".
     pub flash: Option<(String, &'static str)>,
     menu_open: bool,
+    /// The item that is still opening, and since when.
+    opening: Option<(String, f64)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -177,6 +179,9 @@ impl VideoUi {
         }
 
         let p = ui.painter().clone();
+        if loaded {
+            self.opening = None;
+        }
         if !loaded {
             // Artwork instead of a black screen while the stream opens.
             p.rect_filled(rect, 0.0, theme::bg());
@@ -192,7 +197,20 @@ impl VideoUi {
             if pb.waiting {
                 super::tor::floating(ui, rect.center());
             } else if pb.failure.is_none() {
-                w::spin(&p, rect.center(), 24.0, theme::text());
+                let since = match &self.opening {
+                    Some((id, at)) if *id == item.id => *at,
+                    _ => {
+                        self.opening = Some((item.id.clone(), now));
+                        now
+                    }
+                };
+                // A title that is streamed is looked for first, which needs saying.
+                let long = now - since >= super::discover::QUIET;
+                if long && !small && crate::discover::is_streamed(&item) {
+                    super::discover::wait(ui, rect, &item, since);
+                } else {
+                    w::spin(&p, rect.center(), 24.0, theme::text());
+                }
             }
         } else if pb.state.buffering {
             w::spin(&p, rect.center(), 24.0, theme::text());
