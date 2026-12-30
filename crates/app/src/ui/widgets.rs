@@ -215,6 +215,12 @@ pub fn focus_ring(p: &Painter, r: &Response, rect: Rect, radius: f32) {
     }
 }
 
+/// The ring of the keyboard around something that isn't the widget itself.
+pub fn focus_ring_at(p: &Painter, rect: Rect, radius: f32) {
+    let stroke = Stroke::new(2.0, theme::accent());
+    p.rect_stroke(rect.expand(3.0), radius + 3.0, stroke, StrokeKind::Outside);
+}
+
 /// Capsule button; `primary` is the filled one.
 pub fn pill(ui: &mut Ui, glyph: &str, text: &str, primary: bool) -> Response {
     let fills = if primary {
@@ -335,7 +341,8 @@ pub fn chip_with(ui: &mut Ui, before: &str, text: &str, after: &str, on: bool) -
     } else {
         theme::raised().lerp_to_gamma(theme::hover(), t)
     };
-    ui.painter().rect_filled(rect, 16.0, fill);
+    let body = motion::squashed(rect, motion::press(&r));
+    ui.painter().rect_filled(body, 16.0, fill);
     let p = ui.painter();
     if text.is_empty() {
         symbol::paint(p, rect.center(), before, regular(SYMBOL), color);
@@ -524,17 +531,20 @@ pub fn input(
 /// For pages that load. Stays away at first: most answers are there before it would be more than
 /// a flicker.
 pub fn spinner(ui: &mut Ui) {
-    const PATIENCE: f64 = 0.45;
+    const PATIENCE: f64 = 0.5;
     let now = ui.input(|i| i.time);
-    let id = Id::unique("spinner");
-    let (since, last) = ui.data(|d| d.get_temp(id)).unwrap_or((now, now));
-    // Not asked for in a while, so this is another wait.
-    let since = if now - last > 2.0 * PATIENCE {
-        now
-    } else {
-        since
-    };
-    ui.data_mut(|d| d.insert_temp::<(f64, f64)>(id, (since, now)));
+    let frame = ui.ctx().cumulative_frame_nr();
+    // Every place has its own wait. Another page or tab is another place.
+    let id = Id::unique(("spinner", ui.scope_id()));
+    let known = ui
+        .data(|d| d.get_temp::<(f64, u64)>(id))
+        // It goes on only while it was there at the last frame.
+        .filter(|(_, last)| frame <= last + 1);
+    if known.is_none() {
+        super::poring::forget(ui.ctx());
+    }
+    let since = known.map_or(now, |(since, _)| since);
+    ui.data_mut(|d| d.insert_temp(id, (since, frame)));
     if now - since < PATIENCE {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(100));
@@ -622,6 +632,8 @@ pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
 
 /// Returns true when the user wants to retry.
 pub fn failed(ui: &mut Ui, e: &Error) -> bool {
+    // What was waited for never came, so nothing makes room for it.
+    super::poring::forget(ui.ctx());
     // Nobody has to press a button once there is a connection again.
     if matches!(e, Error::Blocked | Error::Interrupted) {
         if gstream_api::net::route() != gstream_api::net::Route::Closed {
@@ -1609,9 +1621,8 @@ pub fn page_head(ui: &mut Ui, id: &str, title: &str, count: Option<usize>) {
     let id = Id::unique(("page-head", id));
     let extra = if cute::on() { 62.0 } else { 0.0 };
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
-    let p = ui
-        .painter()
-        .with_clip_rect(rect.expand2(vec2(6.0, 8.0)).intersect(ui.clip_rect()));
+    // Not clipped to the line: what moves out of it fades instead of being cut.
+    let p = ui.painter().clone();
     let number = count.map(|n| n.to_string()).unwrap_or_default();
     let digits = p.layout_no_wrap(number.clone(), semibold(17.0), theme::muted());
     // A long title makes room for the number.
@@ -1621,17 +1632,15 @@ pub fn page_head(ui: &mut Ui, id: &str, title: &str, count: Option<usize>) {
         .x;
     let at = rect.left_center();
     motion::morph_wide(&p, id, at, title, display(34.0), theme::text(), room, TIME);
-    let end = (ui.ctx()).animate_value_with_time(id.with("end"), width, motion::secs(TIME));
+    let end = motion::spring(ui.ctx(), id.with("end"), width);
     let mut x = rect.left() + end + 14.0;
     if extra > 0.0 {
         cute::paw(&p, pos2(x, at.y + 2.0), 22.0, theme::accent(), -0.3);
         cute::heart(&p, pos2(x + 26.0, at.y - 6.0), 13.0, theme::lilac());
         x += extra - 14.0;
     }
-    if count.is_some() {
-        let at = pos2(x, at.y + 5.0);
-        motion::odometer(&p, id, at, &number, semibold(17.0), theme::muted(), true);
-    }
+    let at = pos2(x, at.y + 5.0);
+    motion::odometer(&p, id, at, &number, semibold(17.0), theme::muted(), true);
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{title} {number}").trim()));
 }
 
@@ -1678,7 +1687,7 @@ mod tests {
         assert_eq!(runtime(1500.0), "25m");
     }
 
-    /// Every text on the screen after `frames` frames of a page head.
+    /// Every text to be seen after `frames` frames of a page head, digits put together.
     fn head(
         ctx: &egui::Context,
         from: usize,
@@ -1686,7 +1695,7 @@ mod tests {
         title: &str,
         count: Option<usize>,
     ) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out = Vec::<String>::new();
         for n in from..from + frames {
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 200.0))),
@@ -1695,12 +1704,23 @@ mod tests {
             };
             let mut shown = ctx.run_ui(input, |ui| page_head(ui, "library", title, count));
             shown.textures_delta.clear();
-            out = (shown.shapes.iter())
-                .filter_map(|s| match &s.shape {
-                    Shape::Text(t) => Some(t.galley.text().to_owned()),
-                    _ => None,
-                })
-                .collect();
+            out.clear();
+            let mut digits = false;
+            for s in &shown.shapes {
+                let Shape::Text(t) = &s.shape else { continue };
+                let section = t.galley.job.sections.first();
+                if section.is_some_and(|s| s.format.color.a() == 0) {
+                    continue;
+                }
+                let text = t.galley.text();
+                let digit = text.len() == 1 && text.starts_with(|c: char| c.is_ascii_digit());
+                match out.last_mut() {
+                    Some(last) if digit && digits => last.push_str(text),
+                    _ if !text.is_empty() => out.push(text.to_owned()),
+                    _ => {}
+                }
+                digits = digit;
+            }
         }
         out
     }
@@ -1712,14 +1732,14 @@ mod tests {
         head(&ctx, 0, 60, "Movies", None);
         let settled = head(&ctx, 60, 90, "Movies", Some(137));
         assert_eq!(settled, ["Movies", "137"]);
-        // The next one is loading: both titles, no number.
+        // The next one is loading: the old title and its number leave together.
         let changing = head(&ctx, 150, 4, "Music", None);
-        assert_eq!(changing, ["Movies", "Music"]);
+        assert!(changing.contains(&"Movies".into()) && changing.contains(&"Music".into()));
         assert_eq!(head(&ctx, 154, 40, "Music", None), ["Music"]);
-        // It rolls up from zero, not from 137.
-        let rolling = head(&ctx, 194, 3, "Music", Some(48)).join(" ");
-        assert!(rolling.contains('0') && !rolling.contains('7'), "{rolling}");
-        assert_eq!(head(&ctx, 197, 90, "Music", Some(48)), ["Music", "48"]);
+        // The new number comes by itself, without a digit of the old one.
+        let rolling = head(&ctx, 194, 6, "Music", Some(48)).join(" ");
+        assert!(rolling.contains('4') && !rolling.contains('7'), "{rolling}");
+        assert_eq!(head(&ctx, 200, 87, "Music", Some(48)), ["Music", "48"]);
         // A long title leaves room for its number.
         let long = "A library with a name that is much too long for the window ".repeat(3);
         let long = head(&ctx, 287, 90, &long, Some(5));

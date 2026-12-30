@@ -62,6 +62,9 @@ pub(super) struct Flyer {
     now: Option<[Spring; 3]>,
     /// Where the way began and where it leads.
     way: Option<(egui::Pos2, egui::Pos2)>,
+    /// The ring of the button it sits in: how much the pointer is on it, and whether the keyboard
+    /// is. It belongs to the picture and arrives with it.
+    ring: Option<(f32, bool)>,
 }
 
 impl Flyer {
@@ -69,6 +72,7 @@ impl Flyer {
     /// It stays inside `bounds`, whose shape may change faster than the picture travels.
     fn step(&mut self, dt: f32, still: bool, bounds: Rect) -> Option<(Rect, bool)> {
         let Some(to) = self.slot.take() else {
+            self.ring = None;
             self.now = None;
             return None;
         };
@@ -125,6 +129,9 @@ pub struct Island {
     pub(super) from_profile: bool,
     /// The panel was opened with the keyboard and wants the focus.
     pub(super) by_key: bool,
+    /// Closing it gives the focus back to the button that opened it.
+    pub(super) opened_by_key: bool,
+    pub(super) return_focus: bool,
     pub(super) queue: bool,
     pub(super) quick: bool,
     pub(super) avatar: Flyer,
@@ -168,6 +175,8 @@ impl Default for Island {
             hosted: None,
             from_profile: false,
             by_key: false,
+            opened_by_key: false,
+            return_focus: false,
             queue: false,
             quick: false,
             avatar: Flyer::default(),
@@ -473,6 +482,15 @@ impl Island {
                 let mut p = top.clone();
                 p.multiply_opacity(a);
                 face(&p, cx, rect);
+                if let Some((hover, focus)) = self.avatar.ring.take() {
+                    let radius = rect.width() / 2.0;
+                    let edge = Color32::from_white_alpha((hover * 160.0) as u8);
+                    p.circle_stroke(rect.center(), radius + 2.5, Stroke::new(1.5, edge));
+                    if focus {
+                        let edge = Stroke::new(2.0, theme::accent());
+                        p.circle_stroke(rect.center(), radius + 4.0, edge);
+                    }
+                }
                 if moving {
                     ctx.request_repaint();
                 }
@@ -485,6 +503,9 @@ impl Island {
                 let radius = rect.width() * 0.22;
                 cx.images
                     .paint(&p, cx.client, rect, c.item.poster().as_ref(), radius);
+                if let Some((_, true)) = self.art.ring.take() {
+                    w::focus_ring_at(&p, rect, radius);
+                }
                 if moving {
                     ctx.request_repaint();
                 }
@@ -517,6 +538,8 @@ impl Island {
                 });
                 if outside && age > 0.2 && !egui::Popup::is_any_open(ctx) {
                     self.close();
+                    // The pointer is somewhere else by now.
+                    self.return_focus = false;
                 }
             }
             _ => {}
@@ -633,14 +656,9 @@ impl Island {
         if on {
             // One shared highlight that slides between tabs.
             let id = Id::unique("island-highlight");
-            let left = ui.ctx().animate_value_with_time(
-                id.with("x"),
-                rect.left() - ui.max_rect().left(),
-                0.22,
-            ) + ui.max_rect().left();
-            let width = ui
-                .ctx()
-                .animate_value_with_time(id.with("w"), rect.width(), 0.22);
+            let from = ui.max_rect().left();
+            let left = motion::spring(ui.ctx(), id.with("x"), rect.left() - from) + from;
+            let width = motion::spring(ui.ctx(), id.with("w"), rect.width());
             p.rect_filled(
                 Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height())),
                 19.0,
@@ -665,7 +683,7 @@ impl Island {
         let (rect, r) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
         let art = Rect::from_center_size(rect.center(), Vec2::splat(32.0));
         self.art.slot = Some(art);
-        w::focus_ring(ui.painter(), &r, art, 9.0);
+        self.art.ring = Some((0.0, r.has_focus()));
         r.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::Role::Button,
@@ -685,14 +703,12 @@ impl Island {
         let (rect, r) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
         let circle = Rect::from_center_size(rect.center(), Vec2::splat(32.0));
         self.avatar.slot = Some(circle);
-        let p = ui.painter();
+        if std::mem::take(&mut self.return_focus) {
+            r.request_focus();
+            ui.ctx().request_repaint();
+        }
         let t = ui.ctx().animate_bool(r.id, r.hovered());
-        p.circle_stroke(
-            circle.center(),
-            18.5,
-            Stroke::new(1.5, Color32::from_white_alpha((t * 160.0) as u8)),
-        );
-        w::focus_ring(p, &r, circle, 16.0);
+        self.avatar.ring = Some((t, r.has_focus()));
         r.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Account and settings"))
         });

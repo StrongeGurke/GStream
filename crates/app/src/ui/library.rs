@@ -337,7 +337,8 @@ impl Library {
                     self.header(ui, cx, paged);
                     ui.add_space(12.0);
                     let key = (&self.title.clone(), self.tab, self.generation);
-                    motion::fresh(ui, "library", key, vec2(0.0, 16.0), |ui| {
+                    // A scope of its own, but no movement: only what is above changes visibly.
+                    ui.push_id(key, |ui| {
                         if let Some(e) = &error {
                             if failed(ui, e) {
                                 self.reset();
@@ -377,11 +378,8 @@ impl Library {
     fn header(&mut self, ui: &mut Ui, cx: &mut Cx, paged: bool) {
         w::page_head(ui, "library", &self.title, self.total.filter(|_| paged));
         ui.add_space(2.0);
-        // Other tabs and filters come with another library, the place stays.
-        let title = self.title.clone();
-        motion::fresh(ui, "library-tabs", &title, vec2(0.0, 9.0), |ui| {
-            self.choices(ui, cx, paged)
-        });
+        // Another library has other tabs: they turn into each other where they are.
+        self.choices(ui, cx, paged);
     }
 
     fn choices(&mut self, ui: &mut Ui, cx: &mut Cx, paged: bool) {
@@ -390,7 +388,7 @@ impl Library {
                 let names: Vec<(usize, &str)> =
                     self.tabs.iter().map(|t| t.name).enumerate().collect();
                 let mut tab = self.tab;
-                if motion::tabs_in_row(ui, ("library", &self.title), &mut tab, &names) {
+                if motion::tabs_in_row(ui, "library", &mut tab, &names) {
                     self.tab = tab;
                     self.query = self.tabs[tab].query.clone();
                     self.filters = Load::Idle;

@@ -392,16 +392,60 @@ impl Sheet {
 
 // --- Small things ---
 
-/// How long something small takes that answers a click, and something that travels or changes.
-pub const QUICK: f32 = 0.09;
+/// How long something takes that travels or changes.
 pub const SWIFT: f32 = 0.2;
 
-/// How far a button is pressed in, 0 to 1. It gives way at once and comes back a little slower.
+/// How far a button is pressed in: 0 at rest, 1 held down. It gives way at once and springs
+/// back, a touch past where it was.
 pub fn press(r: &Response) -> f32 {
     let down = r.is_pointer_button_down_on();
-    let time = secs(if down { QUICK } else { SWIFT });
-    let t = (r.ctx).animate_bool_with_time(r.id.with("press"), down, time);
-    theme::ease_out(t)
+    let (goal, stiffness, damping) = if down {
+        (FULL, 1400.0, 70.0)
+    } else {
+        (0.0, 520.0, 27.0)
+    };
+    spring_with(&r.ctx, r.id.with("press"), 0.0, goal, stiffness, damping) / FULL
+}
+
+#[derive(Clone, Copy)]
+struct Sprung {
+    k: Spring,
+    time: f64,
+    /// The last frame that asked.
+    frame: u64,
+}
+
+/// A value in points that travels to `goal` like something with weight: it can turn around at any
+/// time and keeps its speed. What wasn't asked for at the last frame starts at its goal.
+pub fn spring(ctx: &Context, id: Id, goal: f32) -> f32 {
+    spring_with(ctx, id, goal, goal, 420.0, 33.0)
+}
+
+/// `spring` that sets off from `from` when it is new.
+fn spring_with(ctx: &Context, id: Id, from: f32, goal: f32, stiffness: f32, damping: f32) -> f32 {
+    let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.034)));
+    let frame = ctx.cumulative_frame_nr();
+    let mut s = ctx
+        .data(|d| d.get_temp::<Sprung>(id))
+        .filter(|s| frame <= s.frame + 1)
+        .unwrap_or(Sprung {
+            k: Spring::at(from),
+            time: f64::NEG_INFINITY,
+            frame,
+        });
+    if still() {
+        s.k = Spring::at(goal);
+    } else {
+        if s.time != now {
+            s.k.step_with(goal, dt, stiffness, damping);
+        }
+    }
+    if s.k.pos != goal {
+        ctx.request_repaint();
+    }
+    (s.time, s.frame) = (now, frame);
+    ctx.data_mut(|d| d.insert_temp(id, s));
+    s.k.pos
 }
 
 /// Pressed in a button gets flat before it gets small, so it feels soft.
@@ -472,12 +516,15 @@ pub fn edge_glow(p: &egui::Painter, rect: Rect, radius: f32, t: f32) {
 }
 
 /// Symbols that stand for two states of the same thing and turn into each other.
-const PAIRS: [&[&str]; 5] = [
+const PAIRS: [&[&str]; 8] = [
     &[icon::PLAY, icon::PAUSE],
     &[icon::SPEAKER_HIGH, icon::SPEAKER_LOW, icon::SPEAKER_X],
     &[icon::CHECK, icon::PROHIBIT],
     &[icon::EYE, icon::EYE_SLASH],
     &[icon::ARROWS_OUT, icon::ARROWS_IN],
+    &[icon::SORT_ASCENDING, icon::SORT_DESCENDING],
+    &[icon::PLUS, icon::CHECK],
+    &[icon::CARET_DOWN, icon::CARET_UP],
 ];
 
 fn belong(a: &str, b: &str) -> bool {
@@ -552,6 +599,111 @@ pub fn swap(
     }
 }
 
+/// One of the texts that are on the way at one place.
+#[derive(Clone)]
+struct Layer {
+    text: String,
+    y: Spring,
+    show: f32,
+}
+
+#[derive(Clone)]
+struct Layers {
+    /// The last one is the current one.
+    all: Vec<Layer>,
+    time: f64,
+    frame: u64,
+}
+
+/// What to paint at a place whose text is `text` now: every text with its height below the
+/// resting line and its opacity, the current one last. A new text comes from below while the one
+/// before leaves upwards. Every one goes on from where it is, so fast changes never jump.
+/// Something new starts with `seed`, if there is one, and turns into `text` from there.
+fn layers(
+    ctx: &Context,
+    id: Id,
+    text: &str,
+    seed: Option<&str>,
+    step: f32,
+    time: f32,
+) -> Vec<(String, f32, f32)> {
+    let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.034)));
+    let frame = ctx.cumulative_frame_nr();
+    let resting = |text: &str| Layer {
+        text: text.to_owned(),
+        y: Spring::at(0.0),
+        show: 1.0,
+    };
+    let mut l = ctx
+        .data(|d| d.get_temp::<Layers>(id))
+        .filter(|l| frame <= l.frame + 1)
+        .unwrap_or_else(|| Layers {
+            all: vec![resting(seed.unwrap_or(text))],
+            time: now,
+            frame,
+        });
+    if still() {
+        l.all = vec![resting(text)];
+    } else {
+        if l.all.last().is_none_or(|c| c.text != text) {
+            // Going back to one that is still there turns it around.
+            let back = l.all.iter().position(|c| c.text == text);
+            let next = back.map_or_else(
+                || Layer {
+                    text: text.to_owned(),
+                    y: Spring::at(step),
+                    show: 0.0,
+                },
+                |n| l.all.remove(n),
+            );
+            l.all.push(next);
+            if l.all.len() > 4 {
+                l.all.remove(0);
+            }
+        }
+        if l.time != now {
+            let last = l.all.len() - 1;
+            let mut moving = false;
+            for (n, c) in l.all.iter_mut().enumerate() {
+                let (y, show, pace) = if n == last {
+                    (0.0, 1.0, 4.0 / time)
+                } else {
+                    // What leaves makes room faster than what comes takes it.
+                    (-step, 0.0, 6.5 / time)
+                };
+                moving |= c.y.step(y, dt);
+                c.show += (show - c.show) * (1.0 - (-dt * pace).exp());
+                if (show - c.show).abs() < 0.02 {
+                    c.show = show;
+                } else {
+                    moving = true;
+                }
+            }
+            let current = l.all.pop();
+            l.all.retain(|c| c.show > 0.0);
+            l.all.extend(current);
+            if moving {
+                ctx.request_repaint();
+            }
+        } else if l.all.iter().any(|c| c.show != 1.0) {
+            ctx.request_repaint();
+        }
+    }
+    (l.time, l.frame) = (now, frame);
+    let out = l
+        .all
+        .iter()
+        .map(|c| (c.text.clone(), c.y.pos, c.show))
+        .collect();
+    ctx.data_mut(|d| d.insert_temp(id, l));
+    out
+}
+
+/// How far a changing text of this size moves.
+fn step_of(size: f32) -> f32 {
+    (size * 0.6).min(13.0)
+}
+
 /// One line of text at its left center. A new text pushes the old one out upwards.
 pub fn morph(p: &egui::Painter, id: Id, at: Pos2, text: &str, font: egui::FontId, color: Color32) {
     morph_wide(p, id, at, text, font, color, f32::INFINITY, SWIFT);
@@ -569,23 +721,17 @@ pub fn morph_wide(
     width: f32,
     time: f32,
 ) {
-    let paint = |text: &str, y: f32, show: f32| {
+    let step = step_of(font.size);
+    for (text, y, show) in layers(p.ctx(), id.with("text"), text, None, step, time) {
         let color = theme::alpha(color, show);
-        let g = super::widgets::layout(p, text, font.clone(), color, width, 1);
+        let g = super::widgets::layout(p, &text, font.clone(), color, width, 1);
         p.galley(at + vec2(0.0, y - g.size().y / 2.0), g, color);
-    };
-    let step = font.size * 0.7;
-    match change(p.ctx(), id.with("text"), text, time) {
-        Some((before, t)) => {
-            paint(&before, -step * t, (1.0 - t * 1.6).max(0.0));
-            paint(text, step * (1.0 - t), t);
-        }
-        None => paint(text, 0.0, 1.0),
     }
 }
 
-/// A number whose changed digits roll over, at its left center. With `count` it also rolls up from
-/// zero when it first appears.
+/// A number whose changed digits roll over, at its left center. Digits are counted from the right,
+/// so the ones stay the ones. Nothing is cut off: what leaves fades while it moves. With `count`
+/// it also rolls up from zero when it first appears. An empty text lets the number fade away.
 pub fn odometer(
     p: &egui::Painter,
     id: Id,
@@ -595,47 +741,47 @@ pub fn odometer(
     color: Color32,
     count: bool,
 ) {
+    let ctx = p.ctx().clone();
     let id = id.with("digits");
-    let time = if count { 0.7 } else { SWIFT };
-    if count && shown(p.ctx(), id).is_none() {
-        let zero = |c: char| if c.is_ascii_digit() { '0' } else { c };
-        change(
-            p.ctx(),
-            id,
-            &text.chars().map(zero).collect::<String>(),
-            time,
-        );
-    }
-    let g = p.layout_no_wrap(text.to_owned(), font.clone(), color);
-    let top = at - vec2(0.0, g.size().y / 2.0);
-    let Some((before, t)) = change(p.ctx(), id, text, time) else {
-        p.galley(top, g, color);
-        return;
-    };
-    let height = g.size().y;
-    let clip = Rect::from_min_size(top, g.size()).expand2(vec2(4.0, 0.0));
-    let p = p.with_clip_rect(p.clip_rect().intersect(clip));
-    // Compared from the right, where the ones are.
-    let (old, new): (Vec<char>, Vec<char>) = (before.chars().collect(), text.chars().collect());
-    let mut x = top.x;
-    for (i, c) in new.iter().enumerate() {
-        let was = (i + old.len()).checked_sub(new.len()).map(|n| old[n]);
-        let one = |c: char, show: f32| {
-            p.layout_no_wrap(c.to_string(), font.clone(), theme::alpha(color, show))
+    let time = if count { 0.45 } else { SWIFT };
+    let step = step_of(font.size);
+    let chars: Vec<char> = text.chars().collect();
+    let frame = ctx.cumulative_frame_nr();
+    // How many places there were, and whether this is new.
+    let known = ctx
+        .data(|d| d.get_temp::<(usize, u64)>(id))
+        .filter(|(_, last)| frame <= last + 1)
+        .map(|(n, _)| n);
+    let places = chars.len().max(known.unwrap_or(0));
+    let mut x = at.x;
+    let mut kept = chars.len();
+    // From the left, which is the highest place.
+    for place in (0..places).rev() {
+        let now = (chars.len().checked_sub(place + 1)).map_or(String::new(), |n| chars[n].into());
+        let digit = now.starts_with(|c: char| c.is_ascii_digit());
+        let seed = match known {
+            None => (count && digit).then_some("0"),
+            Some(n) => (place >= n).then_some(""),
         };
-        let now = one(*c, 1.0);
-        let width = now.size().x;
-        if was == Some(*c) {
-            p.galley(egui::pos2(x, top.y), now, color);
+        let wide = p.layout_no_wrap(now.clone(), font.clone(), color).size().x;
+        let from = if known.is_some_and(|n| place >= n) {
+            0.0
         } else {
-            let (now, was) = (one(*c, t), was.map(|w| one(w, 1.0 - t)));
-            p.galley(egui::pos2(x, top.y + height * (1.0 - t)), now, color);
-            if let Some(was) = was {
-                p.galley(egui::pos2(x, top.y - height * t), was, color);
-            }
+            wide
+        };
+        let width = spring_with(&ctx, id.with(("width", place)), from, wide, 420.0, 33.0);
+        let shown = layers(&ctx, id.with(("place", place)), &now, seed, step, time);
+        if shown.len() > 1 || !now.is_empty() {
+            kept = kept.max(place + 1);
+        }
+        for (digit, y, show) in shown {
+            let color = theme::alpha(color, show);
+            let g = p.layout_no_wrap(digit, font.clone(), color);
+            p.galley(egui::pos2(x, at.y + y - g.size().y / 2.0), g, color);
         }
         x += width;
     }
+    ctx.data_mut(|d| d.insert_temp(id, (kept, frame)));
 }
 
 /// The mark of a choice: a ring that fills, then the check draws itself.
@@ -767,19 +913,21 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
     let mut changed = false;
     let origin = ui.min_rect().min;
     let mut chips = Vec::with_capacity(options.len());
-    for (v, name) in options {
+    for (n, (v, name)) in options.iter().enumerate() {
         // The bolder text decides, so that nothing moves when the choice changes.
         let g = ui
             .painter()
             .layout_no_wrap((*name).to_owned(), semibold(13.0), theme::text());
-        let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 25.0, 32.0), Sense::click());
+        // Where other choices take these ones' place, the chips grow into their new size.
+        let width = spring(ui.ctx(), id.with(("chip", n)), g.size().x + 25.0);
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
         if r.clicked() && v != value {
             *value = v.clone();
             changed = true;
         }
         let hover = ui.ctx().animate_bool(r.id, r.hovered());
         ui.painter().rect_filled(
-            rect,
+            squashed(rect, press(&r)),
             16.0,
             theme::raised().lerp_to_gamma(theme::hover(), hover),
         );
@@ -790,10 +938,7 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
         return changed;
     };
     let goal = chips[on].0;
-    let edge = |name: &str, to: f32| {
-        ui.ctx()
-            .animate_value_with_time(id.with(name), to, secs(0.2))
-    };
+    let edge = |name: &str, to: f32| spring(ui.ctx(), id.with(name), to);
     let min = origin
         + vec2(
             edge("x", goal.left() - origin.x),
@@ -812,18 +957,21 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
             regular(13.0)
         };
         let outside = !light.contains_rect(rect.shrink(2.0));
-        for (p, color, inside) in [
-            (ui.painter(), theme::text(), false),
-            (&under, theme::on_accent(), true),
-        ] {
-            if inside || outside {
-                p.text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    *name,
-                    font.clone(),
-                    color,
-                );
+        let step = step_of(13.0);
+        for (text, y, show) in layers(ui.ctx(), id.with(("label", n)), name, None, step, SWIFT) {
+            for (p, color, inside) in [
+                (ui.painter(), theme::text(), false),
+                (&under, theme::on_accent(), true),
+            ] {
+                if inside || outside {
+                    p.text(
+                        rect.center() + vec2(0.0, y),
+                        Align2::CENTER_CENTER,
+                        &text,
+                        font.clone(),
+                        theme::alpha(color, show),
+                    );
+                }
             }
         }
         r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, n == on, *name));
@@ -960,5 +1108,38 @@ mod tests {
         let (busy, g) = frames(&ctx, 60, None);
         assert!(g.is_none());
         assert!(busy < 40, "{busy}");
+    }
+
+    #[test]
+    fn texts_that_change_quickly_never_jump() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let id = Id::unique("fast");
+        let mut last: Vec<(String, f32, f32)> = Vec::new();
+        for n in 0..240 {
+            // Another title every few frames, and back to one that is still leaving.
+            let text = ["Movies", "Music", "Movies", "Shows"][(n / 5) % 4];
+            let input = egui::RawInput {
+                time: Some(n as f64 / 60.0),
+                ..Default::default()
+            };
+            let mut now = Vec::new();
+            let mut out = ctx.run_ui(input, |ui| {
+                now = layers(ui.ctx(), id, text, None, 13.0, 0.3);
+            });
+            out.textures_delta.clear();
+            assert!(now.len() <= 4);
+            assert_eq!(now.last().map(|l| l.0.as_str()), Some(text));
+            for (name, y, show) in &now {
+                if let Some((_, was_y, was_show)) = last.iter().find(|l| &l.0 == name) {
+                    assert!((y - was_y).abs() < 6.0, "{n} {name}: {was_y} {y}");
+                    assert!(
+                        (show - was_show).abs() < 0.45,
+                        "{n} {name}: {was_show} {show}"
+                    );
+                }
+            }
+            last = now;
+        }
     }
 }

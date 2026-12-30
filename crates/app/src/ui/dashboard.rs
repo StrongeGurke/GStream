@@ -683,6 +683,7 @@ impl Island {
     }
 
     pub fn close(&mut self) {
+        self.return_focus = self.panel.is_some() && std::mem::take(&mut self.opened_by_key);
         self.panel = None;
         self.from_profile = false;
     }
@@ -692,6 +693,8 @@ impl Island {
         self.from_profile = false;
         self.quick = false;
         self.by_key = ctx.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space));
+        self.opened_by_key = self.by_key;
+        self.return_focus = false;
     }
 
     /// Opens a tool that needs a few controls and no page of its own.
