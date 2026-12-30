@@ -103,6 +103,9 @@ impl Home {
         let said = cx.cfg.feedback();
         let items = |list: &mut Vec<Item>| list.retain(|i| said.allows_item(i));
         sift_mine(&mut self.mine, &said);
+        for (_, _, list) in &mut self.pinned {
+            items(list);
+        }
         self.server = self.recommended.ready().cloned().unwrap_or_default();
         for r in &mut self.server {
             items(&mut r.items);
