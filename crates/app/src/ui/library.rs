@@ -13,6 +13,7 @@ use gstream_api::{ItemQuery, SortBy};
 use super::motion;
 use super::widgets::{self as w, Art, Row, chip, empty, failed, grid, pill, spinner};
 use crate::cx::{Action, Cx, Route};
+use crate::pins::{self, Filter, Pin};
 use crate::task::Load;
 use crate::theme::{self};
 
@@ -502,6 +503,7 @@ impl Library {
                 ..base
             };
         }
+        self.keep(ui, cx, active > 0);
         // Photos start as a show, everything else can be left to chance.
         let kinds = self.query.kinds;
         let parent = Item {
@@ -580,6 +582,91 @@ impl Library {
     fn has_photos(&self) -> bool {
         let first = self.pages.get(&0).and_then(Load::ready);
         first.is_some_and(|l| l.items.iter().any(|i| i.kind == Kind::Photo))
+    }
+
+    /// Keeps the view as a row of the home page. Offered once it differs from the plain list.
+    fn keep(&mut self, ui: &mut Ui, cx: &mut Cx, filtered: bool) {
+        let q = &self.query;
+        let chosen = filtered || !q.genre.is_empty() || q.sort != SortBy::Name;
+        if self.tabs[self.tab].source != Source::Items || !chosen {
+            return;
+        }
+        let Some(filter) = Filter::of(q) else { return };
+        let account = cx.cfg.account_key();
+        let at = pins::position(&cx.cfg.pins, &account, &filter);
+        let (glyph, text) = match at {
+            Some(_) => (icon::CHECK, tr("On Home")),
+            None => (icon::PLUS, tr("Keep on Home")),
+        };
+        if !w::chip_with(ui, glyph, text, "", at.is_some()).clicked() {
+            return;
+        }
+        let said = if let Some(n) = at {
+            cx.cfg.pins.remove(n);
+            tr("Removed from Home").to_owned()
+        } else {
+            let name = self.pin_name();
+            let pin = Pin {
+                account,
+                name: name.clone(),
+                filter,
+            };
+            if pins::add(&mut cx.cfg.pins, pin) {
+                tr_with("On Home: {name}", &[("name", &name)])
+            } else {
+                tr_with(
+                    "Home has room for {count} saved views. Remove one first.",
+                    &[("count", &pins::MOST)],
+                )
+            }
+        };
+        cx.act(Action::Toast(said));
+    }
+
+    /// What the row is called: the library and everything that was chosen.
+    fn pin_name(&self) -> String {
+        let q = &self.query;
+        let mut parts = vec![self.title.clone()];
+        if self.tab > 0 {
+            parts.push(self.tabs[self.tab].name.into());
+        }
+        for text in [&q.genre, &q.rating, &q.tag] {
+            if !text.is_empty() {
+                parts.push(text.clone());
+            }
+        }
+        if let Some(year) = q.year {
+            parts.push(year.to_string());
+        }
+        if let Some(decade) = q.decade {
+            parts.push(format!("{decade}+"));
+        }
+        match q.played {
+            Some(true) => parts.push(tr("Watched").into()),
+            Some(false) => parts.push(tr("Unwatched").into()),
+            None => {}
+        }
+        if q.favorite {
+            parts.push(tr("Favorites").into());
+        }
+        if q.started {
+            parts.push(tr("In progress").into());
+        }
+        if let Some(rating) = q.min_rating {
+            parts.push(format!("★ {rating}+"));
+        }
+        if q.uhd {
+            parts.push("4K".into());
+        }
+        if !q.language.is_empty() {
+            parts.push(q.language.clone());
+        }
+        if q.sort != SortBy::Name {
+            let sorted = SortBy::MENU.iter().find(|s| s.0 == q.sort);
+            parts.extend(sorted.map(|s| tr(s.1).to_owned()));
+        }
+        parts.dedup();
+        parts.join(" · ")
     }
 
     fn filter_menu(&mut self, ui: &mut Ui) {

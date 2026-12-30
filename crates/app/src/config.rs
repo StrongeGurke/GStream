@@ -91,6 +91,9 @@ pub struct Config {
     pub setup: Option<u8>,
     pub reader: Reader,
     pub home: Home,
+    /// Filtered views on the home page, see `pins`.
+    #[serde(deserialize_with = "crate::pins::read")]
+    pub pins: Vec<crate::pins::Pin>,
     pub discovery: Discovery,
     pub requests: Requests,
     /// Hints about missing services that shouldn't come back.
@@ -190,6 +193,7 @@ impl Default for Config {
             setup: None,
             reader: Reader::default(),
             home: Home::default(),
+            pins: Vec::new(),
             discovery: Discovery::default(),
             requests: Requests::default(),
             dismissed_hints: Vec::new(),

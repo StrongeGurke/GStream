@@ -15,6 +15,8 @@ pub enum RowKind {
     Continue,
     Reading,
     NextUp,
+    /// Filtered views the user kept, see `pins`.
+    Pinned,
     ForYou,
     Trending,
     Added,
@@ -35,10 +37,11 @@ pub enum RowKind {
 
 impl RowKind {
     /// In the order they have at the start, with what is on then.
-    pub const ALL: [(Self, bool); 19] = [
+    pub const ALL: [(Self, bool); 20] = [
         (Self::Continue, true),
         (Self::Reading, true),
         (Self::NextUp, true),
+        (Self::Pinned, true),
         (Self::ForYou, true),
         (Self::Trending, true),
         (Self::Added, true),
@@ -79,6 +82,7 @@ impl RowKind {
             Self::Server => mark("Suggestions of the server"),
             Self::Soon => mark("Coming soon"),
             Self::Again => mark("Watch again"),
+            Self::Pinned => mark("Your saved views"),
         }
     }
 
@@ -94,6 +98,7 @@ impl RowKind {
             Self::Streamed => mark("What Gelato added to your server last."),
             Self::Server => mark("Jellyfin's own rows for films."),
             Self::Soon => mark("Needs Seerr."),
+            Self::Pinned => mark("Filtered views you kept from your libraries."),
             _ => "",
         }
     }
