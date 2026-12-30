@@ -26,6 +26,7 @@ enum Section {
     Audio,
     Subtitles,
     Interface,
+    Desktop,
     Companion,
     Discovery,
     Requests,
@@ -129,6 +130,7 @@ impl Settings {
                 (Section::Audio, tr("Audio")),
                 (Section::Subtitles, tr("Subtitles")),
                 (Section::Interface, tr("Interface")),
+                (Section::Desktop, "Windows"),
                 (Section::Companion, tr("Pet Studio")),
                 (Section::Discovery, tr("Discovery")),
                 (Section::Requests, tr("Requests")),
@@ -173,6 +175,7 @@ impl Settings {
                     Section::Audio => audio(ui, cx, &mut self.outputs),
                     Section::Subtitles => subtitles(ui, cx),
                     Section::Interface => interface(ui, cx),
+                    Section::Desktop => super::desktop::settings(ui, cx),
                     Section::Companion => self.companion.show(ui, cx),
                     Section::Discovery => self.taste.show(ui, cx),
                     Section::Requests => self.requests.show(ui, cx),
@@ -938,12 +941,6 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
         tr("Reduce motion"),
         tr("Turns off page transitions, springs and the rotating spotlight."),
         &mut cx.cfg.reduce_motion,
-    );
-    switch(
-        ui,
-        tr("Progress on the taskbar"),
-        tr("Shows how far a title has played, also while the window is minimized."),
-        &mut cx.cfg.taskbar_progress,
     );
     row(
         ui,

@@ -144,6 +144,33 @@ impl Client {
         Ok(series)
     }
 
+    /// The latest films and series, without what Gelato streams.
+    pub async fn newest(&self, count: usize) -> Result<Vec<Item>> {
+        let mut q = query("Movie,Series", SortBy::DateAdded, count);
+        q.fields = "ProviderIds";
+        let mut items = self.list_of(q).await?;
+        items.retain(|i| !is_streamed(i));
+        Ok(items)
+    }
+
+    /// A few titles to go on with, played lately, and favourites, in this order.
+    pub async fn lately(&self) -> Result<[Vec<Item>; 3]> {
+        let mut played = query("Movie,Episode,MusicAlbum", SortBy::DatePlayed, 8);
+        (played.played, played.fields) = (Some(true), "");
+        let mut favourites = query("Movie,Series,MusicAlbum,Playlist", SortBy::DateAdded, 6);
+        (favourites.favorite, favourites.fields) = (true, "");
+        let (resume, played, favourites) = tokio::join!(
+            self.resume(6),
+            self.list_of(played),
+            self.list_of(favourites)
+        );
+        Ok([
+            resume?,
+            played.unwrap_or_default(),
+            favourites.unwrap_or_default(),
+        ])
+    }
+
     /// All films and series with little more than their numbers in databases, to recognize them
     /// elsewhere.
     pub async fn titles(&self) -> Result<Vec<Item>> {

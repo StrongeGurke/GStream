@@ -145,6 +145,8 @@ pub enum Action {
     /// Fresh account data from the server.
     Me(Box<User>),
     CheckUpdates,
+    /// Shows a notification of Windows, to see whether that works.
+    TryNotification,
     /// Look for Gelato and Seerr again.
     CheckServices,
     /// Close and come back as the new version.

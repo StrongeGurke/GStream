@@ -62,9 +62,9 @@ MOVIES = {
 }
 
 
-def pgs():
-    """A minimal graphical subtitle (.sup): a white box from second 1 to 50."""
-    w, h, out = 200, 40, b""
+def pgs(y=620, w=200, times=((1, 50),)):
+    """A minimal graphical subtitle (.sup): a white box, from second 1 to 50 unless told otherwise."""
+    x, h, out, n = 640 - w // 2, 40, b"", 0
 
     def seg(at, kind, data):
         nonlocal out
@@ -73,14 +73,17 @@ def pgs():
     line = b"\x00" + bytes([0x80 | 0x40 | (w >> 8), w & 255, 1]) + b"\x00\x00"
     rle = line * h
     comp = lambda n, state, objs: struct.pack(">HHBHBBBB", 1280, 720, 0x10, n, state, 0, 0, objs)
-    seg(1, 0x16, comp(0, 0x80, 1) + struct.pack(">HBBHH", 0, 0, 0, 540, 620))
-    seg(1, 0x17, b"\x01" + struct.pack(">BHHHH", 0, 540, 620, w, h))
-    seg(1, 0x14, bytes([0, 0, 1, 235, 128, 128, 255]))
-    seg(1, 0x15, struct.pack(">HBB", 0, 0, 0xC0) + (len(rle) + 4).to_bytes(3, "big") + struct.pack(">HH", w, h) + rle)
-    seg(1, 0x80, b"")
-    seg(50, 0x16, comp(1, 0, 0))
-    seg(50, 0x17, b"\x01" + struct.pack(">BHHHH", 0, 540, 620, w, h))
-    seg(50, 0x80, b"")
+    window = b"\x01" + struct.pack(">BHHHH", 0, x, y, w, h)
+    for start, end in times:
+        seg(start, 0x16, comp(n, 0x80, 1) + struct.pack(">HBBHH", 0, 0, 0, x, y))
+        seg(start, 0x17, window)
+        seg(start, 0x14, bytes([0, 0, 1, 235, 128, 128, 255]))
+        seg(start, 0x15, struct.pack(">HBB", 0, 0, 0xC0) + (len(rle) + 4).to_bytes(3, "big") + struct.pack(">HH", w, h) + rle)
+        seg(start, 0x80, b"")
+        seg(end, 0x16, comp(n + 1, 0, 0))
+        seg(end, 0x17, window)
+        seg(end, 0x80, b"")
+        n += 2
     return out
 
 
@@ -107,6 +110,12 @@ def media():
 
     put("External PGS (2014)/External PGS (2014).mp4", src)
     put("External PGS (2014)/External PGS (2014).default.eng.sup", pgs())
+    # Two kinds of picture subtitles for both places at once: a short box and a long one.
+    often = [(i * 4, i * 4 + 3.5) for i in range(14)]
+    put("Picture subtitles (2025)/Picture subtitles (2025).mp4", src)
+    put("Picture subtitles (2025)/Picture subtitles (2025).default.eng.sup", pgs(640, 200, often))
+    put("Picture subtitles (2025)/Picture subtitles (2025).ger.sup", pgs(560, 400, often))
+    put("Picture subtitles (2025)/Picture subtitles (2025).fre.srt", SRT.encode())
     put("External SRT (2015)/External SRT (2015).mp4", src)
     put("External SRT (2015)/External SRT (2015).default.eng.srt", SRT.encode())
     # One track inside, two next to it: for two at the same time.

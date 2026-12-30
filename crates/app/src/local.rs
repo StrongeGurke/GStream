@@ -156,6 +156,9 @@ fn scrub(settings: &mut serde_json::Value) {
     if let Some(ai) = s.get_mut("ai").and_then(|a| a.as_object_mut()) {
         ai.retain(|k, _| matches!(k.as_str(), "enabled" | "kind" | "share_context"));
     }
+    if let Some(d) = s.get_mut("desktop").and_then(|d| d.as_object_mut()) {
+        d.remove("waiting");
+    }
     // What somebody likes and hides is theirs, and its keys name the account.
     if let Some(d) = s.get_mut("discovery").and_then(|d| d.as_object_mut()) {
         d.remove("feedback");

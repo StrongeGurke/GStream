@@ -2,6 +2,7 @@ pub mod analyzer;
 pub mod collection;
 pub mod cute;
 pub mod dashboard;
+pub mod desktop;
 pub mod detail;
 pub mod diagnostics;
 pub mod dialogs;

@@ -95,8 +95,8 @@ impl VideoUi {
             });
             percent(ui, tr("Size at the top"), &mut p.second_scale);
             let at = format!("{}%", p.second_pos);
-            stepper(ui, tr("Height at the top"), &at, |d| {
-                p.second_pos = (p.second_pos as i32 - d * 2).clamp(0, 60) as u32;
+            stepper(ui, tr("Distance from the top"), &at, |d| {
+                p.second_pos = (p.second_pos as i32 + d * 2).clamp(0, 60) as u32;
             });
         }
         let pictures = |index: Option<i32>| streams.iter().any(|s| Some(s.0) == index && !s.2);

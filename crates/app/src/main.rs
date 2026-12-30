@@ -9,6 +9,7 @@ mod book;
 mod caps;
 mod config;
 mod cx;
+mod desktop;
 mod discord;
 mod discover;
 mod discovery;
@@ -68,6 +69,13 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // A click in the menu of the taskbar button.
+    let call = args.iter().find_map(|a| desktop::calls::Call::parse(a));
+    if let Some(c) = &call
+        && desktop::calls::hand_over(c)
+    {
+        return Ok(());
+    }
     // How the update went that started this process.
     let updated = match (has(update::UPDATED), has(update::FAILED)) {
         (Some(_), _) => Some(true),
@@ -122,7 +130,7 @@ fn main() -> eframe::Result {
             let hwnd = w.hwnd.get() as *mut std::ffi::c_void;
             system::black_frame(hwnd);
             system::animate_window(hwnd, !cfg.reduce_motion);
-            Ok(Box::new(app::App::new(cc, hwnd, cfg, updated)?))
+            Ok(Box::new(app::App::new(cc, hwnd, cfg, updated, call)?))
         }),
     );
     if let Err(e) = &result {

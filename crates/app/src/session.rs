@@ -73,6 +73,7 @@ pub struct Session {
     edits: Vec<Load<()>>,
     pub services: crate::services::Services,
     catalogue: crate::discover::Catalogue,
+    library_news: bool,
 }
 
 /// Shared services, borrowed per call.
@@ -119,6 +120,7 @@ impl Session {
             edits: Vec::new(),
             services: Default::default(),
             catalogue: Default::default(),
+            library_news: false,
         };
         s.go(Route::Home);
         s
@@ -544,6 +546,28 @@ impl Session {
         });
     }
 
+    /// Goes on with what was watched last, for the menu of the taskbar button.
+    pub fn resume_last(&mut self, rt: &Rt) {
+        let client = self.client.clone();
+        self.resolving = rt.load(async move {
+            let last = client.resume(1).await?.into_iter().next();
+            let queue = match last {
+                Some(item) => resolve::queue(client, item, false).await?,
+                None => Queue::default(),
+            };
+            Ok((queue, How::Now))
+        });
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// True once after the server said that its library changed.
+    pub fn library_changed(&mut self) -> bool {
+        std::mem::take(&mut self.library_news)
+    }
+
     pub fn is_resolving(&self) -> bool {
         self.resolving.is_pending()
     }
@@ -674,6 +698,7 @@ impl Session {
                 }
             }
             ServerEvent::LibraryChanged => {
+                self.library_news = true;
                 // Library scans send many of these.
                 let delay = (self.refreshed + 30.0 - now).max(2.0);
                 self.refresh_soon(now, delay);

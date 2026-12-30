@@ -78,6 +78,7 @@ pub struct Config {
     pub reduce_motion: bool,
     pub start_fullscreen: bool,
     pub taskbar_progress: bool,
+    pub desktop: crate::desktop::Desktop,
     pub check_updates: bool,
     /// Load and check a new version without being asked. Installing always takes a click.
     pub prepare_updates: bool,
@@ -180,6 +181,7 @@ impl Default for Config {
             reduce_motion: false,
             start_fullscreen: false,
             taskbar_progress: true,
+            desktop: Default::default(),
             check_updates: true,
             prepare_updates: false,
             artwork_mb: 400,
@@ -316,6 +318,8 @@ impl Config {
         // Other profiles share the credential store, so tests must not empty it.
         if std::env::var_os("GSTREAM_PROFILE").is_none() {
             crate::secrets::delete_all();
+            crate::desktop::jump::forget();
+            crate::desktop::toast::forget();
         }
         crate::lock::remove();
         let _ = std::fs::remove_file(&path);

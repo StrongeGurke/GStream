@@ -263,7 +263,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &Playback, rect: Rect) {
         .rect_filled(r, 18.0, Color32::from_black_alpha(222));
     let p = ui.painter().with_clip_rect(r);
     let draw = |x: f32, y: f32, label: &str, value: &str, color: Color32| {
-        line(&p, pos2(x, y), label, regular(12.0), theme::muted(), 124.0);
+        line(&p, pos2(x, y), label, regular(12.0), theme::muted(), 150.0);
         line(
             &p,
             pos2(x + 130.0, y),
