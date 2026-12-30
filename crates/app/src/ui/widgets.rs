@@ -964,6 +964,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     ) {
         return;
     }
+    super::taste::item_menu(ui, cx, item);
     if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, tr("Edit playlist…")) {
         cx.act(Action::Dialog(Dialog::EditPlaylist(item.clone())));
     }

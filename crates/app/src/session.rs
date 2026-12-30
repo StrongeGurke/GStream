@@ -33,6 +33,7 @@ enum View {
     Stats(Box<Stats>),
     NowPlaying(NowPlaying),
     Find(Box<Find>),
+    Explore(Box<crate::ui::explore::Explore>),
 }
 
 struct Page {
@@ -71,6 +72,7 @@ pub struct Session {
     resolving: Load<(Queue, How)>,
     edits: Vec<Load<()>>,
     pub services: crate::services::Services,
+    catalogue: crate::discover::Catalogue,
 }
 
 /// Shared services, borrowed per call.
@@ -116,6 +118,7 @@ impl Session {
             resolving: Load::Idle,
             edits: Vec::new(),
             services: Default::default(),
+            catalogue: Default::default(),
         };
         s.go(Route::Home);
         s
@@ -127,7 +130,12 @@ impl Session {
         // The check belongs into settings that may be open already.
         if matches!(
             route,
-            Route::Analyzer | Route::Tor | Route::Discord | Route::Updates | Route::Requests
+            Route::Analyzer
+                | Route::Tor
+                | Route::Discord
+                | Route::Updates
+                | Route::Requests
+                | Route::Discovery
         ) && self
             .pages
             .last()
@@ -141,6 +149,7 @@ impl Session {
             matches!(
                 (&route, &p.view),
                 (Route::Search, View::Search(_))
+                    | (Route::Explore, View::Explore(_))
                     | (Route::Settings, View::Settings(_))
                     | (Route::Stats, View::Stats(_))
                     | (Route::NowPlaying, View::NowPlaying(_))
@@ -274,6 +283,18 @@ impl Session {
                 String::new(),
                 false,
             ),
+            Route::Discovery => (
+                View::Settings(Box::new(Settings::discovery())),
+                tr("Settings").into(),
+                String::new(),
+                false,
+            ),
+            Route::Explore => (
+                View::Explore(Box::default()),
+                tr("Discover").into(),
+                tab,
+                false,
+            ),
             Route::NowPlaying => (
                 View::NowPlaying(NowPlaying::default()),
                 tr("Now playing").into(),
@@ -352,6 +373,7 @@ impl Session {
             }
             Some(View::Stats(_)) => tr("These numbers are worked out on this PC."),
             Some(View::NowPlaying(_)) => tr("The equalizer is here for music."),
+            Some(View::Explore(_)) => tr("A right click on a title tells GStream what you like."),
             Some(View::Find(_)) => tr("Some titles need a moment before they can be played."),
             None => "",
         }
@@ -396,6 +418,7 @@ impl Session {
             epoch: self.epoch,
             updates: env.updates,
             services: &self.services,
+            catalogue: &self.catalogue,
             actions: env.actions,
         }
     }
@@ -407,6 +430,7 @@ impl Session {
         let now = ui.input(|i| i.time);
         self.services
             .tick(&self.client, env.rt, env.cfg, &self.me.id);
+        self.catalogue.tick(&self.client, env.rt, self.epoch);
         if self.shown != page.id {
             self.shown = page.id;
             // Deeper pages come from the right, going back reveals the previous one from the left.
@@ -451,6 +475,7 @@ impl Session {
             View::Stats(v) => v.show(&mut body, cx),
             View::NowPlaying(v) => v.show(&mut body, cx, pb),
             View::Find(v) => v.show(&mut body, cx),
+            View::Explore(v) => v.show(&mut body, cx),
         }
         self.pages.push(page);
     }

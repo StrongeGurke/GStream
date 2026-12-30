@@ -5,7 +5,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::discover::Seerr;
 use gstream_api::services::Presence;
 
-use super::settings::{row, switch};
+use super::settings::row;
 use super::widgets::{self as w, busy_pill, pill};
 use crate::cx::{Action, Cx};
 use crate::i18n::tr;
@@ -124,14 +124,6 @@ impl Page {
                 self.sign_in(ui, cx);
             }
         }
-        switch(
-            ui,
-            tr("Popular titles without Seerr"),
-            tr(
-                "Loads the lists of popular films and series from Stremio's public catalogue (cinemeta). It learns your IP address, nothing about you.",
-            ),
-            &mut cx.cfg.requests.popular,
-        );
     }
 
     fn sign_in(&mut self, ui: &mut Ui, cx: &mut Cx) {

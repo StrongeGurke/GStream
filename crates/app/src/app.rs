@@ -66,6 +66,8 @@ pub struct App {
     pb: Playback,
     island: Island,
     pet: crate::ui::pet::Companion,
+    /// When something was said about a title, for the offer to take it back.
+    said_at: Option<f64>,
     /// Pictures of the pets.
     shelf: crate::ui::sprite::Shelf,
     /// The screen that asks for the PIN, while locked.
@@ -181,6 +183,7 @@ impl App {
             gate: Gate::Login(Box::default()),
             island: Island::default(),
             pet: Default::default(),
+            said_at: None,
             shelf: Default::default(),
             locked: crate::lock::has_pin().then(Box::default),
             last_input: Instant::now(),
@@ -704,6 +707,34 @@ impl App {
                 }
                 Action::OpenUrl(_) => {}
                 Action::Changed(gone) => session.changed(gone.as_deref()),
+                Action::Say {
+                    about,
+                    genres,
+                    opinion,
+                } => {
+                    let key = self.cfg.account_key();
+                    self.cfg.discovery.change(&key, |f| match opinion {
+                        Some(o) => f.say(about, &genres, o),
+                        None => f.forget(&about),
+                    });
+                    self.said_at = Some(ctx.input(|i| i.time));
+                }
+                Action::HideGenre(genre, on) => {
+                    let key = self.cfg.account_key();
+                    self.cfg.discovery.change(&key, |f| {
+                        if on {
+                            f.hidden_genres.insert(genre);
+                        } else {
+                            f.hidden_genres.remove(&genre);
+                        }
+                    });
+                    self.said_at = Some(ctx.input(|i| i.time));
+                }
+                Action::Undo => {
+                    let key = self.cfg.account_key();
+                    self.cfg.discovery.undo(&key);
+                    self.said_at = None;
+                }
                 Action::ApplyPlayer => {
                     self.cfg.player.quality =
                         self.cfg.quality.unwrap_or_else(|| auto_quality(&self.gpus));
@@ -1159,6 +1190,7 @@ impl App {
         }
         if !covered && self.place != Place::Pip && self.dialog.is_none() {
             crate::ui::update::notice(&ctx, &mut cx);
+            crate::ui::taste::undo(&ctx, &mut cx, &mut self.said_at);
         }
         if let Some(d) = &mut self.dialog {
             match d.show(&ctx, &mut cx, &mut self.pb, &session.sync) {

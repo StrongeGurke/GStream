@@ -3,12 +3,15 @@ use std::time::Instant;
 
 use eframe::egui::{Id, RichText, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
-use gstream_api::discover::Title;
+use gstream_api::discover::{Seerr, Title};
 use gstream_api::models::{Item, Kind};
+use gstream_api::taste::Ident;
 
 use super::widgets::{Art, carousel, empty, failed, pill, spinner};
+use crate::beyond::{Allowed, Beyond, State};
 use crate::cx::{Cx, Route};
 use crate::finder::Finder;
+use crate::services::SeerrState;
 use crate::task::Load;
 use crate::theme::{self, MARGIN};
 
@@ -18,9 +21,13 @@ pub struct Search {
     finder: Finder,
     groups: [Vec<Item>; GROUPS.len()],
     genres: Load<Vec<Item>>,
-    /// What Seerr knows for this term, asked for when the library has nothing or on a click.
-    wanted: Option<String>,
-    outside: Load<Vec<Title>>,
+    beyond: Beyond,
+    /// Whether Seerr is signed in, and the session then.
+    seerr: Option<(bool, Option<Seerr>)>,
+    /// Titles of `beyond` that the rows above don't show already.
+    outside: Vec<Title>,
+    /// Versions of the titles and of the rows `outside` was made of.
+    made_of: (u64, u64),
 }
 
 const GROUPS: [(&str, &[Kind], Art); 11] = [
@@ -66,24 +73,10 @@ impl Search {
             self.idle(ui, cx);
             return;
         }
-        if self.wanted.as_deref().is_some_and(|w| w != query) {
-            (self.wanted, self.outside) = (None, Load::Idle);
-        }
-        self.outside.poll();
-        if self.groups.iter().all(Vec::is_empty) {
-            if self.finder.busy() {
+        self.look_beyond(ui, cx, query);
+        if self.groups.iter().all(Vec::is_empty) && self.outside.is_empty() {
+            if self.finder.busy() || self.beyond.busy() {
                 spinner(ui);
-            } else if !cx.cfg.requests.address(&cx.me.id).is_empty() {
-                // Nothing to stream: what can be asked for takes the page.
-                self.ask_seerr(cx, query);
-                ScrollArea::vertical()
-                    .id_salt("search-outside")
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        ui.add_space(theme::TOP + 6.0);
-                        self.requestable(ui, cx);
-                        super::widgets::page_end(ui);
-                    });
             } else {
                 empty(
                     ui,
@@ -94,6 +87,7 @@ impl Search {
                         &[("query", &query)],
                     ),
                 );
+                self.sources(ui, cx);
             }
             return;
         }
@@ -119,75 +113,80 @@ impl Search {
                         });
                     }
                 }
-                if !cx.cfg.requests.address(&cx.me.id).is_empty() && !self.finder.busy() {
-                    if self.wanted.is_none() {
-                        ui.horizontal(|ui| {
-                            ui.add_space(MARGIN);
-                            let text = tr("Not what you're looking for? Search Seerr");
-                            if pill(ui, icon::PLUS_CIRCLE, text, false).clicked() {
-                                self.ask_seerr(cx, query);
-                            }
-                        });
-                    } else {
-                        self.requestable(ui, cx);
-                    }
-                }
+                super::discover::row(ui, cx, tr("Beyond your library"), &self.outside, false);
+                self.sources(ui, cx);
                 super::widgets::page_end(ui);
             });
     }
 
-    fn ask_seerr(&mut self, cx: &Cx, query: &str) {
-        if self.wanted.as_deref() == Some(query) {
-            return;
+    fn look_beyond(&mut self, ui: &Ui, cx: &mut Cx, query: &str) {
+        let signed_in = cx
+            .services
+            .status()
+            .is_some_and(|s| s.seerr == SeerrState::SignedIn);
+        if self.seerr.as_ref().map(|(on, _)| *on) != Some(signed_in) {
+            // The sign-in is in the Credential Manager, which isn't asked in every frame.
+            let session = cx.cfg.requests.session(&cx.me.id).filter(|_| signed_in);
+            self.seerr = Some((signed_in, session));
         }
-        self.wanted = Some(query.to_owned());
-        self.outside = match cx.cfg.requests.session(&cx.me.id) {
-            Some(s) => {
-                let term = query.to_owned();
-                cx.rt.fetch(async move { s.search(&term).await })
-            }
-            None => Load::Failed(gstream_api::Error::Unauthorized),
+        let allowed = Allowed {
+            seerr: self.seerr.as_ref().and_then(|(_, s)| s.clone()),
+            catalogue: cx
+                .cfg
+                .discovery
+                .search_outside
+                .then(|| gstream_api::discover::CINEMETA.to_owned()),
         };
+        if let Some(wait) = self.beyond.update(cx.rt, query, allowed, Instant::now()) {
+            ui.ctx().request_repaint_after(wait);
+        }
+        cx.catalogue.want();
+        let made_of = (self.beyond.version, self.finder.version);
+        if self.made_of != made_of {
+            self.made_of = made_of;
+            let here: Vec<Ident> = self.groups[..2]
+                .iter()
+                .flatten()
+                .filter_map(Ident::of)
+                .collect();
+            self.outside.clone_from(&self.beyond.titles);
+            self.outside.retain(|t| {
+                let ident = Ident::from_title(t);
+                !here.iter().any(|h| h.same(&ident))
+            });
+        }
     }
 
-    /// Seerr's answers, without what the library shows already.
-    fn requestable(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        match &self.outside {
-            Load::Ready(found) => {
-                let here = |t: &&Title| {
-                    !self.groups[..2].iter().flatten().any(|i| {
-                        i.name.eq_ignore_ascii_case(&t.name) && i.production_year == t.year
-                    })
-                };
-                let rest: Vec<Title> = found.iter().filter(here).cloned().collect();
-                if rest.is_empty() {
-                    let text = tr("Seerr has nothing else for this.");
-                    ui.horizontal(|ui| {
-                        ui.add_space(MARGIN);
-                        ui.label(RichText::new(text).color(theme::muted()));
-                    });
-                }
-                super::discover::row(ui, cx, tr("Not there yet? Request it"), &rest, false);
-            }
-            Load::Failed(gstream_api::Error::Unauthorized) => {
-                ui.horizontal(|ui| {
-                    ui.add_space(MARGIN);
-                    let text = tr("Sign in to Seerr again");
-                    if pill(ui, icon::PLUG, text, false).clicked() {
-                        self.wanted = None;
-                        cx.go(Route::Requests);
-                    }
-                });
-            }
-            Load::Failed(e) => {
-                let text = crate::i18n::error(e);
-                ui.horizontal(|ui| {
-                    ui.add_space(MARGIN);
-                    ui.label(RichText::new(text).color(theme::amber()));
-                });
-            }
-            _ => spinner(ui),
+    /// Who was asked besides the server, and what became of it.
+    fn sources(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let sources = self.beyond.sources();
+        if sources.is_empty() {
+            return;
         }
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(MARGIN);
+            ui.label(RichText::new(tr("Also asked:")).color(theme::muted()));
+            let mut failed = false;
+            for (name, state) in sources {
+                let (text, color) = match state {
+                    State::Asking => (tr("searching…"), theme::muted()),
+                    State::Answered => (tr("answered"), theme::green()),
+                    State::SignedOut => (tr("signed out"), theme::amber()),
+                    State::Failed => (tr("doesn't answer"), theme::amber()),
+                };
+                ui.label(RichText::new(format!("{} · {text}", tr(name))).color(color));
+                failed |= state == State::Failed;
+                if state == State::SignedOut
+                    && pill(ui, icon::PLUG, tr("Sign in to Seerr again"), false).clicked()
+                {
+                    cx.go(Route::Requests);
+                }
+            }
+            if failed && pill(ui, icon::ARROW_CLOCKWISE, tr("Try again"), false).clicked() {
+                self.beyond.retry(cx.rt);
+            }
+        });
+        ui.add_space(8.0);
     }
 
     /// Once per answer instead of once per frame.

@@ -509,6 +509,10 @@ impl Island {
                     {
                         cx.go(Route::Search);
                     }
+                    let explore = round(ui, icon::COMPASS, tr("Discover"), 38.0, false);
+                    if explore.clicked() {
+                        cx.go(Route::Explore);
+                    }
                     if round(
                         ui,
                         icon::HEART,

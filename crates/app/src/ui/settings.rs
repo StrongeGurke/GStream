@@ -26,6 +26,7 @@ enum Section {
     Subtitles,
     Interface,
     Companion,
+    Discovery,
     Requests,
     Account,
     Privacy,
@@ -42,6 +43,7 @@ enum Section {
 pub struct Settings {
     section: Section,
     companion: super::studio::Page,
+    taste: super::taste::Page,
     requests: super::requests::Page,
     security: super::security::Page,
     optimizer: Optimizer,
@@ -92,6 +94,13 @@ impl Settings {
         }
     }
 
+    pub fn discovery() -> Self {
+        Self {
+            section: Section::Discovery,
+            ..Self::default()
+        }
+    }
+
     pub fn requests() -> Self {
         Self {
             section: Section::Requests,
@@ -120,6 +129,7 @@ impl Settings {
                 (Section::Subtitles, tr("Subtitles")),
                 (Section::Interface, tr("Interface")),
                 (Section::Companion, tr("Pet Studio")),
+                (Section::Discovery, tr("Discovery")),
                 (Section::Requests, tr("Requests")),
                 (Section::Account, tr("Account")),
                 (Section::Privacy, tr("Privacy")),
@@ -163,6 +173,7 @@ impl Settings {
                     Section::Subtitles => subtitles(ui, cx),
                     Section::Interface => interface(ui, cx),
                     Section::Companion => self.companion.show(ui, cx),
+                    Section::Discovery => self.taste.show(ui, cx),
                     Section::Requests => self.requests.show(ui, cx),
                     Section::Account => {
                         self.profile.show(ui, cx);
@@ -846,31 +857,6 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
             (tr("Huge"), 155),
         ],
     );
-    let home = &mut cx.cfg.home;
-    for (name, hint, on) in [
-        (
-            tr("Home: spotlight"),
-            tr("The large pictures at the top."),
-            &mut home.spotlight,
-        ),
-        (tr("Home: books and audiobooks"), "", &mut home.reading),
-        (tr("Home: next up"), "", &mut home.next_up),
-        (tr("Home: recommendations"), "", &mut home.recommendations),
-        (
-            tr("Home: popular and upcoming"),
-            tr("Titles from outside of your library, too."),
-            &mut home.discover,
-        ),
-        (
-            tr("Home: my list"),
-            tr("Your favorites."),
-            &mut home.my_list,
-        ),
-        (tr("Home: genres you like"), "", &mut home.genres),
-        (tr("Home: watch again"), "", &mut home.rewatch),
-    ] {
-        switch(ui, name, hint, on);
-    }
     switch(
         ui,
         tr("Reduce motion"),

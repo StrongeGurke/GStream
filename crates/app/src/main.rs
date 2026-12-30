@@ -4,12 +4,14 @@
 mod ai;
 mod analyzer;
 mod app;
+mod beyond;
 mod book;
 mod caps;
 mod config;
 mod cx;
 mod discord;
 mod discover;
+mod discovery;
 #[cfg(debug_assertions)]
 mod drive;
 mod finder;

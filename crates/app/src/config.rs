@@ -1,6 +1,7 @@
 //! Settings and known accounts, stored as JSON in `%APPDATA%\GStream`. Contains no secrets.
 
 use crate::discover::Requests;
+use crate::discovery::{Discovery, Home};
 use crate::i18n::Language;
 use crate::lock::Security;
 use std::collections::BTreeMap;
@@ -87,6 +88,7 @@ pub struct Config {
     pub setup: Option<u8>,
     pub reader: Reader,
     pub home: Home,
+    pub discovery: Discovery,
     pub requests: Requests,
     /// Hints about missing services that shouldn't come back.
     pub dismissed_hints: Vec<String>,
@@ -98,36 +100,6 @@ pub struct Config {
     pub slide: u32,
     /// Chosen order per library and tab.
     pub sorting: BTreeMap<String, (SortBy, bool)>,
-}
-
-/// What the home page shows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Home {
-    pub spotlight: bool,
-    pub reading: bool,
-    pub next_up: bool,
-    pub recommendations: bool,
-    /// Popular and upcoming titles from outside of the library.
-    pub discover: bool,
-    pub my_list: bool,
-    pub genres: bool,
-    pub rewatch: bool,
-}
-
-impl Default for Home {
-    fn default() -> Self {
-        Self {
-            spotlight: true,
-            reading: true,
-            next_up: true,
-            recommendations: true,
-            discover: true,
-            my_list: true,
-            genres: true,
-            rewatch: true,
-        }
-    }
 }
 
 /// How books and comics are shown.
@@ -209,6 +181,7 @@ impl Default for Config {
             setup: None,
             reader: Reader::default(),
             home: Home::default(),
+            discovery: Discovery::default(),
             requests: Requests::default(),
             dismissed_hints: Vec::new(),
             card_size: 100,
@@ -268,6 +241,7 @@ impl Config {
         cfg.ui_scale = cfg.ui_scale.clamp(0.7, 2.0);
         cfg.player.migrate();
         cfg.pet.repair();
+        cfg.home.repair();
         cfg.volume = cfg.volume.clamp(0.0, 150.0);
         cfg.active = cfg.active.filter(|i| *i < cfg.accounts.len());
         if cfg.device_id.is_empty() {
@@ -354,6 +328,8 @@ impl Config {
             presets: std::mem::take(&mut self.presets),
             language: self.language,
             theme: self.theme,
+            // What was said about titles is no setting.
+            discovery: std::mem::take(&mut self.discovery),
             // Must never go online directly just because of this.
             tor: self.tor.clone(),
             // A reset must not lower the protection.
@@ -388,12 +364,23 @@ impl Config {
         self.accounts.get(self.active?)
     }
 
+    /// Key of the signed-in account, empty without one.
+    pub fn account_key(&self) -> String {
+        self.account().map(Account::key).unwrap_or_default()
+    }
+
+    /// What this account said about titles.
+    pub fn feedback(&self) -> gstream_api::taste::Feedback {
+        self.discovery.of(&self.account_key())
+    }
+
     pub fn account_mut(&mut self) -> Option<&mut Account> {
         self.accounts.get_mut(self.active?)
     }
 
     pub fn forget(&mut self, key: &str) {
         self.accounts.retain(|a| a.key() != key);
+        self.discovery.forget(key);
         self.active = None;
     }
 }

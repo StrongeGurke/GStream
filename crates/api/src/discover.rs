@@ -39,6 +39,8 @@ pub struct Title {
     pub tmdb: Option<u64>,
     pub imdb: Option<String>,
     pub availability: Availability,
+    /// English names, as far as the source has them.
+    pub genres: Vec<String>,
 }
 
 /// The first four digits of "2024", "2024–2026" or "2024-05-01".
@@ -97,6 +99,14 @@ fn meta(v: &Value, series: bool) -> Option<Title> {
         tmdb: text(&v["moviedb_id"]).and_then(|t| t.parse().ok()),
         imdb: text(&v["id"]).filter(|i| i.starts_with("tt")),
         availability: Availability::Unknown,
+        genres: ["genres", "genre"]
+            .iter()
+            .find_map(|k| v[*k].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(text)
+            .take(8)
+            .collect(),
         name,
     })
 }
@@ -111,6 +121,21 @@ pub async fn popular(base: &str, series: bool) -> Result<Vec<Title>> {
         .metas
         .iter()
         .filter_map(|v| meta(v, series))
+        .collect())
+}
+
+/// Titles whose name matches, from the public catalogue. The term goes to its operator, so only
+/// for people who agreed to that.
+pub async fn search(base: &str, term: &str, series: bool) -> Result<Vec<Title>> {
+    let kind = if series { "series" } else { "movie" };
+    let url = format!("{base}/catalog/{kind}/top/search={}.json", encode(term));
+    let res = net::request(Method::GET, &url).send().await?;
+    let catalog: Catalog = decode(&read(res, MAX_LIST).await?)?;
+    Ok(catalog
+        .metas
+        .iter()
+        .filter_map(|v| meta(v, series))
+        .take(20)
         .collect())
 }
 
@@ -143,6 +168,40 @@ pub struct Seerr {
 struct Page {
     #[serde(default)]
     results: Vec<Value>,
+}
+
+/// TMDB's numbers for genres, which never change. Series have some of their own.
+fn genre(id: u64) -> Option<&'static str> {
+    Some(match id {
+        28 => "Action",
+        12 => "Adventure",
+        16 => "Animation",
+        35 => "Comedy",
+        80 => "Crime",
+        99 => "Documentary",
+        18 => "Drama",
+        10751 => "Family",
+        14 => "Fantasy",
+        36 => "History",
+        27 => "Horror",
+        10402 => "Music",
+        9648 => "Mystery",
+        10749 => "Romance",
+        878 => "Science Fiction",
+        10770 => "TV Movie",
+        53 => "Thriller",
+        10752 => "War",
+        37 => "Western",
+        10759 => "Action & Adventure",
+        10762 => "Kids",
+        10763 => "News",
+        10764 => "Reality",
+        10765 => "Sci-Fi & Fantasy",
+        10766 => "Soap",
+        10767 => "Talk",
+        10768 => "War & Politics",
+        _ => return None,
+    })
 }
 
 /// One entry of a Seerr list, `None` for people and whatever else isn't watchable.
@@ -184,8 +243,19 @@ fn entry(v: &Value, fallback: Option<bool>) -> Option<Title> {
             .filter(|r| *r > 0.0)
             .map(|r| r as f32),
         tmdb: v["id"].as_u64(),
-        imdb: None,
+        imdb: v["mediaInfo"]["imdbId"].as_str().map(str::to_owned),
         availability,
+        genres: v["genreIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| genre(id.as_u64()?))
+            .chain(
+                (v["genres"].as_array().into_iter().flatten()).filter_map(|g| g["name"].as_str()),
+            )
+            .take(8)
+            .map(str::to_owned)
+            .collect(),
         name,
     })
 }
@@ -328,6 +398,45 @@ impl Seerr {
             .await
     }
 
+    /// What was asked for lately, the newest first. Seerr's list only has numbers, so every title
+    /// takes one more request; `count` keeps that small.
+    pub async fn requested(&self, count: usize) -> Result<Vec<Title>> {
+        let path = format!("/request?take={count}&skip=0&sort=added&filter=all");
+        let res = self.request(Method::GET, &path).send().await?;
+        let page: Page = decode(&read(res, MAX_LIST).await?)?;
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut seen = std::collections::HashSet::new();
+        for (n, r) in page.results.iter().enumerate() {
+            let series = r["type"].as_str() == Some("tv") || r["media"]["mediaType"] == "tv";
+            let Some(id) = r["media"]["tmdbId"].as_u64() else {
+                continue;
+            };
+            // Declined ones aren't coming.
+            if r["status"].as_u64() == Some(3) || !seen.insert((series, id)) {
+                continue;
+            }
+            let seerr = self.clone();
+            tasks.spawn(async move { (n, seerr.title(id, series).await) });
+        }
+        let mut out = Vec::new();
+        while let Some(done) = tasks.join_next().await {
+            if let Ok((n, Ok(Some(t)))) = done {
+                out.push((n, t));
+            }
+        }
+        out.sort_by_key(|(n, _)| *n);
+        Ok(out.into_iter().map(|(_, t)| t).collect())
+    }
+
+    /// Everything about one title, its state included.
+    pub async fn title(&self, tmdb: u64, series: bool) -> Result<Option<Title>> {
+        let kind = if series { "tv" } else { "movie" };
+        let request = self.request(Method::GET, &format!("/{kind}/{tmdb}"));
+        let res = request.send().await?;
+        let v: Value = decode(&read(res, MAX_LIST).await?)?;
+        Ok(entry(&v, Some(series)))
+    }
+
     /// Asks for a movie, or all seasons of a series.
     pub async fn ask_for(&self, tmdb: u64, series: bool) -> Result<()> {
         let body = if series {
@@ -358,7 +467,7 @@ mod tests {
     async fn reads_the_popular_catalogue() {
         let (base, mut seen) = serve(
             "200 OK",
-            r#"{"metas":[{"id":"tt1","name":"A","releaseInfo":"2025–","imdbRating":"8.1","moviedb_id":7,"poster":"https://x/p"},{"id":"tt2","name":""}]}"#,
+            r#"{"metas":[{"id":"tt1","name":"A","genres":["Drama",7],"releaseInfo":"2025–","imdbRating":"8.1","moviedb_id":7,"poster":"https://x/p"},{"id":"tt2","name":""}]}"#,
         )
         .await;
         let got = popular(&base, true).await.unwrap();
@@ -367,11 +476,18 @@ mod tests {
             (got[0].year, got[0].tmdb, got[0].rating, got[0].series),
             (Some(2025), Some(7), Some(8.1), true)
         );
+        assert_eq!(got[0].genres, ["Drama", "7"]);
         assert!(
             seen.recv()
                 .await
                 .unwrap()
                 .contains("GET /catalog/series/top.json")
+        );
+        assert_eq!(search(&base, "a & b/c", false).await.unwrap().len(), 1);
+        let request = seen.recv().await.unwrap();
+        assert!(
+            request.contains("GET /catalog/movie/top/search=a%20%26%20b%2Fc.json"),
+            "{request}"
         );
     }
 
@@ -405,6 +521,8 @@ mod tests {
             "voteAverage",
             "moviedb_id",
             "mediaInfo",
+            "genres",
+            "genreIds",
         ];
         let mut seed = 7usize;
         for _ in 0..5_000 {
@@ -429,7 +547,7 @@ mod tests {
         let (base, mut seen) = serve(
             "200 OK",
             r#"{"results":[
-                {"id":1,"mediaType":"movie","title":"Film","releaseDate":"2024-02-01","posterPath":"/p.jpg","mediaInfo":{"status":5}},
+                {"id":1,"mediaType":"movie","title":"Film","releaseDate":"2024-02-01","posterPath":"/p.jpg","mediaInfo":{"status":5},"genreIds":[18,1,53]},
                 {"id":2,"mediaType":"tv","name":"Show","firstAirDate":"2023-01-01"},
                 {"id":3,"mediaType":"person","name":"Someone"}]}"#,
         )
@@ -438,6 +556,7 @@ mod tests {
         let got = seerr.search("two words").await.unwrap();
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].availability, Availability::Available);
+        assert_eq!(got[0].genres, ["Drama", "Thriller"]);
         assert!(got[0].poster.ends_with("/w342/p.jpg"));
         assert!(got[1].series);
         let request = seen.recv().await.unwrap();

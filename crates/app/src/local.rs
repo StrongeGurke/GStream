@@ -156,6 +156,10 @@ fn scrub(settings: &mut serde_json::Value) {
     if let Some(ai) = s.get_mut("ai").and_then(|a| a.as_object_mut()) {
         ai.retain(|k, _| matches!(k.as_str(), "enabled" | "kind" | "share_context"));
     }
+    // What somebody likes and hides is theirs, and its keys name the account.
+    if let Some(d) = s.get_mut("discovery").and_then(|d| d.as_object_mut()) {
+        d.remove("feedback");
+    }
     if let Some(discord) = s.get_mut("discord").and_then(|d| d.as_object_mut()) {
         for private in ["app", "template", "templates"] {
             discord.remove(private);
@@ -314,8 +318,17 @@ mod tests {
             .privacy
             .libraries
             .insert("hidden-library".into());
+        cfg.discovery.change("Mia@media.example.org", |f| {
+            f.hidden_genres.insert("Hidden genre".into());
+        });
         let text = exported_settings(&cfg);
-        for private in ["sk-secret", "ask.exe", "1234567890", "hidden-library"] {
+        for private in [
+            "Hidden genre",
+            "sk-secret",
+            "ask.exe",
+            "1234567890",
+            "hidden-library",
+        ] {
             assert!(!text.contains(private), "{private}");
         }
         assert!(text.contains("\"theme\""));
