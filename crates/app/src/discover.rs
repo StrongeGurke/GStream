@@ -24,6 +24,9 @@ pub struct Requests {
     pub owner: String,
     /// Popular titles from Stremio's public catalogue while there is no Seerr.
     pub popular: bool,
+    /// Accounts that said "not now" to connecting Seerr, or were asked in the setup.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub answered: std::collections::BTreeSet<String>,
 }
 
 impl Default for Requests {
@@ -32,6 +35,7 @@ impl Default for Requests {
             seerr: String::new(),
             owner: String::new(),
             popular: true,
+            answered: Default::default(),
         }
     }
 }
@@ -477,7 +481,7 @@ mod tests {
         let mine = Requests {
             seerr: "https://seerr.example".into(),
             owner: "me".into(),
-            popular: true,
+            ..Default::default()
         };
         assert_eq!(mine.address("me"), mine.seerr);
         assert_eq!(mine.address("somebody else"), "");

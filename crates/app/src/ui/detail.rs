@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::models::{Item, Kind, MediaSource};
+use gstream_api::taste::Ident;
 use gstream_api::{ItemQuery, SortBy, from_ticks};
 
 use super::home::{facts, scrim};
@@ -637,9 +638,13 @@ impl Detail {
         if round(ui, icon::HEART, tip, 42.0, data.is_favorite).clicked() {
             cx.act(Action::Favorite(item.clone(), !data.is_favorite));
         }
+        let about = Ident::of(item);
+        if let Some(about) = &about {
+            super::taste::thumbs(ui, cx, about, &item.genres, 42.0);
+        }
         let more = round(ui, icon::DOTS_THREE, tr("More options"), 42.0, false);
         motion::menu(&more).show(|ui| {
-            w::item_menu(ui, cx, item);
+            w::menu_of(ui, cx, item, about.is_some());
             let p = &cx.me.policy;
             if (p.is_administrator || p.enable_subtitle_management)
                 && matches!(item.kind, Kind::Movie | Kind::Episode)

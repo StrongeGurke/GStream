@@ -32,7 +32,11 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         return;
     };
     let server = cx.client.base();
-    let hints = status.hints(server, &cx.cfg.dismissed_hints);
+    let mut hints = status.hints(server, &cx.cfg.dismissed_hints);
+    if super::offer::due(cx.cfg, &cx.me.id, Some(status)).is_some() {
+        // Recommended on a card of its own already.
+        hints.retain(|h| !matches!(h, Hint::SeerrFound(_)));
+    }
     if hints.is_empty() {
         return;
     }

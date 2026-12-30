@@ -67,16 +67,71 @@ fn menu(ui: &mut Ui, cx: &mut Cx, about: &Ident, genres: &[String], offered: &[O
     });
 }
 
-pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
+/// The two that matter most as buttons of their own. One takes the other back, and the same click
+/// again takes back what was said.
+pub fn thumbs(ui: &mut Ui, cx: &mut Cx, about: &Ident, genres: &[String], size: f32) {
+    let said = cx.cfg.discovery.about(&cx.cfg.account_key(), about);
+    for (opinion, glyph, text) in &OPINIONS[..2] {
+        let on = said == Some(*opinion);
+        if w::round(ui, glyph, tr(text), size, on).clicked() {
+            cx.act(Action::Say {
+                about: about.clone(),
+                genres: genres.to_vec(),
+                opinion: (!on).then_some(*opinion),
+            });
+        }
+    }
+}
+
+/// The same two on a cover somebody points at, small and in the corner opposite to "play". Returns
+/// what a click on one of them says.
+#[allow(clippy::too_many_arguments)]
+pub fn hovered(
+    ui: &Ui,
+    p: &egui::Painter,
+    cx: &Cx,
+    about: &Ident,
+    item: &Item,
+    cover: egui::Rect,
+    show: f32,
+    clicked: bool,
+) -> Option<Action> {
+    let said = cx.cfg.discovery.about(&cx.cfg.account_key(), about);
+    let mut out = None;
+    for (n, (opinion, glyph, _)) in OPINIONS[..2].iter().enumerate() {
+        let on = said == Some(*opinion);
+        let at = cover.left_bottom() + vec2(24.0 + n as f32 * 34.0, -28.0);
+        let hit = egui::Rect::from_center_size(at, egui::Vec2::splat(32.0));
+        let over = ui.rect_contains_pointer(hit);
+        let back = if over {
+            theme::hover()
+        } else {
+            egui::Color32::from_black_alpha(150)
+        };
+        p.circle_filled(at, if over { 15.0 } else { 14.0 }, theme::alpha(back, show));
+        let color = if on { theme::accent() } else { theme::text() };
+        let font = super::symbol::font(glyph, 15.0, on);
+        super::symbol::paint(p, at, glyph, font, theme::alpha(color, show));
+        if over && clicked {
+            out = Some(Action::Say {
+                about: about.clone(),
+                genres: item.genres.clone(),
+                opinion: (!on).then_some(*opinion),
+            });
+        }
+    }
+    out
+}
+
+/// `thumbs` leaves out what has buttons beside the menu.
+pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item, thumbs: bool) {
     let Some(about) = Ident::of(item) else {
         return;
     };
-    let mut offered = vec![
-        Opinion::More,
-        Opinion::Less,
-        Opinion::NotInterested,
-        Opinion::Hidden,
-    ];
+    let mut offered = vec![Opinion::NotInterested, Opinion::Hidden];
+    if !thumbs {
+        offered.extend([Opinion::More, Opinion::Less]);
+    }
     // "Already watched" is "Mark as watched" here, which the server should know too.
     if cx.data_of(item).played || item.kind == Kind::Series {
         offered.push(Opinion::Ignore);

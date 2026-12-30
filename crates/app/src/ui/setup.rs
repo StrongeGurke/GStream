@@ -8,6 +8,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use gstream_api::Client;
 use gstream_api::models::User;
+use gstream_api::services::find_seerr;
 
 use super::dashboard::rise;
 use super::hardware::Optimizer;
@@ -19,20 +20,23 @@ use super::widgets::{self as w, pill};
 use crate::config::{Account, Config};
 use crate::hardware::Profile;
 use crate::secrets;
+use crate::services::{Link, SignIn};
 use crate::task::{Load, Rt};
 use crate::theme::{self, Spring, display, regular, semibold};
 
-const STEPS: [&str; 7] = [
+const STEPS: [&str; 8] = [
     mark("Welcome"),
     mark("Your server"),
     mark("Your hardware"),
     mark("Playback"),
     mark("Look & privacy"),
+    mark("Requests"),
     "Discord",
     mark("All set"),
 ];
 const SERVER: u8 = 1;
 const HARDWARE: u8 = 2;
+const REQUESTS: u8 = 5;
 const LAST: u8 = STEPS.len() as u8 - 1;
 
 pub struct Setup {
@@ -49,6 +53,11 @@ pub struct Setup {
     width: Spring,
     /// Adding an account although there is one.
     another: bool,
+    /// Looking for a Seerr beside the server, and for which one.
+    seerr: Load<Option<String>>,
+    beside: String,
+    link: Link,
+    address: String,
 }
 
 impl Default for Setup {
@@ -64,6 +73,10 @@ impl Default for Setup {
             forward: true,
             width: Spring::at(120.0),
             another: false,
+            seerr: Load::Idle,
+            beside: String::new(),
+            link: Link::default(),
+            address: String::new(),
         }
     }
 }
@@ -354,7 +367,17 @@ impl Setup {
                     );
                 });
             }
-            5 => {
+            REQUESTS => {
+                intro(
+                    ui,
+                    tr("Ask for what is missing"),
+                    tr(
+                        "Seerr takes requests for films and series your server doesn't have yet, and tells GStream what is on its way.",
+                    ),
+                );
+                rise(ui, t, 1, |ui| self.requests(ui, rt, cfg));
+            }
+            6 => {
                 intro(
                     ui,
                     tr("Show friends what you play?"),
@@ -372,6 +395,84 @@ impl Setup {
         self.login = Login::default();
         self.user = Load::Idle;
         *go = Some(SERVER + 1);
+    }
+
+    /// Finds the Seerr that belongs to the server and connects it with one click. Nothing here has
+    /// to be done to go on.
+    fn requests(&mut self, ui: &mut Ui, rt: &Rt, cfg: &mut Config) {
+        let Some((account, client)) = active(cfg) else {
+            let text = tr("Sign in to Jellyfin first.");
+            return w::wrapped(ui, text, regular(14.0), theme::muted());
+        };
+        let user = account.user_id.clone();
+        // Whoever saw this isn't asked again later.
+        let key = cfg.account_key();
+        cfg.requests.answered.insert(key);
+        self.link.poll(cfg, &user);
+        let address = cfg.requests.address(&user).to_owned();
+        if !address.is_empty() {
+            ui.horizontal(|ui| {
+                symbol::alone(ui, icon::CHECK_CIRCLE, theme::filled(24.0), theme::green());
+                ui.label(RichText::new(tr("Seerr is connected")).font(semibold(16.0)));
+            });
+            return w::wrapped(ui, &address, regular(13.5), theme::muted());
+        }
+        if self.seerr.is_idle() || self.beside != client.base() {
+            client.base().clone_into(&mut self.beside);
+            let server = self.beside.clone();
+            self.address.clear();
+            self.seerr = rt.fetch(async move { Ok(find_seerr(&server).await) });
+        }
+        if self.seerr.poll()
+            && let Load::Ready(Some(at)) = &self.seerr
+        {
+            self.address.clone_from(at);
+        }
+        let busy = self.link.busy().is_some();
+        let (title, text) = match &self.seerr {
+            Load::Ready(Some(at)) => (
+                tr("Recommended: connect Seerr with your Jellyfin account"),
+                tr_with(
+                    "Found at {address}. No password needed.",
+                    &[("address", at)],
+                ),
+            ),
+            Load::Ready(None) | Load::Failed(_) => (
+                tr("No Seerr was found beside your server"),
+                tr("If you have one, enter its address. Otherwise go on, this is optional.").into(),
+            ),
+            _ => {
+                ui.horizontal(|ui| {
+                    w::spinner_small(ui);
+                    ui.label(tr("Looking for Seerr beside your server…"));
+                });
+                return;
+            }
+        };
+        settings::row(ui, title, &text, |ui| {
+            let ready = !busy && !self.address.trim().is_empty();
+            ui.add_enabled_ui(ready, |ui| {
+                let label = if busy {
+                    tr("Connecting…")
+                } else {
+                    tr("Connect now")
+                };
+                if w::busy_pill(ui, icon::PLUG, label, true, busy).clicked() {
+                    self.link
+                        .start(rt, &client, &self.address, SignIn::Jellyfin);
+                }
+            });
+        });
+        if !matches!(self.seerr, Load::Ready(Some(_))) {
+            let width = ui.available_width();
+            let hint = "https://seerr.example.com";
+            w::input(ui, "setup-seerr", &mut self.address, hint, false, width);
+        }
+        if !self.link.error.is_empty() {
+            w::wrapped(ui, &self.link.error, regular(13.0), theme::amber());
+            let text = tr("A password works under Settings › Requests.");
+            w::wrapped(ui, text, regular(13.0), theme::muted());
+        }
     }
 
     fn languages(&mut self, ui: &mut Ui, rt: &Rt, cfg: &Config) {
@@ -478,6 +579,12 @@ fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
         .find(|(_, v)| *v == cfg.max_bitrate)
         .map_or(tr("Custom"), |(n, _)| n);
     let on = |b: bool| if b { tr("on") } else { tr("off") };
+    let user = cfg.account().map_or("", |a| a.user_id.as_str());
+    let seerr = if cfg.requests.address(user).is_empty() {
+        tr("Seerr isn't connected")
+    } else {
+        tr("Seerr is connected")
+    };
     let rows = [
         (tr("Account"), account, SERVER),
         (
@@ -507,7 +614,8 @@ fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
             ),
             4,
         ),
-        ("Discord", on(cfg.discord.enabled).to_owned(), 5),
+        (tr("Requests"), seerr.to_owned(), REQUESTS),
+        ("Discord", on(cfg.discord.enabled).to_owned(), 6),
     ];
     for (i, (title, value, step)) in rows.iter().enumerate() {
         rise(ui, t, i + 1, |ui| {

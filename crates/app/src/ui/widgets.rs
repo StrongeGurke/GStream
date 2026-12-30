@@ -9,6 +9,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use gstream_api::Error;
 use gstream_api::models::{Item, Kind, UserData};
+use gstream_api::taste::Ident;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -712,7 +713,32 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         motion::edge_glow(&p, image_rect, radius, t);
     }
     let mut play = false;
-    if playable(item.kind) && t > 0.0 {
+    // Gelato's entry for something that isn't out: there is nothing to play.
+    let soon = crate::discover::not_yet(item).is_some();
+    if soon {
+        let color = theme::text();
+        let label = layout(
+            &p,
+            tr("Not released yet"),
+            semibold(11.5),
+            color,
+            width - 24.0,
+            1,
+        );
+        let size = label.size() + vec2(12.0, 6.0);
+        let back = Rect::from_min_size(image_rect.left_top() + vec2(6.0, 6.0), size);
+        p.rect_filled(back, 9.0, Color32::from_black_alpha(215));
+        p.galley(back.min + vec2(6.0, 3.0), label, color);
+    }
+    let mut said = None;
+    if t > 0.0
+        && width >= 140.0
+        && matches!(item.kind, Kind::Movie | Kind::Series)
+        && let Some(about) = Ident::of(item)
+    {
+        said = super::taste::hovered(ui, &p, cx, &about, item, image_rect, t, r.clicked());
+    }
+    if playable(item.kind) && !soon && t > 0.0 {
         let c = pos2(image_rect.right() - 28.0, image_rect.bottom() - 28.0);
         let hit = Rect::from_center_size(c, Vec2::splat(40.0));
         let over = ui.rect_contains_pointer(hit);
@@ -760,6 +786,8 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
             from_start: false,
             shuffle: false,
         });
+    } else if let Some(say) = said {
+        cx.act(say);
     } else if r.clicked() {
         activate(cx, item);
     }
@@ -881,6 +909,11 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
 }
 
 pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
+    menu_of(ui, cx, item, false);
+}
+
+/// `thumbs` for a page that has buttons for "more" and "less like this".
+pub fn menu_of(ui: &mut Ui, cx: &mut Cx, item: &Item, thumbs: bool) {
     ui.set_width(250.0);
     ui.spacing_mut().item_spacing.y = 1.0;
     let data = cx.data_of(item);
@@ -998,7 +1031,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     ) {
         return;
     }
-    super::taste::item_menu(ui, cx, item);
+    super::taste::item_menu(ui, cx, item, thumbs);
     if item.kind == Kind::Playlist && entry(ui, icon::PENCIL_SIMPLE, tr("Edit playlist…")) {
         cx.act(Action::Dialog(Dialog::EditPlaylist(item.clone())));
     }

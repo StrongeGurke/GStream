@@ -1371,6 +1371,9 @@ impl App {
         }
         if !covered && self.place != Place::Pip && self.dialog.is_none() {
             crate::ui::update::notice(&ctx, &mut cx);
+            if session.is_home() && self.said_at.is_none() {
+                crate::ui::offer::show(&ctx, &mut cx);
+            }
             crate::ui::taste::undo(&ctx, &mut cx, &mut self.said_at);
         }
         if let Some(d) = &mut self.dialog {

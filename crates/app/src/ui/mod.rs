@@ -22,6 +22,7 @@ pub mod live;
 pub mod login;
 pub mod motion;
 pub mod now_playing;
+pub mod offer;
 pub mod onion;
 pub mod pet;
 pub mod poring;

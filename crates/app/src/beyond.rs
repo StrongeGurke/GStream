@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use gstream_api::Error;
 use gstream_api::discover::{self, Seerr, Title};
+use gstream_api::taste::plain;
 
 use crate::discover::merge;
 use crate::i18n::mark;
@@ -155,6 +156,8 @@ impl Beyond {
     fn sort(&mut self) {
         let lists = self.answers.iter().flatten().flatten().cloned();
         self.titles = merge(lists);
+        // The catalogue also answers with what only sounds a little like it.
+        self.titles.sort_by_key(|t| relevance(&t.name, &self.term));
         self.version += 1;
     }
 
@@ -215,6 +218,20 @@ impl Beyond {
         .into_iter()
         .filter_map(|(name, s, count)| Some((name, s?, count)))
         .collect()
+    }
+}
+
+/// 0 is exactly what was typed, 3 has nothing of it in its name, for example a translated title.
+fn relevance(name: &str, term: &str) -> u8 {
+    let (name, term) = (plain(name), plain(term));
+    if name == term {
+        0
+    } else if name.starts_with(&term) {
+        1
+    } else if term.split(' ').all(|w| name.contains(w)) {
+        2
+    } else {
+        3
     }
 }
 
@@ -342,6 +359,16 @@ mod tests {
         frames(&mut b, &rt, "dune", &all(&base), 300);
         // Only the one that failed was asked again.
         assert_eq!(seen.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn what_was_typed_comes_before_what_only_sounds_like_it() {
+        let mut names = ["Puss in Boots", "The Last Wish", "Wish Dragon", "Wish"];
+        names.sort_by_key(|n| relevance(n, "wish"));
+        assert_eq!(
+            names,
+            ["Wish", "Wish Dragon", "The Last Wish", "Puss in Boots"]
+        );
     }
 
     #[test]

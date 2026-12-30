@@ -439,6 +439,10 @@ impl Session {
         }
     }
 
+    pub fn is_home(&self) -> bool {
+        matches!(self.pages.last().map(|p| &p.view), Some(View::Home(_)))
+    }
+
     pub fn is_search(&self) -> bool {
         matches!(
             self.pages.last(),

@@ -484,6 +484,11 @@ impl Find {
                 wrapped_plain(ui, &self.title.overview, regular(14.0), color);
                 ui.add_space(18.0);
                 self.asking(ui, cx, release);
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    let about = Ident::from_title(&self.title);
+                    super::taste::thumbs(ui, cx, &about, &self.title.genres, 38.0);
+                });
                 self.maybe(ui, cx);
             });
         });
