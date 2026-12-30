@@ -254,25 +254,33 @@ impl Seerr {
         if let Ok(res) = net::request(Method::GET, &url).send().await {
             seerr.cookies = merge("", &res.headers_all(header::SET_COOKIE));
         }
-        let (path, body) = if user.contains('@') {
-            ("local", json!({ "email": user, "password": password }))
-        } else {
-            (
-                "jellyfin",
-                json!({ "username": user, "password": password }),
-            )
-        };
-        let res = seerr
-            .request(Method::POST, &format!("/auth/{path}"))
-            .json(&body)
-            .send()
-            .await?;
-        seerr.cookies = merge(&seerr.cookies, &res.headers_all(header::SET_COOKIE));
-        read(res, MAX_LIST).await?;
-        if !seerr.cookies.contains("connect.sid=") {
-            return Err(Error::Unauthorized);
+        let jellyfin = (
+            "jellyfin",
+            json!({ "username": user, "password": password }),
+        );
+        // A Jellyfin name can look like an e-mail address too, so both are tried then.
+        let mut ways = vec![jellyfin];
+        if user.contains('@') {
+            ways.insert(0, ("local", json!({ "email": user, "password": password })));
         }
-        Ok(seerr)
+        let mut refused = Error::Unauthorized;
+        for (path, body) in ways {
+            let res = seerr
+                .request(Method::POST, &format!("/auth/{path}"))
+                .json(&body)
+                .send()
+                .await?;
+            let cookies = merge(&seerr.cookies, &res.headers_all(header::SET_COOKIE));
+            match read(res, MAX_LIST).await {
+                Ok(_) if cookies.contains("connect.sid=") => {
+                    seerr.cookies = cookies;
+                    return Ok(seerr);
+                }
+                Ok(_) => refused = Error::Unauthorized,
+                Err(e) => refused = e,
+            }
+        }
+        Err(refused)
     }
 
     fn request(&self, method: Method, path: &str) -> net::Request {

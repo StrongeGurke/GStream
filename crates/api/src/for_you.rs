@@ -108,7 +108,7 @@ impl Client {
             self.list_of(best),
         );
         // One failed list leaves the others.
-        let again = again?;
+        let again = again.unwrap_or_default();
         let series = series.unwrap_or_default();
         let mine = mine.unwrap_or_default();
         let best = best.unwrap_or_default();
