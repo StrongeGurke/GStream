@@ -323,6 +323,10 @@ impl Island {
     }
 
     fn pick_mode(&mut self, toast: bool, errand: bool, place: &Place, audio: bool) -> Mode {
+        if place.video {
+            self.return_focus = false;
+            self.opened_by_key = false;
+        }
         if place.video || (self.panel == Some(Panel::Music) && !audio) {
             self.close();
         }
