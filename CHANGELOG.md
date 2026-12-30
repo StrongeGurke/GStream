@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.3.0
+
+**Motion that stays in one piece**
+- The ring around your picture travels with it instead of waiting at the destination. The bar under it stays back while the picture crosses it, and closing with the keyboard returns the focus to the picture
+- Titles, numbers and tabs of the libraries turn into each other without cut edges, also when you switch quickly. The covers below no longer float in as if the page had been loaded again
+- The highlight of the navigation never hides a word on its way, and buttons, chips and tabs give way under your finger and spring back
+
+**Loading**
+- Poring waits for one thing at a time: a short load no longer borrows the time of the one before, and it only pops when what you waited for has arrived, not when you leave the page
+
+**Your own rows on Home**
+- Filter a library, for example to unwatched anime, and choose **Keep on Home**. The view becomes a row of the home page that stays current. Up to 12 per account, removed under **Choose the rows**
+
+**Smaller things**
+- The player says at which time of day the film will be over, also at other speeds
+- A click outside of a menu of the island only closes it, and no longer opens what lies beneath
+- The title of the list of all libraries is translated
+
 ## 3.2.0
 
 **Films that aren't there yet**
