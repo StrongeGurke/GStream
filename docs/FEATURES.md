@@ -28,14 +28,20 @@ plugins that change the web interface, which no native client can run · deletin
 ## Themes, pet and reporting
 
 - **App lock and protection:** PIN, only encrypted connections, hidden from screen capture, sign-out and clean-up on exit.
-- **Themes:** AMOLED (default) and Nekora. Colors come from one palette in `theme.rs`.
-- **Pet:** cat, bunny, dog, fox or panda, drawn by the app with light and shade, no images. Customization, naps, dancing to music, reactions, shortcuts and status, all without
+- **Themes:** AMOLED (default), Nekora and Biscuit. Colors come from one palette in `theme.rs`.
+- **Pet:** each theme has its own (jellyfish, cat, puppy), or cat, bunny, dog, fox, panda or jellyfish, drawn by the app with light and shade, no images. Carried and thrown with physics. Customization, naps, dancing to music, reactions, shortcuts and status, all without
   network. Draws a few frames every few seconds while awake and none while asleep or with reduced motion.
 - **Assistant (optional, off):** a server with the OpenAI chat protocol (`/chat/completions`), on this PC or online over
   HTTPS, or an `.exe` that reads the question and prints the answer. One question at a time, no history, no control of the app.
   Keys are in the Windows Credential Manager, bound to the address. Tested with a stand-in model, not with a real service.
 - **Report a problem:** category, text and optional cleaned diagnostics, all shown first. Opens a GitHub issue form,
   Telegram, Signal or a mail; GStream sends nothing itself.
+
+## Streaming and requests
+
+- **Gelato** (server plugin): its search results and stand-ins appear like other titles, and GStream shows that sources are being looked for. Tested with the released plugin 0.26.33.0 and a stand-in addon, not with AIOStreams itself.
+- **Seerr:** sign in with the Jellyfin account or a local one, search, request films and whole series, trending and upcoming rows. Only the session cookie is kept, in the Windows Credential Manager. Tested with a stand-in, not with a real Seerr.
+- **Without Seerr** the popular rows come from Cinemeta, Stremio's public catalogue. Such titles are matched against your server, and requesting them needs Seerr.
 
 ## Watch together and Stupid Mode
 - What a group plays is only visible before joining to administrators and accounts that may control other users' sessions: the server tells nobody else.

@@ -17,6 +17,7 @@ use crate::resolve::{self, Queue};
 use crate::sync::Sync;
 use crate::task::{Load, Rt};
 use crate::theme;
+use crate::ui::discover::Find;
 use crate::ui::{
     detail::Detail, home::Home, island::Island, library::Library, live::Live,
     now_playing::NowPlaying, search::Search, settings::Settings, stats::Stats,
@@ -31,6 +32,7 @@ enum View {
     Settings(Box<Settings>),
     Stats(Box<Stats>),
     NowPlaying(NowPlaying),
+    Find(Box<Find>),
 }
 
 struct Page {
@@ -122,7 +124,7 @@ impl Session {
         // The check belongs into settings that may be open already.
         if matches!(
             route,
-            Route::Analyzer | Route::Tor | Route::Discord | Route::Updates
+            Route::Analyzer | Route::Tor | Route::Discord | Route::Updates | Route::Requests
         ) && self
             .pages
             .last()
@@ -254,6 +256,21 @@ impl Session {
                 String::new(),
                 false,
             ),
+            Route::Find { title, missing } => {
+                let name = title.name.clone();
+                (
+                    View::Find(Box::new(Find::new(title, missing))),
+                    name,
+                    tab,
+                    false,
+                )
+            }
+            Route::Requests => (
+                View::Settings(Box::new(Settings::requests())),
+                tr("Settings").into(),
+                String::new(),
+                false,
+            ),
             Route::NowPlaying => (
                 View::NowPlaying(NowPlaying::default()),
                 tr("Now playing").into(),
@@ -277,6 +294,18 @@ impl Session {
             tab,
             id: self.next_id,
         });
+    }
+
+    /// A title that was looked for is there: its page takes the place of the search.
+    pub fn found(&mut self, item: Item) {
+        if self
+            .pages
+            .last()
+            .is_some_and(|p| matches!(p.view, View::Find(_)))
+        {
+            self.pages.pop();
+            self.go(Route::Detail(item));
+        }
     }
 
     pub fn back(&mut self) {
@@ -320,6 +349,7 @@ impl Session {
             }
             Some(View::Stats(_)) => tr("These numbers are worked out on this PC."),
             Some(View::NowPlaying(_)) => tr("The equalizer is here for music."),
+            Some(View::Find(_)) => tr("Some titles need a moment before they can be played."),
             None => "",
         }
     }
@@ -413,6 +443,7 @@ impl Session {
             View::Settings(v) => v.show(&mut body, cx, pb.decoder.as_deref()),
             View::Stats(v) => v.show(&mut body, cx),
             View::NowPlaying(v) => v.show(&mut body, cx, pb),
+            View::Find(v) => v.show(&mut body, cx),
         }
         self.pages.push(page);
     }

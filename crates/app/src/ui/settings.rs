@@ -26,6 +26,7 @@ enum Section {
     Subtitles,
     Interface,
     Companion,
+    Requests,
     Account,
     Privacy,
     Security,
@@ -41,6 +42,7 @@ enum Section {
 pub struct Settings {
     section: Section,
     companion: super::pet::Page,
+    requests: super::requests::Page,
     security: super::security::Page,
     optimizer: Optimizer,
     analyzer: Analyzer,
@@ -90,6 +92,13 @@ impl Settings {
         }
     }
 
+    pub fn requests() -> Self {
+        Self {
+            section: Section::Requests,
+            ..Self::default()
+        }
+    }
+
     pub fn updates() -> Self {
         Self {
             section: Section::Updates,
@@ -111,6 +120,7 @@ impl Settings {
                 (Section::Subtitles, tr("Subtitles")),
                 (Section::Interface, tr("Interface")),
                 (Section::Companion, tr("Pet")),
+                (Section::Requests, tr("Requests")),
                 (Section::Account, tr("Account")),
                 (Section::Privacy, tr("Privacy")),
                 (Section::Security, tr("Security")),
@@ -153,6 +163,7 @@ impl Settings {
                     Section::Subtitles => subtitles(ui, cx),
                     Section::Interface => interface(ui, cx),
                     Section::Companion => self.companion.show(ui, cx),
+                    Section::Requests => self.requests.show(ui, cx),
                     Section::Account => {
                         self.profile.show(ui, cx);
                         account(ui, cx);
@@ -797,15 +808,21 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
     select(
         ui,
         tr("Theme"),
-        tr("AMOLED is true black. Nekora is pink, lavender and a little bit cat."),
+        tr(
+            "AMOLED is true black. Nekora is pink and a little bit cat, Biscuit is brown and a little bit dog.",
+        ),
         &mut cx.cfg.theme,
-        &[("AMOLED", Theme::Amoled), ("Nekora", Theme::Nekora)],
+        &[
+            ("AMOLED", Theme::Amoled),
+            ("Nekora", Theme::Nekora),
+            ("Biscuit", Theme::Biscuit),
+        ],
     );
-    if cx.cfg.theme == Theme::Nekora {
+    if cx.cfg.theme != Theme::Amoled {
         switch(
             ui,
-            tr("Cat effects"),
-            tr("Paws, hearts and ears. Paws fly up when you click, unless motion is reduced."),
+            tr("Theme effects"),
+            tr("Paws and ears. Paws fly up when you click, unless motion is reduced."),
             &mut cx.cfg.cat_effects,
         );
     }
@@ -838,9 +855,19 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
         ),
         (tr("Home: books and audiobooks"), "", &mut home.reading),
         (tr("Home: next up"), "", &mut home.next_up),
-        (tr("Home: libraries"), "", &mut home.libraries),
-        (tr("Home: latest additions"), "", &mut home.latest),
         (tr("Home: recommendations"), "", &mut home.recommendations),
+        (
+            tr("Home: popular and upcoming"),
+            tr("Titles from outside of your library, too."),
+            &mut home.discover,
+        ),
+        (
+            tr("Home: my list"),
+            tr("Your favorites."),
+            &mut home.my_list,
+        ),
+        (tr("Home: genres you like"), "", &mut home.genres),
+        (tr("Home: watch again"), "", &mut home.rewatch),
     ] {
         switch(ui, name, hint, on);
     }

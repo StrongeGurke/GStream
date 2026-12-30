@@ -3,12 +3,14 @@ use eframe::egui::{
     Color32, CursorIcon, Direction, Rect, ScrollArea, Sense, Shape, Ui, UiBuilder, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use gstream_api::Error;
+use gstream_api::discover::Title;
 use gstream_api::models::{Item, Kind, Recommendation, SyncGroup};
+use gstream_api::{Error, ForYou};
 
 use super::motion;
 use super::widgets::{Art, carousel, failed, layout, pill, runtime, shadowed, spinner};
 use crate::cx::{Action, Cx, Dialog, Route};
+use crate::discover::Shelves;
 use crate::task::Load;
 use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
@@ -22,7 +24,10 @@ pub struct Home {
     reading: Load<Vec<Item>>,
     /// SyncPlay groups that could be joined.
     groups: Load<Vec<SyncGroup>>,
-    latest: Vec<(Item, Load<Vec<Item>>)>,
+    for_you: Load<ForYou>,
+    shelves: Load<Shelves>,
+    /// What the outside lists were loaded with, to load them again after a change in settings.
+    source: Option<(String, bool)>,
     recommended: Load<Vec<Recommendation>>,
     // Shown until the refreshed lists arrive, so rows don't flicker.
     shown: (Vec<Item>, Vec<Item>, Vec<Item>),
@@ -57,23 +62,8 @@ impl Home {
                 .rt
                 .fetch(async move { c.recommendations().await.map(worthwhile) });
         }
-        self.latest = cx
-            .views
-            .iter()
-            .filter(|v| {
-                !matches!(
-                    v.collection_type.as_str(),
-                    "livetv" | "playlists" | "boxsets" | "folders"
-                )
-            })
-            .map(|v| {
-                let (c, id) = (cx.client.clone(), v.id.clone());
-                (
-                    v.clone(),
-                    cx.rt.fetch(async move { c.latest(&id, 20).await }),
-                )
-            })
-            .collect();
+        let c = cx.client.clone();
+        self.for_you = cx.rt.fetch(async move { c.for_you().await });
         self.refresh(cx);
     }
 
@@ -84,6 +74,21 @@ impl Home {
             self.refresh(cx);
         }
         self.epoch = Some(cx.epoch);
+        let rows = &cx.cfg.home;
+        let source = (
+            cx.cfg.requests.seerr.clone(),
+            cx.cfg.requests.popular && rows.discover,
+        );
+        if self.source.as_ref() != Some(&source) {
+            let (seerr, popular) = (
+                cx.cfg.requests.session().filter(|_| rows.discover),
+                source.1,
+            );
+            self.shelves = cx.rt.fetch(crate::discover::shelves(seerr, popular));
+            self.source = Some(source);
+        }
+        self.for_you.poll();
+        self.shelves.poll();
         self.spotlight.poll();
         if let Some(Ok(v)) = self.resume.take() {
             self.shown.0 = v;
@@ -96,9 +101,6 @@ impl Home {
         }
         self.recommended.poll();
         self.groups.poll();
-        for (_, l) in &mut self.latest {
-            l.poll();
-        }
         let error = match &self.spotlight {
             Load::Failed(e @ (Error::Unreachable | Error::Timeout)) => Some(e.clone()),
             _ => None,
@@ -138,36 +140,73 @@ impl Home {
                     if rows.next_up {
                         carousel(ui, cx, tr("Next up"), &self.shown.1, Art::Wide);
                     }
-                    if rows.libraries && !cx.views.is_empty() {
-                        carousel(ui, cx, tr("Libraries"), cx.views, Art::Wide);
-                    }
-                    for (view, items) in self.latest.iter().filter(|_| rows.latest) {
-                        if let Some(items) = items.ready() {
-                            let art = items.first().map_or(Art::Poster, |i| {
-                                if i.kind == Kind::Episode {
-                                    Art::Poster
-                                } else {
-                                    Art::of(i.kind)
-                                }
-                            });
-                            carousel(
-                                ui,
-                                cx,
-                                &tr_with("Latest in {name}", &[("name", &view.name)]),
-                                items,
-                                art,
-                            );
-                        }
-                    }
-                    let recommended = self.recommended.ready().filter(|_| rows.recommendations);
-                    for r in recommended.into_iter().flatten() {
-                        if let Some(title) = reason(r) {
-                            carousel(ui, cx, &title, &r.items, Art::Poster);
-                        }
-                    }
+                    self.suggestions(ui, cx, &rows);
                     super::widgets::page_end(ui);
                 });
         });
+    }
+
+    /// What to watch next: from the server's knowledge of the user, and from outside of the library.
+    fn suggestions(&self, ui: &mut Ui, cx: &mut Cx, rows: &crate::config::Home) {
+        let empty = ForYou::default();
+        let mine = self.for_you.ready().unwrap_or(&empty);
+        let shelves = self.shelves.ready();
+        let discover =
+            |ui: &mut Ui, cx: &mut Cx, title: &str, list: fn(&Shelves) -> &[Title], ranked| {
+                if let Some(s) = shelves.filter(|_| rows.discover) {
+                    super::discover::row(ui, cx, title, list(s), ranked);
+                }
+            };
+        let mut recommended = self
+            .recommended
+            .ready()
+            .filter(|_| rows.recommendations)
+            .into_iter()
+            .flatten()
+            .filter_map(|r| Some((reason(r)?, &r.items)));
+        let mut server = |ui: &mut Ui, cx: &mut Cx, count: usize| {
+            for (title, items) in recommended.by_ref().take(count) {
+                carousel(ui, cx, &title, items, Art::Poster);
+            }
+        };
+
+        if rows.recommendations {
+            carousel(ui, cx, tr("Recommended for you"), &mine.picks, Art::Poster);
+        }
+        discover(ui, cx, tr("Trending now"), |s| &s.top, true);
+        server(ui, cx, 1);
+        if rows.recommendations {
+            for (name, items) in &mine.because {
+                let title = tr_with("Because you watched {base}", &[("base", &name)]);
+                carousel(ui, cx, &title, items, Art::Poster);
+            }
+        }
+        discover(ui, cx, tr("Popular movies"), |s| &s.movies, false);
+        if rows.my_list {
+            carousel(ui, cx, tr("My list"), &mine.mine, Art::Poster);
+        }
+        server(ui, cx, 1);
+        discover(ui, cx, tr("Popular series"), |s| &s.series, false);
+        if rows.genres {
+            for (genre, items) in &mine.genres {
+                let title = tr_with("{genre} for you", &[("genre", &genre)]);
+                carousel(ui, cx, &title, items, Art::Poster);
+            }
+        }
+        server(ui, cx, usize::MAX);
+        if rows.recommendations {
+            carousel(
+                ui,
+                cx,
+                tr("Top rated you haven't seen"),
+                &mine.best,
+                Art::Poster,
+            );
+        }
+        discover(ui, cx, tr("Coming soon"), |s| &s.soon, false);
+        if rows.rewatch {
+            carousel(ui, cx, tr("Watch again"), &mine.again, Art::Poster);
+        }
     }
 
     /// Says that others are watching together, where nobody has to look for it.

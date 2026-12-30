@@ -7,7 +7,7 @@ use crate::client::{Client, Query};
 use crate::error::{Error, Result};
 use crate::models::*;
 
-const LIST_FIELDS: &str = "PrimaryImageAspectRatio,ChildCount";
+const LIST_FIELDS: &str = "PrimaryImageAspectRatio,ChildCount,ProviderIds";
 const DETAIL_KINDS: &str = "Primary,Backdrop,Thumb,Logo";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

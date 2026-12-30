@@ -329,6 +329,16 @@ impl Request {
 }
 
 impl Answer {
+    /// Every value of a header that may repeat.
+    pub fn headers_all(&self, name: header::HeaderName) -> Vec<String> {
+        self.inner
+            .headers()
+            .get_all(name)
+            .iter()
+            .filter_map(|v| v.to_str().ok().map(str::to_owned))
+            .collect()
+    }
+
     pub fn status(&self) -> StatusCode {
         self.inner.status()
     }

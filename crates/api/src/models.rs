@@ -57,6 +57,7 @@ dto! {
         artists: Vec<String>, artist_items: Vec<NamedId>, album_artists: Vec<NamedId>,
         people: Vec<Person>, media_sources: Vec<MediaSource>, media_streams: Vec<MediaStream>, chapters: Vec<Chapter>,
         trickplay: HashMap<String, HashMap<String, Trickplay>>, remote_trailers: Vec<Link>, external_urls: Vec<Link>,
+        provider_ids: HashMap<String, String>,
         channel_id: String, channel_name: String, channel_number: String, channel_primary_image_tag: String,
         start_date: String, episode_title: String, timer_id: String, series_timer_id: String,
         is_live: bool, is_series: bool, is_folder: bool, current_program: Option<Box<Item>>,

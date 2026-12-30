@@ -199,7 +199,7 @@ pub fn labels(i: &Item) -> (String, String) {
 
 // --- Buttons ---
 
-fn info(r: &Response, label: &str) {
+pub fn info(r: &Response, label: &str) {
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
 }
 

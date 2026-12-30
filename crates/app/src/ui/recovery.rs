@@ -16,6 +16,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
         return;
     };
     let playing = c.stream.source.id.clone();
+    let title = crate::discover::title_of(c.detail.ready().unwrap_or(&c.item));
     let versions: Vec<(String, String)> = c
         .versions()
         .iter()
@@ -79,6 +80,16 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, out: &mut Outcome) {
                     if pill(ui, icon::STACK, name, false).clicked() {
                         pb.try_again(cx.client, cx.cfg, Some(id.clone()));
                     }
+                }
+                if f.missing
+                    && let Some(title) = title.clone()
+                    && pill(ui, icon::PAPER_PLANE_TILT, tr("Request it"), false).clicked()
+                {
+                    out.close = true;
+                    cx.act(Action::Go(Route::Find {
+                        title,
+                        missing: true,
+                    }));
                 }
                 if pill(ui, icon::STETHOSCOPE, tr("Analyze server"), false).clicked() {
                     out.close = true;

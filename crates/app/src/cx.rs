@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use gstream_api::Client;
+use gstream_api::discover::Title;
 use gstream_api::models::{Item, User, UserData};
 
 use crate::config::Config;
@@ -40,6 +41,13 @@ pub enum Route {
     /// Settings, at the pet and its assistant.
     Companion,
     NowPlaying,
+    /// Looks for a title on the server; `missing` once it is known to have nothing to play.
+    Find {
+        title: Title,
+        missing: bool,
+    },
+    /// Settings, at Seerr.
+    Requests,
 }
 
 #[derive(Clone, Debug)]
@@ -80,6 +88,8 @@ pub enum Action {
     /// Open the search with this text.
     Search(String),
     Back,
+    /// The page that looked for a title found it, which takes its place.
+    Found(Box<Item>),
     Play {
         item: Item,
         from_start: bool,

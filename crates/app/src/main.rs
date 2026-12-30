@@ -9,6 +9,7 @@ mod caps;
 mod config;
 mod cx;
 mod discord;
+mod discover;
 #[cfg(debug_assertions)]
 mod drive;
 mod finder;

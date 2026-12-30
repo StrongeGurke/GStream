@@ -218,7 +218,7 @@ fn ask(client: &Client, rt: &Rt, term: &str, part: usize) -> Load<Vec<Item>> {
         search: term,
         kinds,
         limit: LIMITS[part],
-        fields: "PrimaryImageAspectRatio",
+        fields: "PrimaryImageAspectRatio,ProviderIds",
         count: false,
         ..Default::default()
     };

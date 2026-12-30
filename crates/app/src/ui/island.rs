@@ -355,7 +355,7 @@ impl Island {
             let cute = super::cute::on();
             let (fill, edge) = if cute {
                 let edge = theme::alpha(theme::accent(), 0.7);
-                (Color32::from_rgba_unmultiplied(34, 9, 26, 250), edge)
+                (theme::alpha(theme::bg(), 0.98), edge)
             } else {
                 let fill = Color32::from_rgba_unmultiplied(10, 10, 12, 250);
                 (fill, Color32::from_white_alpha(30))

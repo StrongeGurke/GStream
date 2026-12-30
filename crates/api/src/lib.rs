@@ -5,8 +5,10 @@ mod account;
 pub mod ai;
 mod check;
 mod client;
+pub mod discover;
 mod discovery;
 mod error;
+mod for_you;
 mod library;
 mod live;
 pub mod models;
@@ -22,6 +24,7 @@ pub use check::ServerSettings;
 pub use client::{Client, DeviceInfo, probe};
 pub use discovery::{Discovered, discover};
 pub use error::{Error, Result};
+pub use for_you::ForYou;
 pub use library::{CollectionInfo, CollectionOrder, ItemQuery, SortBy};
 pub use playback::{
     Capabilities, Conversion, Delivery, PlayMethod, PlaybackReport, PlaybackRequest, Refusal,

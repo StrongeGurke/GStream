@@ -15,6 +15,8 @@ pub enum Theme {
     Amoled,
     /// Plum black with pink and lavender.
     Nekora,
+    /// Warm browns and caramel, with a dog.
+    Biscuit,
 }
 
 #[derive(Debug)]
@@ -83,18 +85,39 @@ const NEKORA: Palette = Palette {
     round: 8,
 };
 
+const BISCUIT: Palette = Palette {
+    bg: rgb(27, 17, 10),
+    surface: rgb(44, 29, 18),
+    raised: rgb(63, 42, 27),
+    hover: rgb(86, 59, 37),
+    line: rgb(105, 74, 47),
+    text: rgb(255, 244, 230),
+    muted: rgb(232, 205, 172),
+    faint: rgb(172, 139, 106),
+    accent: rgb(240, 166, 84),
+    on_accent: rgb(43, 21, 3),
+    primary: [rgb(242, 170, 90), rgb(255, 206, 140)],
+    lilac: rgb(255, 224, 172),
+    red: rgb(255, 112, 98),
+    amber: rgb(255, 204, 104),
+    green: rgb(178, 216, 132),
+    round: 6,
+};
+
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
 fn palette() -> &'static Palette {
     match current() {
         Theme::Amoled => &AMOLED,
         Theme::Nekora => &NEKORA,
+        Theme::Biscuit => &BISCUIT,
     }
 }
 
 pub fn current() -> Theme {
     match CURRENT.load(Ordering::Relaxed) {
         1 => Theme::Nekora,
+        2 => Theme::Biscuit,
         _ => Theme::Amoled,
     }
 }
@@ -230,12 +253,12 @@ fn visuals() -> Visuals {
     v.faint_bg_color = surface();
     v.selection.bg_fill = match current() {
         Theme::Amoled => Color32::from_white_alpha(56),
-        Theme::Nekora => alpha(accent(), 0.4),
+        Theme::Nekora | Theme::Biscuit => alpha(accent(), 0.4),
     };
     v.selection.stroke = Stroke::new(1.0, text());
     v.hyperlink_color = match current() {
         Theme::Amoled => text(),
-        Theme::Nekora => lilac(),
+        Theme::Nekora | Theme::Biscuit => lilac(),
     };
     v.popup_shadow = egui::Shadow {
         offset: [0, 8],
@@ -331,7 +354,7 @@ mod tests {
             let (x, y) = (lum(a), lum(b));
             (x.max(y) + 0.05) / (x.min(y) + 0.05)
         };
-        for p in [&AMOLED, &NEKORA] {
+        for p in [&AMOLED, &NEKORA, &BISCUIT] {
             assert!(contrast(p.text, p.raised) > 7.0);
             assert!(contrast(p.muted, p.raised) > 4.5);
             assert!(contrast(p.on_accent, p.accent) > 4.5);

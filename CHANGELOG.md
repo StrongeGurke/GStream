@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.0
+
+**Home**
+- New rows: Recommended for you, Trending now as a top ten, Because you watched, rows for your favorite genres, popular films and series, top rated you haven't seen, coming soon and watch again
+- Rows also show titles your server doesn't have yet. With the [Gelato](https://github.com/lostb1t/Gelato) plugin they can be streamed, otherwise requested
+- The **Libraries** and **Latest** rows are gone. Libraries stay in the navigation at the top
+
+**Streaming and requests**
+- Search finds what Gelato offers. While sources are looked for, an animation says so
+- Nothing found? **Request it** through [Seerr](https://seerr.dev), connected under **Settings › Requests**
+- Without Seerr, popular titles come from Stremio's public catalogue. It can be turned off
+
+**Biscuit**
+- A third theme: warm brown, dog ears on the navigation, bones and tennis balls, and a puppy
+
+**Pets**
+- AMOLED has a new companion, Lumi the jellyfish. Each theme brings its own animal, or pick one yourself
+- Carried pets swing, stretch and trail their ears and tails. Throw them, they bounce
+- Double-click or scroll over them for a trick, stroke them, or shake them until they are dizzy
+
 ## 1.2.0
 
 **Subtitles**
