@@ -115,6 +115,8 @@ impl Filter {
             studio: self.studio.clone(),
             artist: self.artist.clone(),
             limit: CARDS,
+            // A row shows cards, not how many there would be.
+            count: false,
             ..ItemQuery::default()
         }
     }
@@ -188,6 +190,7 @@ mod tests {
         let back = Filter::of(&anime()).unwrap().query();
         let mut expected = anime();
         (expected.letter, expected.start, expected.limit) = (None, 0, CARDS);
+        expected.count = false;
         assert_eq!(format!("{back:?}"), format!("{expected:?}"));
     }
 
