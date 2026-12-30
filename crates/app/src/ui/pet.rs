@@ -63,7 +63,13 @@ pub struct Clock {
 }
 
 impl Clock {
-    pub fn tick(&mut self, real: f64, percent: u32) -> f64 {
+    /// `awake` is whether the window is in front: behind another one time stands still, however
+    /// many frames something else causes there.
+    pub fn tick(&mut self, real: f64, percent: u32, awake: bool) -> f64 {
+        if !awake {
+            (self.real, self.due) = (real, Some(0.0));
+            return self.now;
+        }
         let mut passed = (real - self.real).max(0.0);
         // Minimized or on another page there are no frames. It goes on where it was then.
         if let Some(due) = self.due
@@ -86,6 +92,14 @@ impl Clock {
             None => {}
         }
     }
+}
+
+/// The window is on the screen and the one somebody works with. Says nothing about the pointer.
+pub fn in_front(ctx: &Context) -> bool {
+    ctx.input(|i| {
+        let v = i.viewport();
+        v.focused != Some(false) && v.minimized != Some(true) && v.visible() != Some(false)
+    })
 }
 
 /// Notices the pointer going to and fro over the pet.
@@ -162,7 +176,10 @@ impl Companion {
         }
         self.who = who;
 
-        let now = self.clock.tick(ctx.input(|i| i.time), cfg.speed);
+        // Three different things: whether it may move at all (`still`), whether somebody can see it
+        // (`awake`), and the pointer, which only decides where it looks.
+        let awake = in_front(ctx);
+        let now = self.clock.tick(ctx.input(|i| i.time), cfg.speed, awake);
         let still = cx.cfg.reduce_motion || !cfg.animate;
         let scale = sprite::scale(ctx, cfg.size);
         let [left, top, right, bottom] = m.body;
@@ -186,7 +203,6 @@ impl Companion {
         let world = World {
             music: pb.is_audio() && !pb.state.paused,
             moving: !still,
-            aside: ctx.input(|i| i.viewport().focused) == Some(false),
             room: free.x / scale,
             look,
             company: if at < 0.5 { Side::Right } else { Side::Left },
@@ -255,6 +271,7 @@ impl Companion {
                 let (clip, frame) = self.brain.frame(now, &m, !still);
                 let place = Place {
                     mirrored: clip.mirrored,
+                    low: !still && self.brain.breath(now).0,
                     ..place
                 };
                 #[cfg(debug_assertions)]
@@ -308,7 +325,9 @@ impl Companion {
             if self.physics.moving() {
                 ctx.request_repaint();
             }
-            self.clock.ask(ctx, wait);
+            if awake {
+                self.clock.ask(ctx, wait);
+            }
         }
     }
 
@@ -689,28 +708,44 @@ mod tests {
     #[test]
     fn the_clock_goes_on_where_it_was_after_a_pause() {
         let (ctx, mut c) = (Context::default(), Clock::default());
-        c.tick(10.0, 100);
+        c.tick(10.0, 100, true);
         let start = c.now;
         c.ask(&ctx, Some(0.1));
         // Frames that come early or a little late count in full.
-        assert!((c.tick(10.05, 100) - start - 0.05).abs() < 1e-9);
+        assert!((c.tick(10.05, 100, true) - start - 0.05).abs() < 1e-9);
         c.ask(&ctx, Some(0.1));
-        assert!((c.tick(10.17, 100) - start - 0.17).abs() < 1e-9);
+        assert!((c.tick(10.17, 100, true) - start - 0.17).abs() < 1e-9);
         // Minimized for an hour.
         c.ask(&ctx, Some(0.1));
-        assert!((c.tick(3610.0, 100) - start - 0.27).abs() < 1e-9);
+        assert!((c.tick(3610.0, 100, true) - start - 0.27).abs() < 1e-9);
         // Nothing was due, so the whole time passed.
         c.ask(&ctx, None);
-        assert!((c.tick(3700.0, 100) - start - 90.27).abs() < 1e-9);
+        assert!((c.tick(3700.0, 100, true) - start - 90.27).abs() < 1e-9);
+    }
+
+    #[test]
+    fn behind_another_window_time_stands_still() {
+        let (ctx, mut c) = (Context::default(), Clock::default());
+        c.tick(10.0, 100, true);
+        let start = c.now;
+        c.ask(&ctx, Some(0.1));
+        // The pointer crosses the window, which draws it again and again.
+        for n in 1..200 {
+            assert_eq!(c.tick(10.0 + f64::from(n) * 0.016, 100, false), start);
+        }
+        // Back in front it goes on from there, without a jump.
+        assert_eq!(c.tick(60.0, 100, true), start);
+        c.ask(&ctx, Some(0.1));
+        assert!((c.tick(60.1, 100, true) - start - 0.1).abs() < 1e-9);
     }
 
     #[test]
     fn half_the_speed_asks_half_as_often() {
         let (ctx, mut c) = (Context::default(), Clock::default());
-        c.tick(1.0, 50);
+        c.tick(1.0, 50, true);
         let start = c.now;
         c.ask(&ctx, Some(0.1));
         assert_eq!(c.due, Some(0.2));
-        assert!((c.tick(1.2, 50) - start - 0.1).abs() < 1e-9);
+        assert!((c.tick(1.2, 50, true) - start - 0.1).abs() < 1e-9);
     }
 }

@@ -123,6 +123,8 @@ pub struct Place {
     /// Positive is flat and wide, negative long.
     pub squash: f32,
     pub opacity: f32,
+    /// Between two breaths: the upper body is one pixel lower.
+    pub low: bool,
 }
 
 impl Place {
@@ -135,6 +137,7 @@ impl Place {
             pivot: feet,
             squash: 0.0,
             opacity: 1.0,
+            low: false,
         }
     }
 }
@@ -161,6 +164,19 @@ fn corners(m: &Manifest, animation: usize, f: pack::Frame, at: Place) -> [Pos2; 
         let from = at.feet + v - at.pivot;
         at.pivot + vec2(from.x * cos - from.y * sin, from.x * sin + from.y * cos)
     })
+}
+
+/// The parts of a frame while it breathes out: everything above the belly moves down by one row,
+/// which hides the row below it. Whole pixels, so it stays as sharp as before.
+fn breathed(f: pack::Frame) -> [pack::Frame; 2] {
+    let cut = (f.size[1] * 3 / 5).clamp(2, f.size[1].max(2));
+    let (mut upper, mut lower) = (f, f);
+    upper.size[1] = cut - 1;
+    upper.offset[1] += 1;
+    lower.at[1] += cut;
+    lower.offset[1] += cut;
+    lower.size[1] = f.size[1].saturating_sub(cut);
+    [upper, lower]
 }
 
 /// Draws one frame. False while its pictures are still being read.
@@ -192,20 +208,28 @@ pub fn draw(
     }
     let [w, h] = texture.resolution();
     let uv = |x: u32, y: u32| pos2(x as f32 / w as f32, y as f32 / h as f32);
-    let (x, y) = (f.at[0], f.at[1]);
-    let (r, b) = (x + f.size[0], y + f.size[1]);
     let tint = Color32::WHITE.gamma_multiply(at.opacity);
     let mut mesh = Mesh::with_texture(texture.id());
-    let uvs = [uv(x, y), uv(r, y), uv(r, b), uv(x, b)];
-    for (pos, uv) in corners(m, animation, f, at).into_iter().zip(uvs) {
-        mesh.vertices.push(eframe::egui::epaint::Vertex {
-            pos,
-            uv,
-            color: tint,
-        });
+    let parts = if at.low && f.size[1] > 4 {
+        breathed(f).to_vec()
+    } else {
+        vec![f]
+    };
+    for f in parts {
+        let (x, y) = (f.at[0], f.at[1]);
+        let (r, b) = (x + f.size[0], y + f.size[1]);
+        let uvs = [uv(x, y), uv(r, y), uv(r, b), uv(x, b)];
+        let first = mesh.vertices.len() as u32;
+        for (pos, uv) in corners(m, animation, f, at).into_iter().zip(uvs) {
+            mesh.vertices.push(eframe::egui::epaint::Vertex {
+                pos,
+                uv,
+                color: tint,
+            });
+        }
+        mesh.add_triangle(first, first + 1, first + 2);
+        mesh.add_triangle(first, first + 2, first + 3);
     }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
     p.add(Shape::mesh(mesh));
     true
 }
@@ -240,6 +264,21 @@ mod tests {
                 assert!((on_screen - on_screen.round()).abs() < 1e-4 && on_screen >= 1.0);
             }
         }
+    }
+
+    #[test]
+    fn breathing_keeps_the_feet_and_leaves_no_gap() {
+        let f = pack::Frame {
+            at: [10, 20],
+            size: [30, 25],
+            offset: [3, 7],
+        };
+        let [upper, lower] = breathed(f);
+        // The last row of the upper part touches the lower one, whose end stays.
+        assert_eq!(upper.offset[1] + upper.size[1], lower.offset[1]);
+        assert_eq!(lower.offset[1] + lower.size[1], f.offset[1] + f.size[1]);
+        assert_eq!((upper.at, upper.offset[1]), (f.at, f.offset[1] + 1));
+        assert_eq!(lower.at[1] - f.at[1], lower.offset[1] - f.offset[1]);
     }
 
     /// Feet must not jump when one animation follows another.
