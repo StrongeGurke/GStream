@@ -41,6 +41,9 @@ pub struct Home {
     /// Version of the opinions and whether suggestions are personal.
     taste: Option<(u32, bool)>,
     shelves: Load<Shelves>,
+    /// What the user wants to see of the shelves and of the server's own rows.
+    outside: Shelves,
+    server: Vec<Recommendation>,
     loaded: Option<std::time::Instant>,
     /// What the outside lists were loaded with, to load them again after a change in settings.
     source: Option<(bool, bool, bool, String)>,
@@ -108,16 +111,15 @@ impl Home {
         for (_, list) in named.into_iter().flatten() {
             items(list);
         }
-        if let Load::Ready(rows) = &mut self.recommended {
-            for r in rows {
-                items(&mut r.items);
-            }
+        self.server = self.recommended.ready().cloned().unwrap_or_default();
+        for r in &mut self.server {
+            items(&mut r.items);
         }
-        if let Load::Ready(s) = &mut self.shelves {
-            // Requests stay: asking for something says enough.
-            for list in [&mut s.top, &mut s.movies, &mut s.series, &mut s.soon] {
-                list.retain(|t| said.allows_title(t));
-            }
+        self.outside = self.shelves.ready().cloned().unwrap_or_default();
+        let s = &mut self.outside;
+        // Requests stay: asking for something says enough.
+        for list in [&mut s.top, &mut s.movies, &mut s.series, &mut s.soon] {
+            list.retain(|t| said.allows_title(t));
         }
     }
 
@@ -245,16 +247,13 @@ impl Home {
     /// One row, or nothing at all if it is empty.
     fn row(&self, ui: &mut Ui, cx: &mut Cx, row: RowKind) {
         let mine = &self.mine;
-        let shelves = self.shelves.ready();
         let title = tr(row.name());
         let personal = cx.cfg.discovery.personal;
         if row.is_personal() && !personal {
             return;
         }
         let outside = |ui: &mut Ui, cx: &mut Cx, list: fn(&Shelves) -> &[Title], ranked| {
-            if let Some(s) = shelves {
-                super::discover::row(ui, cx, title, list(s), ranked);
-            }
+            super::discover::row(ui, cx, title, list(&self.outside), ranked);
         };
         let own = |ui: &mut Ui, cx: &mut Cx, items: &[Item]| {
             carousel(ui, cx, title, items, Art::Poster);
@@ -285,7 +284,7 @@ impl Home {
             RowKind::Best => own(ui, cx, &mine.best),
             RowKind::Again => own(ui, cx, &mine.again),
             RowKind::Server => {
-                for r in self.recommended.ready().into_iter().flatten() {
+                for r in &self.server {
                     if let Some(title) = reason(r) {
                         carousel(ui, cx, &title, &r.items, Art::Poster);
                     }

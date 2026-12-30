@@ -57,6 +57,8 @@ pub struct Config {
     /// Bits per second, `None` streams the original.
     pub max_bitrate: Option<i64>,
     pub allow_hevc: bool,
+    /// Which file plays when a title has several.
+    pub choosing: crate::source::Choosing,
     pub volume: f64,
     pub autoplay_next: bool,
     pub skip_intro: SkipMode,
@@ -96,6 +98,10 @@ pub struct Config {
     pub card_size: u32,
     /// Similar songs follow when the queue ends.
     pub keep_playing: bool,
+    /// The next song starts without a gap.
+    pub gapless: bool,
+    /// Seconds for which two songs sound at once, 0 for never.
+    pub crossfade: u32,
     /// Seconds per photo.
     pub slide: u32,
     /// Chosen order per library and tab.
@@ -156,6 +162,7 @@ impl Default for Config {
             quality: None,
             max_bitrate: None,
             allow_hevc: true,
+            choosing: Default::default(),
             volume: 100.0,
             autoplay_next: true,
             skip_intro: SkipMode::Button,
@@ -186,6 +193,8 @@ impl Default for Config {
             dismissed_hints: Vec::new(),
             card_size: 100,
             keep_playing: false,
+            gapless: true,
+            crossfade: 0,
             slide: 6,
             sorting: BTreeMap::new(),
         }

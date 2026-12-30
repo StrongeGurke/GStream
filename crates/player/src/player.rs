@@ -53,24 +53,52 @@ pub struct State {
     /// Codec of the video and what decodes it: an API like `d3d11va`, or `no` for the CPU.
     pub codec: String,
     pub decoder: String,
+    /// Bytes per second that arrive, and whether the buffer still has room for them.
+    pub download: f64,
+    pub filling: bool,
+    /// How often playback had to wait for data since the file was opened.
+    pub stalls: u32,
     /// Technical details, refreshed once per second while requested.
     pub stats: Vec<(&'static str, String)>,
 }
 
-/// mpv property and its label in the stats overlay.
-const STATS: [(&str, &str); 12] = [
-    ("video-format", "Video codec"),
-    ("video-params/w", "Width"),
-    ("video-params/h", "Height"),
-    ("container-fps", "Frame rate"),
-    ("video-params/pixelformat", "Pixel format"),
-    ("video-params/gamma", "Transfer"),
-    ("hwdec-current", "Decoder"),
-    ("current-vo", "Renderer"),
-    ("video-bitrate", "Video bitrate"),
-    ("frame-drop-count", "Dropped frames"),
-    ("audio-codec-name", "Audio codec"),
-    ("audio-out-params/channels", "Audio output"),
+/// Everything `State::stats` can hold, by mpv's names. A property the engine has no answer for
+/// right now stays away, which isn't the same as zero.
+const STATS: [&str; 34] = [
+    "video-format",
+    "video-codec-desc",
+    "width",
+    "height",
+    "video-out-params/dw",
+    "video-out-params/dh",
+    "container-fps",
+    "estimated-vf-fps",
+    "display-fps",
+    "video-params/pixelformat",
+    "video-params/hw-pixelformat",
+    "video-params/primaries",
+    "video-params/gamma",
+    "video-target-params/gamma",
+    "hwdec-current",
+    "current-vo",
+    "current-gpu-context",
+    "video-bitrate",
+    "frame-drop-count",
+    "decoder-frame-drop-count",
+    "vo-delayed-frame-count",
+    "audio-codec-name",
+    "audio-bitrate",
+    "audio-params/channel-count",
+    "audio-params/samplerate",
+    "audio-out-params/channel-count",
+    "audio-out-params/channels",
+    "audio-out-params/samplerate",
+    "audio-out-params/format",
+    "current-ao",
+    "demuxer-cache-duration",
+    "demuxer-cache-state/fw-bytes",
+    "cache-speed",
+    "file-format",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +134,10 @@ pub enum Event {
     Loaded,
     /// Playback goes on, but without a part of it.
     Trouble(Fault),
+    /// The file ended at `position`, and the one that was lined up plays now.
+    Advanced {
+        position: f64,
+    },
     Ended(EndReason),
 }
 
@@ -148,6 +180,8 @@ struct Shared {
     /// Filters as they should be, while the running ones only got commands. A seek builds them
     /// anew from the property and would forget those.
     filters: Mutex<Option<String>>,
+    /// Another file is lined up behind the one that plays.
+    lined_up: AtomicBool,
     /// Number of the newest subtitle choice per `Place`.
     choices: [AtomicU64; 2],
 }
@@ -260,6 +294,7 @@ impl Support {
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
             filters: Mutex::new(None),
+            lined_up: AtomicBool::new(false),
             choices: Default::default(),
         };
         for (k, v) in [
@@ -341,6 +376,7 @@ impl Player {
             quit: AtomicBool::new(false),
             want_stats: AtomicBool::new(false),
             filters: Mutex::default(),
+            lined_up: AtomicBool::new(false),
             choices: Default::default(),
         });
 
@@ -366,6 +402,9 @@ impl Player {
             ("cursor-autohide", "no"),
             ("idle", "yes"),
             ("keep-open", "no"),
+            // One song after the other on the same output, as long as their formats are alike.
+            ("gapless-audio", "weak"),
+            ("prefetch-playlist", "yes"),
             ("vo", "gpu-next,gpu,"),
             ("gpu-context", "d3d11,auto"),
             ("d3d11-exclusive-fs", "no"),
@@ -427,6 +466,8 @@ impl Player {
                 ("duration", ffi::FORMAT_DOUBLE),
                 ("demuxer-cache-time", ffi::FORMAT_DOUBLE),
                 ("volume", ffi::FORMAT_DOUBLE),
+                ("cache-speed", ffi::FORMAT_DOUBLE),
+                ("demuxer-cache-idle", ffi::FORMAT_FLAG),
                 ("speed", ffi::FORMAT_DOUBLE),
                 ("track-list", ffi::FORMAT_NONE),
                 ("video-format", ffi::FORMAT_STRING),
@@ -491,10 +532,27 @@ impl Player {
         self.select_second(None);
         self.set("speed", "1");
         self.set("sub-delay", "0");
+        self.set("secondary-sub-delay", "0");
         self.set("audio-delay", "0");
         self.set("pause", if r.paused { "yes" } else { "no" });
         let options = r.options();
+        self.shared.lined_up.store(false, Ordering::Release);
         self.command(&["loadfile", &r.url, "replace", "-1", &options]);
+    }
+
+    /// Lines up another file with the same sign-in. The engine opens it before the current one ends
+    /// and goes on without a gap, then `Event::Advanced` arrives. Replaces what was lined up.
+    pub fn append(&self, r: &LoadRequest) {
+        self.command(&["playlist-clear"]);
+        // The track that was picked belongs to the current file.
+        self.command(&["loadfile", &r.url, "append", "-1", "aid=auto"]);
+        self.shared.lined_up.store(true, Ordering::Release);
+    }
+
+    /// The current file ends like the last one again.
+    pub fn forget_next(&self) {
+        self.shared.lined_up.store(false, Ordering::Release);
+        self.command(&["playlist-clear"]);
     }
 
     pub fn stop(&self) {
@@ -525,6 +583,11 @@ impl Player {
     pub fn set_volume(&self, percent: f64) {
         self.shared.state().volume = percent;
         self.set("volume", &format!("{percent:.0}"));
+    }
+
+    /// For fades: finer than whole percents, and not what the user set.
+    pub fn set_exact_volume(&self, percent: f64) {
+        self.set("volume", &format!("{percent:.3}"));
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -780,7 +843,7 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
             stats_at = Some(Instant::now());
             let values = STATS
                 .iter()
-                .filter_map(|(p, label)| Some((*label, shared.get(p)?)))
+                .filter_map(|p| Some((*p, shared.get(p)?)))
                 .collect();
             shared.state().stats = values;
             wake();
@@ -789,7 +852,9 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
             ffi::EVENT_SHUTDOWN => break,
             ffi::EVENT_START_FILE => {
                 (hint, opened, bad_frames) = (None, false, 0);
-                shared.state().loaded = false;
+                let mut s = shared.state();
+                (s.loaded, s.stalls) = (false, 0);
+                drop(s);
             }
             ffi::EVENT_COMMAND_REPLY => {
                 let Some((place, choice)) = Place::of(ev.reply_userdata) else {
@@ -836,6 +901,12 @@ fn event_loop(shared: &Shared, tx: &Sender<Event>, wake: &dyn Fn()) {
             ffi::EVENT_END_FILE => {
                 // SAFETY: END_FILE events carry this struct.
                 let end = unsafe { &*(ev.data as *const ffi::RawEndFile) };
+                if end.reason == 0 && shared.lined_up.swap(false, Ordering::AcqRel) {
+                    let position = shared.state().position;
+                    let _ = tx.send(Event::Advanced { position });
+                    wake();
+                    continue;
+                }
                 let reason = match end.reason {
                     0 => EndReason::Finished,
                     4 => {
@@ -920,9 +991,16 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
         let v = unsafe { *(p.data as *const c_int) } != 0;
         match name {
             "pause" => s.paused = v,
-            "paused-for-cache" => s.buffering = v,
+            "paused-for-cache" => {
+                s.stalls += u32::from(v && s.loaded && !s.buffering);
+                s.buffering = v;
+            }
             "seeking" => s.seeking = v,
             "mute" => s.muted = v,
+            "demuxer-cache-idle" => {
+                s.filling = !v;
+                return false;
+            }
             _ => return false,
         }
         return true;
@@ -944,6 +1022,7 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
         "time-pos" if !s.seeking => s.position = v,
         "duration" => s.duration = v,
         "demuxer-cache-time" => s.cached_until = v,
+        "cache-speed" => s.download = v,
         "volume" => s.volume = v,
         "speed" => s.speed = v,
         _ => return false,

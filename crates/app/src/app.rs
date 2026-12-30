@@ -373,6 +373,7 @@ impl App {
                 };
                 self.cfg.remember(account);
                 self.pb.policy = me.policy.clone();
+                self.pb.know(&me.configuration);
                 let s = Session::new(client.clone(), me, views, &self.rt);
                 self.gate = Gate::In(Box::new(s));
                 self.pet.react(Mood::Greet);
@@ -772,7 +773,10 @@ impl App {
                     self.ask_login(None);
                 }
                 Action::Erase(kind) => self.erase(ctx, kind, &session.client),
-                Action::Configure(c) => session.configure(&self.rt, c),
+                Action::Configure(c) => {
+                    self.pb.know(&c);
+                    session.configure(&self.rt, c);
+                }
                 Action::Me(me) => {
                     self.pb.policy = me.policy.clone();
                     session.me = *me;

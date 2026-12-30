@@ -206,6 +206,22 @@ pub fn list(codecs: &[Codec]) -> String {
     }
 }
 
+/// Like `detect`, but looks again only after a while: screens come and go, cards rarely do. Also
+/// not for the UI thread.
+pub fn recent() -> Hardware {
+    use std::time::{Duration, Instant};
+    static LAST: std::sync::Mutex<Option<(Instant, Hardware)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    match &*last {
+        Some((at, hw)) if at.elapsed() < Duration::from_secs(600) => hw.clone(),
+        _ => {
+            let hw = detect();
+            *last = Some((Instant::now(), hw.clone()));
+            hw
+        }
+    }
+}
+
 /// Takes a few hundred milliseconds, never call it on the UI thread.
 pub fn detect() -> Hardware {
     let (cpu, threads, memory_gb, on_battery) = crate::system::machine();

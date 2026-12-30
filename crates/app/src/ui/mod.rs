@@ -3,6 +3,7 @@ pub mod collection;
 pub mod cute;
 pub mod dashboard;
 pub mod detail;
+pub mod diagnostics;
 pub mod dialogs;
 pub mod discord;
 pub mod discover;

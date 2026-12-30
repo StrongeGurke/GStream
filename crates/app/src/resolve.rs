@@ -28,11 +28,18 @@ pub async fn queue(client: Client, item: Item, from_start: bool) -> Result<Queue
         Kind::Episode if !item.series_id.is_empty() => {
             let episodes = client.episodes(&item.series_id, None).await?;
             match episodes.iter().position(|e| e.id == item.id) {
-                Some(index) => Queue {
-                    items: episodes,
-                    index,
-                    start: 0.0,
-                },
+                Some(index) => {
+                    let mut items = episodes;
+                    // A version that was picked on its page.
+                    if item.media_sources.len() == 1 {
+                        items[index].media_sources = item.media_sources;
+                    }
+                    Queue {
+                        items,
+                        index,
+                        start: 0.0,
+                    }
+                }
                 None => single(item),
             }
         }

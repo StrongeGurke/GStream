@@ -11,7 +11,8 @@ use super::video::qualities;
 use super::widgets::{self as w, chip, page_title, pill, toggle};
 use crate::config::{Config, SkipMode};
 use crate::cx::{Action, Cx, Dialog};
-use crate::i18n::{self, Language, mark, tr};
+use crate::i18n::{self, Language, mark, tr, tr_with};
+use crate::source::Sharpest;
 use crate::task::Load;
 use crate::theme::Theme;
 use crate::theme::{self, regular, semibold};
@@ -320,6 +321,36 @@ fn playback(ui: &mut Ui, cx: &mut Cx) {
             },
         );
     }
+    let choosing = &mut cfg.choosing;
+    switch(
+        ui,
+        tr("Choose the best version"),
+        tr(
+            "When a title has several files, GStream compares them with your screen, graphics card, languages and connection. The menu of the player says why, and you can always pick another one.",
+        ),
+        &mut choosing.automatic,
+    );
+    if choosing.automatic {
+        select(
+            ui,
+            tr("Sharpest picture"),
+            "",
+            &mut choosing.sharpest,
+            &[
+                (tr("Like the screen"), Sharpest::Screen),
+                (tr("As sharp as possible"), Sharpest::Any),
+                ("4K", Sharpest::Uhd),
+                ("1080p", Sharpest::FullHd),
+                ("720p", Sharpest::Hd),
+            ],
+        );
+        switch(
+            ui,
+            tr("Prefer small files"),
+            tr("Among versions that suit equally well. For slow or metered connections."),
+            &mut choosing.small,
+        );
+    }
     if converts {
         switch(
             ui,
@@ -514,6 +545,14 @@ pub const LANGUAGES: [(&str, &str); 25] = [
     (mark("Ukrainian"), "ukr"),
 ];
 
+/// The name of a language by any of its codes.
+pub fn language_name(code: &str) -> Option<&'static str> {
+    LANGUAGES[1..]
+        .iter()
+        .find(|(_, c)| crate::source::same_language(c, code))
+        .map(|(name, _)| tr(name))
+}
+
 /// A preference that lives in the user's Jellyfin profile. Returns the profile after a change.
 pub fn preference(
     ui: &mut Ui,
@@ -662,6 +701,43 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
         tr("Raises quiet dialogue and tames explosions. Not available with passthrough."),
         &mut cfg.player.normalize,
     );
+    switch(
+        ui,
+        tr("Songs without a gap"),
+        tr(
+            "The next song is opened early and follows directly, as on albums that were made for it.",
+        ),
+        &mut cfg.gapless,
+    );
+    if crate::playback::can_fade(cfg) {
+        row(
+            ui,
+            tr("Fade songs into each other"),
+            tr("Two songs sound at once for this long. Only music, never films or audiobooks."),
+            |ui| {
+                let mut seconds = cfg.crossfade as f32;
+                let most = crate::playback::LONGEST_FADE as f32;
+                let name = tr("Fade songs into each other");
+                w::slider(ui, name, &mut seconds, 0.0..=most, 1.0, |v| {
+                    if v < 0.5 {
+                        tr("Off").into()
+                    } else {
+                        tr_with("{n} s", &[("n", &format_args!("{v:.0}"))])
+                    }
+                });
+                cfg.crossfade = seconds.round() as u32;
+            },
+        );
+    } else {
+        row(
+            ui,
+            tr("Fade songs into each other"),
+            tr(
+                "Not with passthrough or exclusive mode: both need the output for one untouched stream.",
+            ),
+            |_| {},
+        );
+    }
     let summary = equalizer::summary(&cfg.player.equalizer, &cfg.presets);
     let mut open = false;
     row(

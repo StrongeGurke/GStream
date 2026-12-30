@@ -213,8 +213,9 @@ impl Explore {
                 all.retain(|t| said.allows_title(t));
                 all
             });
-            if let Load::Ready(items) = &mut self.items {
-                items.retain(|i| said.allows_item(i));
+            if !arrived {
+                // Also what was hidden before may be back, for example after an undo.
+                self.asked = None;
             }
         }
         if self.asked.as_ref() != Some(&self.wish) {

@@ -28,6 +28,7 @@ mod resolve;
 mod secrets;
 mod services;
 mod session;
+mod source;
 mod stupid;
 mod sync;
 mod system;
