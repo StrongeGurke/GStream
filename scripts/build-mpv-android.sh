@@ -163,7 +163,7 @@ EOF
     rm -rf "${OUT:?}/$abi"
     mkdir -p "$OUT/$abi"
     local lib
-    for lib in mpv avcodec avformat avutil avfilter swresample swscale; do
+    for lib in mpv avcodec avdevice avfilter avformat avutil swresample swscale; do
         cp -L "$prefix/lib/lib$lib.so" "$OUT/$abi/"
         "$TOOLS/llvm-strip" --strip-unneeded "$OUT/$abi/lib$lib.so"
     done
@@ -171,6 +171,16 @@ EOF
     if "$TOOLS/llvm-readelf" -d "$OUT/$abi"/*.so | grep -q 'libc++_shared'; then
         cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/libc++_shared.so" "$OUT/$abi/"
     fi
+    # What isn't in the APK must be in Android, or nothing plays.
+    local needed
+    needed=$("$TOOLS/llvm-readelf" -d "$OUT/$abi"/*.so | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | sort -u)
+    for lib in $needed; do
+        case $lib in
+            libc.so | libm.so | libdl.so | liblog.so | libz.so | libandroid.so | libEGL.so | \
+                libGLESv2.so | libGLESv3.so | libOpenSLES.so | libmediandk.so | libaaudio.so) ;;
+            *) [ -f "$OUT/$abi/$lib" ] || { echo "$abi: $lib is needed and missing" >&2; exit 1; } ;;
+        esac
+    done
     ls -l "$OUT/$abi"
 }
 

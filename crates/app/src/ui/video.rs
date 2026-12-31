@@ -23,6 +23,13 @@ pub use menus::sleep_choices;
 
 const HIDE_AFTER: f64 = 2.8;
 const QUEUE_HEIGHT: f32 = 380.0;
+/// Narrower than this, the controls take a second line.
+const NARROW: f32 = 600.0;
+
+/// How much higher everything above the controls has to be for it.
+fn second_line(rect: Rect) -> f32 {
+    if rect.width() < NARROW { 50.0 } else { 0.0 }
+}
 
 const QUALITIES: [(&str, Option<i64>); 9] = [
     (mark("Original"), None),
@@ -44,6 +51,8 @@ pub fn qualities() -> &'static [(&'static str, Option<i64>)] {
 pub struct VideoUi {
     active_at: f64,
     pointer: Option<egui::Pos2>,
+    /// The controls were there when the finger came down.
+    was_awake: bool,
     pub stats: bool,
     aspect: usize,
     sub_delay: f64,
@@ -130,9 +139,18 @@ impl VideoUi {
         let (item, loaded) = (current.item.clone(), current.loaded);
 
         let pointer = ui.input(|i| i.pointer.latest_pos());
+        // A finger shows the controls or hides them. Only then it can reach them, unlike a mouse,
+        // which brings them up on its way.
+        let touch = cfg!(target_os = "android");
+        if touch && ui.input(|i| i.pointer.any_pressed()) {
+            self.was_awake = self.awake(now, pb);
+        }
         if pointer != self.pointer {
             self.pointer = pointer;
-            self.active_at = now;
+            // Lifting the finger isn't a movement.
+            if pointer.is_some() || !touch {
+                self.active_at = now;
+            }
         }
         let surface = ui.interact(rect, ui.scope_id().with("surface"), Sense::click_and_drag());
         surface.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Video, true, tr("Video")));
@@ -141,6 +159,13 @@ impl VideoUi {
             out.pip = true;
         } else if surface.clicked() && Popup::is_any_open(ui.ctx()) {
             // Only closes the menu.
+        } else if surface.clicked() && loaded && touch {
+            // A quick tap is over within one frame, so nothing else may have noticed it.
+            self.active_at = if self.was_awake {
+                now - HIDE_AFTER
+            } else {
+                now
+            };
         } else if surface.clicked() && loaded {
             pb.set_paused(!pb.state.paused);
             self.active_at = now;
@@ -473,8 +498,11 @@ impl VideoUi {
             out.leave = true;
         }
 
+        // A phone held upright has no room for one line of buttons.
+        let narrow = rect.width() < NARROW;
+        let up = second_line(rect);
         let area = Rect::from_min_max(
-            pos2(rect.left() + MARGIN, rect.bottom() - 132.0 + slide),
+            pos2(rect.left() + MARGIN, rect.bottom() - 132.0 - up + slide),
             pos2(rect.right() - MARGIN, rect.bottom() - 18.0 + slide),
         );
         let (title, sub) = labels(item);
@@ -564,43 +592,14 @@ impl VideoUi {
                     pb.next(cx.client, cx.cfg);
                 }
             }
-            let quiet = pb.state.muted || pb.state.volume < 1.0;
-            let glyph = if quiet {
-                icon::SPEAKER_X
-            } else {
-                icon::SPEAKER_HIGH
-            };
-            if round(
-                ui,
-                glyph,
-                if quiet {
-                    tr("Unmute (M)")
-                } else {
-                    tr("Mute (M)")
-                },
-                40.0,
-                true,
-            )
-            .clicked()
-            {
-                pb.set_muted(!pb.state.muted);
-            }
-            let shown = if pb.state.muted {
-                0.0
-            } else {
-                pb.state.volume as f32 / 100.0
-            };
-            let v = bar(ui, 92.0, shown, 0.0, tr("Volume"));
-            if (v.response.dragged() || v.response.clicked())
-                && let Some(f) = v.pointer
-            {
-                pb.set_volume(cx.cfg, f64::from(f) * 100.0);
-            }
+            // Phones have buttons for the volume.
+            #[cfg(not(target_os = "android"))]
+            self.volume(ui, cx, pb);
             if pb.can_seek() {
                 ui.add_space(12.0);
                 let mut time = format!("{} / {}", clock(pb.state.position), clock(pb.duration()));
                 let live = pb.duration() <= 0.0;
-                if !live && !pb.state.paused {
+                if !live && !pb.state.paused && !narrow {
                     let left = (pb.duration() - pb.state.position).max(0.0) / pb.speed.max(0.1);
                     let at = ends_at(crate::system::time_of_day(), left);
                     time = format!("{time}  ·  {}", tr_with("Ends at {time}", &[("time", &at)]));
@@ -611,82 +610,135 @@ impl VideoUi {
                         .color(Color32::from_gray(215)),
                 );
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (glyph, tip) = if fullscreen {
-                    (icon::CORNERS_IN, tr("Exit full screen (F)"))
-                } else {
-                    (icon::CORNERS_OUT, tr("Full screen (F)"))
-                };
-                if round(ui, glyph, tip, 40.0, true).clicked() {
-                    out.fullscreen = Some(!fullscreen);
-                }
-                if round(
-                    ui,
-                    icon::PICTURE_IN_PICTURE,
-                    tr("Picture in picture (P)"),
-                    40.0,
-                    true,
-                )
-                .clicked()
-                {
-                    out.pip = true;
-                }
-                if round(
-                    ui,
-                    icon::USERS_THREE,
-                    tr("Watch together"),
-                    40.0,
-                    pb.group.is_some(),
-                )
-                .clicked()
-                {
-                    cx.act(Action::Dialog(Dialog::SyncPlay));
-                }
-                if pb.queue.len() > 1 {
-                    let r = round(ui, icon::QUEUE, tr("Queue"), 40.0, true);
-                    let opened = r.clicked();
-                    self.menu_open |= super::motion::menu(&r)
-                        .width(420.0)
-                        .show(|ui| {
-                            let entries = pb.queue.len() as f32 * 50.0 + 34.0;
-                            let most = QUEUE_HEIGHT.min(ui.ctx().content_rect().height() * 0.5);
-                            ui.set_height(entries.min(most));
-                            queue(ui, cx, pb, opened);
-                        })
-                        .is_some();
-                }
-                let r = round(
-                    ui,
-                    icon::SLIDERS_HORIZONTAL,
-                    tr("Playback settings"),
-                    40.0,
-                    true,
-                );
+            if !narrow {
+                self.tools(ui, cx, pb, fullscreen, out);
+            }
+        });
+        if narrow {
+            body.horizontal(|ui| self.tools(ui, cx, pb, fullscreen, out));
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn volume(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
+        let quiet = pb.state.muted || pb.state.volume < 1.0;
+        let glyph = if quiet {
+            icon::SPEAKER_X
+        } else {
+            icon::SPEAKER_HIGH
+        };
+        if round(
+            ui,
+            glyph,
+            if quiet {
+                tr("Unmute (M)")
+            } else {
+                tr("Mute (M)")
+            },
+            40.0,
+            true,
+        )
+        .clicked()
+        {
+            pb.set_muted(!pb.state.muted);
+        }
+        let shown = if pb.state.muted {
+            0.0
+        } else {
+            pb.state.volume as f32 / 100.0
+        };
+        let v = bar(ui, 92.0, shown, 0.0, tr("Volume"));
+        if (v.response.dragged() || v.response.clicked())
+            && let Some(f) = v.pointer
+        {
+            pb.set_volume(cx.cfg, f64::from(f) * 100.0);
+        }
+    }
+
+    /// Tracks, settings and what happens to the window, from the right.
+    fn tools(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        pb: &mut Playback,
+        fullscreen: bool,
+        out: &mut Outcome,
+    ) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (glyph, tip) = if fullscreen {
+                (icon::CORNERS_IN, tr("Exit full screen (F)"))
+            } else {
+                (icon::CORNERS_OUT, tr("Full screen (F)"))
+            };
+            if round(ui, glyph, tip, 40.0, true).clicked() {
+                out.fullscreen = Some(!fullscreen);
+            }
+            if round(
+                ui,
+                icon::PICTURE_IN_PICTURE,
+                tr("Picture in picture (P)"),
+                40.0,
+                true,
+            )
+            .clicked()
+            {
+                out.pip = true;
+            }
+            if round(
+                ui,
+                icon::USERS_THREE,
+                tr("Watch together"),
+                40.0,
+                pb.group.is_some(),
+            )
+            .clicked()
+            {
+                cx.act(Action::Dialog(Dialog::SyncPlay));
+            }
+            if pb.queue.len() > 1 {
+                let r = round(ui, icon::QUEUE, tr("Queue"), 40.0, true);
+                let opened = r.clicked();
                 self.menu_open |= super::motion::menu(&r)
-                    .width(280.0)
-                    .show(|ui| self.settings_menu(ui, cx, pb))
+                    .width(420.0)
+                    .show(|ui| {
+                        let entries = pb.queue.len() as f32 * 50.0 + 34.0;
+                        let most = QUEUE_HEIGHT.min(ui.ctx().content_rect().height() * 0.5);
+                        ui.set_height(entries.min(most));
+                        queue(ui, cx, pb, opened);
+                    })
                     .is_some();
-                let r = round(ui, icon::WAVEFORM, tr("Audio (A)"), 40.0, true);
-                self.menu_open |= super::motion::menu(&r)
-                    .width(280.0)
-                    .show(|ui| self.audio_menu(ui, cx, pb))
-                    .is_some();
-                let on = pb.current.as_ref().is_some_and(|c| c.sub.is_some());
-                let r = round(ui, icon::SUBTITLES, tr("Subtitles (C)"), 40.0, on);
-                // Stays open while searching.
-                let many = pb
-                    .current
-                    .as_ref()
-                    .is_some_and(|c| c.stream.source.streams("Subtitle").count() > w::LONG_LIST);
-                if r.clicked() {
-                    w::new_search(ui.ctx(), "subtitle-tracks");
-                }
-                let mut menu = super::motion::menu(&r).width(280.0);
-                if many {
-                    menu = menu.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                }
-                self.menu_open |= menu.show(|ui| self.sub_menu(ui, cx, pb)).is_some();
-            });
+            }
+            let r = round(
+                ui,
+                icon::SLIDERS_HORIZONTAL,
+                tr("Playback settings"),
+                40.0,
+                true,
+            );
+            self.menu_open |= super::motion::menu(&r)
+                .width(280.0)
+                .show(|ui| self.settings_menu(ui, cx, pb))
+                .is_some();
+            let r = round(ui, icon::WAVEFORM, tr("Audio (A)"), 40.0, true);
+            self.menu_open |= super::motion::menu(&r)
+                .width(280.0)
+                .show(|ui| self.audio_menu(ui, cx, pb))
+                .is_some();
+            let on = pb.current.as_ref().is_some_and(|c| c.sub.is_some());
+            let r = round(ui, icon::SUBTITLES, tr("Subtitles (C)"), 40.0, on);
+            // Stays open while searching.
+            let many = pb
+                .current
+                .as_ref()
+                .is_some_and(|c| c.stream.source.streams("Subtitle").count() > w::LONG_LIST);
+            if r.clicked() {
+                w::new_search(ui.ctx(), "subtitle-tracks");
+            }
+            let mut menu = super::motion::menu(&r).width(280.0);
+            if many {
+                menu = menu.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            }
+            self.menu_open |= menu.show(|ui| self.sub_menu(ui, cx, pb)).is_some();
         });
     }
 
@@ -747,7 +799,7 @@ impl VideoUi {
     fn prompts(&mut self, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
         let rect = ui.max_rect();
         // Always above the controls: moving the mouse shows them, and the button must not move away.
-        let bottom = rect.bottom() - 178.0;
+        let bottom = rect.bottom() - 178.0 - second_line(rect);
         let up_next = pb
             .upcoming()
             .filter(|_| {

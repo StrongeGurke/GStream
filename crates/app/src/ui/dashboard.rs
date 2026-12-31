@@ -243,7 +243,10 @@ impl Island {
                 let d = &cx.cfg.discord;
                 let on = d.enabled && !d.hush;
                 let status = super::discord::short(d);
-                if tile(ui, half, icon::DISCORD_LOGO, "Discord", status, on) {
+                // Android's Discord takes nothing from other apps.
+                if !cfg!(target_os = "android")
+                    && tile(ui, half, icon::DISCORD_LOGO, "Discord", status, on)
+                {
                     self.host(Dialog::Discord, true);
                 }
             });
