@@ -557,6 +557,7 @@ impl Playback {
                     self.player = Some(p);
                 }
                 Err(e) => {
+                    log::warn!("the player couldn't be started: {e}");
                     self.notices.push(Notice::Error(e.to_string()));
                     self.stop(client);
                     return;

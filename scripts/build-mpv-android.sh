@@ -163,7 +163,7 @@ EOF
     rm -rf "${OUT:?}/$abi"
     mkdir -p "$OUT/$abi"
     local lib
-    for lib in mpv avcodec avformat avutil avfilter swresample swscale; do
+    for lib in mpv avcodec avdevice avfilter avformat avutil swresample swscale; do
         cp -L "$prefix/lib/lib$lib.so" "$OUT/$abi/"
         "$TOOLS/llvm-strip" --strip-unneeded "$OUT/$abi/lib$lib.so"
     done
@@ -171,6 +171,14 @@ EOF
     if "$TOOLS/llvm-readelf" -d "$OUT/$abi"/*.so | grep -q 'libc++_shared'; then
         cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/libc++_shared.so" "$OUT/$abi/"
     fi
+    # Every library they need has to be one of these or part of Android: a missing one would only
+    # show when the first video is played.
+    local needed
+    for needed in $("$TOOLS/llvm-readelf" -d "$OUT/$abi"/*.so | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u); do
+        [ -f "$OUT/$abi/$needed" ] ||
+            [ -f "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/$API/$needed" ] ||
+            { echo "$abi: $needed is needed but neither packed nor part of Android" >&2; exit 1; }
+    done
     ls -l "$OUT/$abi"
 }
 

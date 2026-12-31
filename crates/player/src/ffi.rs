@@ -138,6 +138,7 @@ pub struct RenderApi {
     pub create: unsafe extern "C" fn(*mut *mut c_void, Ctx, *mut c_void) -> c_int,
     pub set_update_callback:
         unsafe extern "C" fn(*mut c_void, Option<unsafe extern "C" fn(*mut c_void)>, *mut c_void),
+    pub update: unsafe extern "C" fn(*mut c_void) -> u64,
     pub render: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
     pub free: unsafe extern "C" fn(*mut c_void),
 }
@@ -156,6 +157,7 @@ impl Api {
             Ok(RenderApi {
                 create: get!(b"mpv_render_context_create\0"),
                 set_update_callback: get!(b"mpv_render_context_set_update_callback\0"),
+                update: get!(b"mpv_render_context_update\0"),
                 render: get!(b"mpv_render_context_render\0"),
                 free: get!(b"mpv_render_context_free\0"),
             })

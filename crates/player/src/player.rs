@@ -1158,6 +1158,9 @@ mod platform {
                     ("osd-fonts-dir", "/system/fonts"),
                     ("sub-font", "Roboto"),
                     ("tls-verify", "yes"),
+                    // For still frames (paused) mpv copies from a texture of this format into the
+                    // app's. OpenGL ES refuses that from the floating point default: black.
+                    ("fbo-format", "rgb10_a2"),
                 ]
                 .map(|(k, v)| (k, v.to_owned())),
             );

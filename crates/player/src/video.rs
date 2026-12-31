@@ -19,6 +19,7 @@ const PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 const PARAM_OPENGL_FBO: c_int = 3;
 const PARAM_FLIP_Y: c_int = 4;
 const PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+const UPDATE_FRAME: u64 = 1;
 
 #[repr(C)]
 pub(crate) struct Param {
@@ -112,6 +113,15 @@ impl VideoOutput {
 
     fn inner(&self) -> MutexGuard<'_, Option<Inner>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether there is a picture to draw that wasn't drawn yet. Without one, what was drawn last
+    /// still stands and only has to be copied, which spares the GPU while the controls animate.
+    pub fn has_news(&self) -> bool {
+        self.inner()
+            .as_ref()
+            // SAFETY: live context.
+            .is_some_and(|i| unsafe { (i.api.update)(i.context) } & UPDATE_FRAME != 0)
     }
 
     /// Draws the current picture into the framebuffer `fbo` of the given size, upright. Changes the

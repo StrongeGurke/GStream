@@ -14,6 +14,8 @@ struct Target {
     fbo: glow::Framebuffer,
     texture: glow::Texture,
     size: (i32, i32),
+    /// Made just now, nothing drawn into it yet.
+    empty: bool,
 }
 
 /// One picture on screen at a time, so one framebuffer, sized to it.
@@ -32,6 +34,8 @@ pub fn shape(rect: Rect, video: VideoOutput) -> egui::Shape {
             let Some(t) = ensure(gl, &mut target, size) else {
                 return;
             };
+            // Asked every time, so that mpv is told about each of its updates.
+            let news = video.has_news() || t.empty;
             // mpv expects the state of a fresh context.
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
@@ -41,8 +45,13 @@ pub fn shape(rect: Rect, video: VideoOutput) -> egui::Shape {
             gl.use_program(None);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, None);
-            if !video.render(t.fbo.0.get(), size.0, size.1) {
-                return;
+            if news {
+                if !video.render(t.fbo.0.get(), size.0, size.1) {
+                    return;
+                }
+                if let Some(t) = target.as_mut() {
+                    t.empty = false;
+                }
             }
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(t.fbo));
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, painter.intermediate_fbo());
@@ -122,7 +131,12 @@ unsafe fn ensure(
             Some(texture),
             0,
         );
-        let t = Target { fbo, texture, size };
+        let t = Target {
+            fbo,
+            texture,
+            size,
+            empty: true,
+        };
         *target = Some(t);
         Some(t)
     }
