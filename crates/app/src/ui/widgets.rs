@@ -623,7 +623,10 @@ pub fn spin(p: &Painter, center: Pos2, radius: f32, color: Color32) {
 
 pub fn empty(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
-        ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0));
+        // It rises into place instead of jumping in where something else was expected.
+        let t = motion::entrance(ui.ctx(), egui::Id::unique(("empty", title)), 0.0);
+        ui.multiply_opacity(t);
+        ui.add_space((ui.available_height() * 0.28).clamp(24.0, 260.0) + 12.0 * (1.0 - t));
         if cute::on() {
             let (rect, _) = ui.allocate_exact_size(vec2(110.0, 84.0), Sense::hover());
             cute::face(ui.painter(), rect.center(), 80.0, theme::accent());
