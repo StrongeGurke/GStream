@@ -424,7 +424,13 @@ impl Home {
         scrim(&p, rect);
 
         let left = rect.left() + MARGIN;
-        let width = (rect.width() * 0.46).clamp(320.0, 640.0);
+        // A phone's width belongs to the text, and the dots go below the buttons there.
+        let narrow = rect.width() < 600.0;
+        let width = if narrow {
+            rect.width() - 2.0 * MARGIN
+        } else {
+            (rect.width() * 0.46).clamp(320.0, 640.0)
+        };
         let mut y = rect.bottom() - 40.0;
         // Bottom-up: buttons, overview, facts, title.
         let mut buttons = ui.new_child(
@@ -470,15 +476,18 @@ impl Home {
         }
         // Page dots.
         if items.len() > 1 {
-            let mut x = rect.right() - MARGIN - items.len() as f32 * 18.0;
+            let mut x = if narrow {
+                rect.center().x - items.len() as f32 * 9.0
+            } else {
+                rect.right() - MARGIN - items.len() as f32 * 18.0
+            };
+            let up = if narrow { 16.0 } else { 60.0 };
             for (i, item) in items.iter().enumerate() {
                 let on = ui
                     .ctx()
                     .animate_bool(ui.scope_id().with(("dot", i)), i == self.hero);
-                let dot = Rect::from_center_size(
-                    pos2(x, rect.bottom() - 60.0),
-                    vec2(8.0 + 14.0 * on, 8.0),
-                );
+                let dot =
+                    Rect::from_center_size(pos2(x, rect.bottom() - up), vec2(8.0 + 14.0 * on, 8.0));
                 p.rect_filled(dot, 4.0, Color32::from_white_alpha(80 + (175.0 * on) as u8));
                 let r = ui
                     .interact(

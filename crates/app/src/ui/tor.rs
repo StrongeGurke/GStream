@@ -314,7 +314,19 @@ pub fn corner(ctx: &egui::Context, mode: &mut TorMode) {
     let s = tor::status();
     Area::new(Id::unique("tor-corner"))
         .order(Order::Foreground)
-        .anchor(Align2::RIGHT_TOP, vec2(-18.0, 18.0))
+        .anchor(
+            // A phone's width is taken by the island at the top.
+            if ctx.content_rect().width() < 600.0 {
+                Align2::RIGHT_BOTTOM
+            } else {
+                Align2::RIGHT_TOP
+            },
+            if ctx.content_rect().width() < 600.0 {
+                vec2(-18.0, -84.0)
+            } else {
+                vec2(-18.0, 18.0)
+            },
+        )
         .show(ctx, |ui| {
             let p = ui.painter().clone();
             let text = format!("Tor  ·  {}", short(s));

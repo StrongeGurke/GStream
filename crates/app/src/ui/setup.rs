@@ -24,6 +24,18 @@ use crate::services::{Link, SignIn, refused};
 use crate::task::{Load, Rt};
 use crate::theme::{self, Spring, display, regular, semibold};
 
+/// Android's Discord takes no status from other apps, so there is no step for it.
+#[cfg(target_os = "android")]
+const STEPS: [&str; 7] = [
+    mark("Welcome"),
+    mark("Your server"),
+    mark("Your hardware"),
+    mark("Playback"),
+    mark("Look & privacy"),
+    mark("Requests"),
+    mark("All set"),
+];
+#[cfg(not(target_os = "android"))]
 const STEPS: [&str; 8] = [
     mark("Welcome"),
     mark("Your server"),
@@ -37,6 +49,12 @@ const STEPS: [&str; 8] = [
 const SERVER: u8 = 1;
 const HARDWARE: u8 = 2;
 const REQUESTS: u8 = 5;
+/// Past the last step where there is none.
+const DISCORD: u8 = if cfg!(target_os = "android") {
+    u8::MAX
+} else {
+    6
+};
 const LAST: u8 = STEPS.len() as u8 - 1;
 
 pub struct Setup {
@@ -363,6 +381,10 @@ impl Setup {
                     settings::stupid_mode(ui, cfg);
                 });
                 rise(ui, t, 2, |ui| {
+                    // Android: the store updates the app, and there is no lock screen card yet.
+                    if cfg!(target_os = "android") {
+                        return;
+                    }
                     let github = tr("Asks GitHub for the latest version number, once per start.");
                     switch(ui, tr("Check for updates"), github, &mut cfg.check_updates);
                     let titles =
@@ -385,7 +407,7 @@ impl Setup {
                 );
                 rise(ui, t, 1, |ui| self.requests(ui, rt, cfg));
             }
-            6 => {
+            DISCORD => {
                 intro(
                     ui,
                     tr("Show friends what you play?"),
@@ -622,8 +644,10 @@ fn summary(ui: &mut Ui, cfg: &Config, t: f32, go: &mut Option<u8>) {
             4,
         ),
         (tr("Requests"), seerr.to_owned(), REQUESTS),
-        ("Discord", on(cfg.discord.enabled).to_owned(), 6),
+        ("Discord", on(cfg.discord.enabled).to_owned(), DISCORD),
     ];
+    let discord = if cfg!(target_os = "android") { 0 } else { 1 };
+    let rows = &rows[..rows.len() - 1 + discord];
     for (i, (title, value, step)) in rows.iter().enumerate() {
         rise(ui, t, i + 1, |ui| {
             ui.push_id(i, |ui| {

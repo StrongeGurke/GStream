@@ -274,6 +274,9 @@ impl Settings {
     }
 }
 
+/// Narrower than this only happens on phones.
+const NARROW: f32 = 440.0;
+
 /// A labelled row with its control on the right.
 pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
     let frame = egui::Frame::NONE
@@ -283,7 +286,17 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
         .show(ui, |ui| {
             // Measured first, so that text of any length is centered next to its control.
             let width = ui.available_width();
-            let text_width = width * 0.62;
+            // On a phone, text takes what the control left last time, and a wide control goes
+            // below the text.
+            let id = ui.scope_id().with(("row", title));
+            let narrow = width < NARROW;
+            let taken = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(60.0);
+            let below = narrow && width - taken - 12.0 < NARROW / 2.5;
+            let text_width = match (narrow, below) {
+                (false, _) => width * 0.62,
+                (true, false) => width - taken - 12.0,
+                (true, true) => width,
+            };
             let measure = |text: &str, font| {
                 w::layout(
                     ui.painter(),
@@ -312,6 +325,10 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             }
             let size = egui::vec2(width, text.max(42.0));
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let second = below.then(|| {
+                ui.allocate_exact_size(egui::vec2(width, 42.0), egui::Sense::hover())
+                    .0
+            });
             let at = egui::pos2(rect.left(), rect.center().y - text / 2.0);
             let left = egui::Rect::from_min_size(at, egui::vec2(text_width, text));
             let mut labels = ui.new_child(egui::UiBuilder::new().max_rect(left));
@@ -320,9 +337,17 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             if !hint.is_empty() {
                 w::wrapped(&mut labels, hint, regular(12.5), theme::muted());
             }
-            let right = rect.with_min_x(left.right());
+            let right = second.unwrap_or_else(|| rect.with_min_x(left.right()));
             let center = egui::Layout::right_to_left(egui::Align::Center);
-            control(&mut ui.new_child(egui::UiBuilder::new().max_rect(right).layout(center)));
+            let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right).layout(center));
+            control(&mut side);
+            if narrow {
+                let used = side.min_rect().width();
+                if (used - taken).abs() > 0.5 {
+                    ui.data_mut(|d| d.insert_temp(id, used));
+                    ui.ctx().request_repaint();
+                }
+            }
         });
     mark_place(ui, title, frame.response.rect);
 }

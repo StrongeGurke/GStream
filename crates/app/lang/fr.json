@@ -1761,7 +1761,6 @@
  "After three episodes without any input, the next one starts paused.": "Après trois épisodes sans aucune action, le suivant démarre en pause.",
  "Same as Android": "Comme Android",
  "Your Jellyfin library, as it should feel on Android.": "Votre bibliothèque Jellyfin, comme elle devrait être sur Android.",
- "Show titles in Android": "Afficher les titres dans Android",
  "Your server lists devices by name. Off shows “Android” from the next start on.": "Votre serveur liste les appareils par leur nom. Désactivé, « Android » s’affiche dès le prochain démarrage.",
  "Android didn't keep the sign-in.": "Android n’a pas conservé la connexion.",
  "Stored encrypted with the Android Keystore for this address.": "Enregistré pour cette adresse, chiffré avec l’Android Keystore.",
@@ -1773,5 +1772,13 @@
  "GStream closes and Android finishes the removal.": "GStream se ferme et Android termine la suppression.",
  "Hardware decoding through MediaCodec for {list}.": "Décodage matériel via MediaCodec pour {list}.",
  "Automatic uses MediaCodec, the video hardware of the device, and falls back to the CPU for formats it can't decode.": "Automatique utilise MediaCodec, le matériel vidéo de l’appareil, et passe au processeur pour les formats qu’il ne sait pas décoder.",
- "This PDF is damaged or protected by a password.": "Ce PDF est endommagé ou protégé par un mot de passe."
+ "This PDF is damaged or protected by a password.": "Ce PDF est endommagé ou protégé par un mot de passe.",
+ "Made for this device": "Fait pour cet appareil",
+ "GStream asks Android which formats your device can decode and picks a profile.": "GStream demande à Android quels formats votre appareil sait décoder et choisit un profil.",
+ "Least power and memory. For older devices.": "Le moins d’énergie et de mémoire. Pour les appareils anciens.",
+ "Connect  ·  Optimize for this device  ·  Make it yours": "Connecter  ·  Optimiser pour cet appareil  ·  Personnaliser",
+ "Less movement, for comfort or on slow devices.": "Moins de mouvement, pour le confort ou les appareils lents.",
+ "Stored on this device": "Enregistré sur cet appareil",
+ "“Original” plays files untouched and decodes them on this device. Lower limits ask the server to convert.": "« Original » lit les fichiers tels quels et les décode sur cet appareil. Une limite plus basse demande au serveur de convertir.",
+ "This server doesn't convert video for your account, so everything plays untouched and is decoded on this device.": "Ce serveur ne convertit pas la vidéo pour votre compte : tout est lu tel quel et décodé sur cet appareil."
 }

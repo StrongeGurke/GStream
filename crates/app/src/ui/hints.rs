@@ -51,7 +51,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
                         wrapped(ui, text(hint), regular(13.5), theme::muted());
                     }
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let seerr = hints.iter().any(|h| *h != Hint::NoGelato);
                         if seerr && pill(ui, icon::PLUG, tr("Set up Seerr"), true).clicked() {
                             cx.go(Route::Requests);

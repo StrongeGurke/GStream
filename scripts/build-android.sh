@@ -15,7 +15,8 @@ kind=${1:-debug}
 [ $# -gt 0 ] && shift
 [ $# -gt 0 ] || set -- arm64-v8a
 case $kind in
-    debug) profile=() task=assembleDebug ;;
+    # Without debug info: it would make the library many times larger.
+    debug) profile=() task=assembleDebug; export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=true ;;
     release) profile=(--release) task=assembleRelease ;;
     *) echo "debug or release, not $kind" >&2; exit 1 ;;
 esac

@@ -102,7 +102,41 @@ pub fn in_language(n: usize, text: &str) -> &str {
 }
 
 /// Where a text speaks of Windows, and Android needs other words.
-const ON_ANDROID: [(&str, &str); 14] = [
+const ON_ANDROID: [(&str, &str); 21] = [
+    (mark("Made for this PC"), mark("Made for this device")),
+    (
+        mark("GStream asks your graphics driver which formats it can decode and picks a profile."),
+        mark("GStream asks Android which formats your device can decode and picks a profile."),
+    ),
+    (
+        mark("Least power and memory. For laptops and older PCs."),
+        mark("Least power and memory. For older devices."),
+    ),
+    (
+        mark("Connect  ·  Optimize for this PC  ·  Make it yours"),
+        mark("Connect  ·  Optimize for this device  ·  Make it yours"),
+    ),
+    (
+        mark("Less movement, for comfort or on slow PCs."),
+        mark("Less movement, for comfort or on slow devices."),
+    ),
+    (mark("Stored on this PC"), mark("Stored on this device")),
+    (
+        mark(
+            "“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert.",
+        ),
+        mark(
+            "“Original” plays files untouched and decodes them on this device. Lower limits ask the server to convert.",
+        ),
+    ),
+    (
+        mark(
+            "This server doesn't convert video for your account, so everything plays untouched and is decoded on this PC.",
+        ),
+        mark(
+            "This server doesn't convert video for your account, so everything plays untouched and is decoded on this device.",
+        ),
+    ),
     (
         mark(
             "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.",
@@ -116,10 +150,6 @@ const ON_ANDROID: [(&str, &str); 14] = [
     (
         mark("Your Jellyfin library, as it should feel on Windows."),
         mark("Your Jellyfin library, as it should feel on Android."),
-    ),
-    (
-        mark("Show titles in Windows"),
-        mark("Show titles in Android"),
     ),
     (
         mark("Your server lists devices by name. Off shows “Windows PC” from the next start on."),

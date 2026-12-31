@@ -134,6 +134,14 @@ fn run(
             rgba: i.into_raw(),
         });
     }
+    // For looking at the interface in other shapes, such as a phone's, without one.
+    #[cfg(all(debug_assertions, target_os = "linux"))]
+    if let Some((w, h)) = std::env::var("GSTREAM_SIZE").ok().and_then(|s| {
+        let (w, h) = s.split_once('x')?;
+        Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
+    }) {
+        viewport = viewport.with_inner_size([w, h]).with_min_inner_size([w, h]);
+    }
     options.viewport = viewport;
     options.centered = true;
     // The UI is composited above the native video surface, see docs/decisions/0001-stack.md.

@@ -208,7 +208,8 @@ impl Default for Config {
             start_fullscreen: false,
             taskbar_progress: true,
             desktop: Default::default(),
-            check_updates: true,
+            // On Android the store that installed the app updates it.
+            check_updates: cfg!(not(target_os = "android")),
             prepare_updates: false,
             artwork_mb: 400,
             show_titles: true,
