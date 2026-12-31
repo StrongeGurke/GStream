@@ -2,6 +2,8 @@
 //! and back when that page closes. Cards and pages say where their picture is, only this moves it,
 //! on a spring, so that going back half way turns it around where it is.
 
+use std::sync::Arc;
+
 use eframe::egui::{Context, CornerRadius, Id, LayerId, Order, Rect, lerp};
 use gstream_api::Client;
 
@@ -35,17 +37,18 @@ fn key() -> Id {
     Id::unique("cover-flight")
 }
 
-fn read(ctx: &Context) -> Option<Flight> {
+/// Shared, as every card asks in every frame: reading copies nothing.
+fn read(ctx: &Context) -> Option<Arc<Flight>> {
     ctx.data(|d| d.get_temp(key()))
 }
 
 fn write(ctx: &Context, flight: Option<Flight>) {
     ctx.data_mut(|d| match flight {
         Some(f) => {
-            d.insert_temp(key(), f);
+            d.insert_temp(key(), Arc::new(f));
         }
         None => {
-            d.remove::<Flight>(key());
+            d.remove::<Arc<Flight>>(key());
         }
     });
 }
@@ -78,7 +81,7 @@ pub fn in_flight(ctx: &Context) -> bool {
 /// The title page says where its picture belongs. While it is still on its way, how far it is:
 /// the page leaves the place empty then.
 pub fn page(ctx: &Context, place: Place) -> Option<f32> {
-    let mut f = read(ctx)?;
+    let mut f = Flight::clone(&*read(ctx)?);
     f.page = Some(place);
     f.page_frame = ctx.cumulative_frame_nr();
     let on_the_way = (!f.landed).then_some(f.at);
@@ -88,7 +91,7 @@ pub fn page(ctx: &Context, place: Place) -> Option<f32> {
 
 /// A card asks whether its picture is on the way back to it, and leaves it out then.
 pub fn card(ctx: &Context, rect: Rect, picture: &Picture) -> bool {
-    let Some(mut f) = read(ctx) else {
+    let Some(f) = read(ctx) else {
         return false;
     };
     let frame = ctx.cumulative_frame_nr();
@@ -101,6 +104,7 @@ pub fn card(ctx: &Context, rect: Rect, picture: &Picture) -> bool {
     {
         return false;
     }
+    let mut f = Flight::clone(&f);
     f.card.rect = rect;
     f.card_frame = frame;
     write(ctx, Some(f));
@@ -110,7 +114,7 @@ pub fn card(ctx: &Context, rect: Rect, picture: &Picture) -> bool {
 /// Draws the cover on its way, above the page and below the navigation. Once per frame, after the
 /// page.
 pub fn draw(ctx: &Context, images: &mut Images, client: &Client) {
-    let Some(mut f) = read(ctx) else {
+    let Some(mut f) = read(ctx).map(|f| Flight::clone(&f)) else {
         return;
     };
     let frame = ctx.cumulative_frame_nr();
