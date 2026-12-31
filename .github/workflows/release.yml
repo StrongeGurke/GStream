@@ -14,6 +14,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -26,6 +28,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check that tag, version and changelog match
         shell: bash
         run: |
@@ -65,9 +69,28 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  # What the program is built from, for the release and its attestation.
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: Cargo.lock
+          output-file: GStream.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: GStream.spdx.json
+          if-no-files-found: error
+
   # The only job that sees the signing key. It runs nothing of the repository.
   publish:
-    needs: [test, build]
+    needs: [test, build, sbom]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -79,6 +102,12 @@ jobs:
         with:
           sparse-checkout: assets
           persist-credentials: false
+      - name: Only release what is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          [ "$status" = behind ] || [ "$status" = identical ] || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
@@ -112,6 +141,10 @@ jobs:
           sha256sum -- "$setup" "$portable" GStream-setup-x64.exe > SHA256SUMS.txt
           openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
           test "$(stat -c %s SHA256SUMS.txt.sig)" = 64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: sbom
       # Says which workflow run made these files: gh attestation verify FILE --repo StrongeGurke/GStream
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -119,7 +152,15 @@ jobs:
             release/dist/*.exe
             release/dist/*.zip
             release/dist/SHA256SUMS.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            release/dist/*.exe
+            release/dist/*.zip
+          sbom-path: sbom/GStream.spdx.json
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/dist/* --repo "$GITHUB_REPOSITORY" --title "GStream ${GITHUB_REF_NAME#v}" --notes-file release/notes.md
+        run: |
+          cp sbom/GStream.spdx.json "release/dist/GStream-${GITHUB_REF_NAME#v}-sbom.spdx.json"
+          gh release create "$GITHUB_REF_NAME" release/dist/* --repo "$GITHUB_REPOSITORY" --title "GStream ${GITHUB_REF_NAME#v}" --notes-file release/notes.md

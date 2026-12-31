@@ -5,7 +5,9 @@ Please report vulnerabilities privately through **Security → Report a vulnerab
 
 Only the newest release gets fixes. Releases are signed: `SHA256SUMS.txt.sig` is an Ed25519 signature of
 `SHA256SUMS.txt` for the key in `assets/update.pub`. From 1.1.0 on, GitHub also attests which workflow built them:
-`gh attestation verify GStream-setup-x64.exe --repo StrongeGurke/GStream`.
+`gh attestation verify GStream-setup-x64.exe --repo StrongeGurke/GStream`. Releases also carry an SBOM
+(`GStream-<version>-sbom.spdx.json`) of the Rust packages in `Cargo.lock`; what else is shipped, such as libmpv, is in
+`THIRD_PARTY.md`. None of this is a Windows publisher (Authenticode) signature.
 
 ## Known limits
 
