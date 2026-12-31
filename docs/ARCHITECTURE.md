@@ -11,7 +11,8 @@
 - Which file plays: `source.rs` (points and reasons, no I/O). Songs without a gap and fading: `playback/ahead.rs`. Tracks: `playback/tracks.rs`. Playback info and its report: `ui/diagnostics.rs`. Menus of the player: `ui/video/menus.rs`. Why: `docs/decisions/0013-sources-and-sound.md`.
 - `ui/finder.rs` the search of the settings. A new row or heading there needs an entry in `ENTRIES`, a test tells.
 - What was asked for in Seerr: `asking.rs`, once per title for the whole app. Signing in: `services::Link`. Pages only send `Action::Request` and `Action::ConnectSeerr` with the place of the button; `Island::send` and `answer` show how it goes (`ui/errand.rs`, pictures depend only on the time).
-- `pins.rs` filtered library views kept as rows of Home (`config.pins`, `RowKind::Pinned`).
+- `pins.rs` filtered library views kept as rows of Home (`config.pins`, `RowKind::Pinned`). `unlisted.rs` titles taken off the resume rows (`config.unlisted`).
+- Who asked: `Seerr::asked_by` (api `discover.rs`), `ui/asked.rs` on the title page and the Find page. `people.rs` the server's accounts (`/Users`) for pictures, loaded when something shows one (`w::avatar`, `w::members`, `w::faces`). Why: `docs/decisions/0016-who-asked.md`.
 - `ui/motion.rs`: `spring` for anything that travels, `layers` for texts that replace each other. Numbers and titles go through them, so changes can interrupt each other.
 - `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the recommendation of Seerr.
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.

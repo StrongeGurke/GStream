@@ -10,11 +10,11 @@ State of the current code, compared with the official Jellyfin web client and th
 | Audio | Track choice, output device, exclusive mode, passthrough, downmix, loudness, ten band equalizer with preamp and own presets, delay | No equalizer with passthrough |
 | Subtitles | Embedded and external, a second track at the top with its own delay, size and distance, text and pictures (PGS, VobSub) in any mix, style, search and download through the server | Pictures keep their font and color. No teletext, the engine has no decoder for it |
 | Library | Movies, shows, collections, playlists, people, genres, favorites, recommendations, history, statistics, filters, sorting | Editing metadata other than that of collections, deleting media. Name, description, order and picture of a collection need an administrator, that is a rule of the server |
-| Music | Queue, shuffle, repeat, lyrics, instant mix, continues with similar music, gapless, crossfade | No crossfade with passthrough or exclusive mode. Between different sample formats Windows may open the output again |
+| Music | Queue, shuffle, Shuffle all over a whole library without end, repeat, lyrics, instant mix, continues with similar music, gapless, crossfade | No crossfade with passthrough or exclusive mode. Between different sample formats Windows may open the output again |
 | Books | EPUB, PDF, CBZ, CBR, audiobooks, position shared with the web client | CB7, MOBI. PDF without search and outline. PDF and CBR with a password, CBR in several parts or with RAR 7 compression. Reading needs the download permission |
 | Photos | Viewer, zoom, slideshow, videos | |
 | Live TV | Channels, guide, recordings, timers, deinterlacing | Not tested with a real tuner |
-| Together | SyncPlay with named groups and one-click joining into what the group watches, remote control in both directions, volume, messages | Renaming only while alone in the group, the server has no command for it |
+| Together | SyncPlay with named groups and one-click joining into what the group watches, everybody with their picture, remote control in both directions, volume, messages | Renaming only while alone in the group, the server has no command for it |
 | Windows | Media controls, taskbar progress and menu, controllers, optional notifications, picture-in-picture, reduced motion and text size | No code signature yet |
 | Tor mode | One switch for everything GStream loads, playback included. Kill switch, check of the real exit, new route, onion addresses | Servers in the home network can't be reached through Tor. Slow start of films. No bridges, so it doesn't work where Tor is blocked |
 | Updates | Inside the app: check, signature and checksum, installation, restart, return to the old version if it fails. Version history | Versions up to 0.4.0 need the installer once. Only complete packages, about the size of the portable zip |
@@ -44,7 +44,7 @@ plugins that change the web interface, which no native client can run · deletin
 - **Suggestions** come from genres, people and decades of what you watched, favorites and what you said about titles ([how](decisions/0012-taste.md)).
   They are worked out on the PC and can be switched off. Opinions are kept by server and account in the settings file.
 - **Saved views:** a filtered or newly sorted library view can be kept as a row (up to 12 per account). The row asks the server again when the library changes.
-- **Rows** can be chosen and ordered. Empty ones disappear. No title is in two personal rows.
+- **Rows** can be chosen and ordered. Empty ones disappear. A title can be taken off *Continue watching* and *Next up*: GStream keeps its position, and it is back once that changes. Nothing on the server changes. No title is in two personal rows.
 - **Availability:** in the library, through Gelato, available, partly there, on its way, requested, can be requested, not available. Without
   a sure answer nothing is shown. The list of what the server has is loaded once and again after 20 minutes or a change.
 - **Release:** the day comes from TMDB through Seerr, from Jellyfin or from Cinemeta. A year alone only counts if it isn't this one. Before that day an entry of Gelato counts as nothing and Seerr's *available* isn't believed, as Seerr takes Gelato's entries for files. Without a day and without Seerr, a film of this year is searched for as before.
@@ -59,6 +59,17 @@ plugins that change the web interface, which no native client can run · deletin
 - **Gelato** (server plugin): its search results and stand-ins appear like other titles, and GStream shows that sources are being looked for. Tested with the released plugin 0.26.33.0 and a stand-in addon, not with AIOStreams itself.
 - **Seerr:** sign in with the Jellyfin account or a local one, search, request films and whole series, trending and upcoming rows. Or without a password through Quick Connect: Seerr asks Jellyfin for a code, and GStream allows it with the session it has. Only the session cookie is kept, in the Windows Credential Manager. Finding it is tested with a real Seerr 3.5.2 behind a proxy, signing in through Quick Connect, coming back after a restart and searching as well. Requesting only with a stand-in. If Seerr thinks that the server has a title already, it closes a request for it at once; GStream says so beside the button.
 - **Without Seerr** the popular rows come from Cinemeta, Stremio's public catalogue. Such titles are matched against your server, and requesting them needs Seerr.
+
+## Who asked for it
+- The page of a film or series, in the library or not out yet, lists up to three requests from Seerr: who asked, who approved it or that it was approved as asked, how far it is and the seasons. Declined ones only while there is no other.
+- Read with the reader's own Seerr session, so everybody who connected Seerr sees it, and nobody else. Seerr's answer carries no e-mail addresses; GStream shows names and Jellyfin pictures only, and keeps nothing.
+- Entries of Gelato often carry only the number of IMDb; Seerr's search resolves it. Gelato records nobody who asked, and a Gelato entry without a request says so.
+- Tested with a stand-in that answers like Seerr, and with real requests on one real server (approved as asked). An approval by somebody else was not seen on a real server.
+
+## Privacy
+- No telemetry. Requests carry `GStream` as their name, without version or Windows details; your server gets the version as part of signing in.
+- The server lists this device as "Windows PC" unless you share the PC name or give it your own (new installations; existing ones keep their setting).
+- **Settings → Privacy** lists where else GStream connects: Seerr, Stremio's catalogue, poster hosts, GitHub, Tor, the assistant, Discord.
 
 ## Watch together and Stupid Mode
 - What a group plays is only visible before joining to administrators and accounts that may control other users' sessions: the server tells nobody else.

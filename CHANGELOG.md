@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.4.0
+
+**Who asked for it**
+- The page of a film or series shows who asked for it in Seerr, with their picture, and who approved it, or that it was approved as it was asked. Also on the page of a title that isn't out yet
+- Only what Seerr records is shown: no address, no name that was never given, no approver nobody was. An entry of Gelato that nobody asked for says so
+- For everybody who connected Seerr in GStream
+
+**Watching and listening**
+- **Shuffle all** in music libraries plays everything in random order and goes on for as long as you listen
+- **Remove from this row** takes a title off *Continue watching* or *Next up*. Nothing changes on the server, and it is back once you watch on
+- Groups that watch together show everybody with their picture
+
+**Privacy**
+- New installations don't tell the server this PC's name any more, and you can give the device a name of your own. Existing installations keep their setting
+- Other servers no longer learn which version of GStream you use
+- **Settings → Privacy** lists where else GStream connects and what is on
+
 ## 3.3.0
 
 **Motion that stays in one piece**
