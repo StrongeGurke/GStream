@@ -10,7 +10,8 @@ permissions:
   contents: read
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push waits: a cancelled run would lose the quarter of an hour of libmpv before it is cached.
+  cancel-in-progress: false
 
 jobs:
   build:
