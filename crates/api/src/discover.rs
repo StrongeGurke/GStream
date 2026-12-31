@@ -375,6 +375,16 @@ pub struct Asking {
 
 /// Rights of Seerr that let somebody approve what others ask for: administrator, manage requests.
 const MAY_APPROVE: u64 = 2 | 16;
+/// Rights that let somebody see what others ask for: those, or "view requests".
+const MAY_VIEW: u64 = MAY_APPROVE | 16384;
+
+/// The requests of a title that the account may see.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Requests {
+    pub list: Vec<Asking>,
+    /// False if Seerr only lets this account see its own, so an empty list says nothing.
+    pub complete: bool,
+}
 
 fn requester(v: &Value) -> Requester {
     let name = ["displayName", "username", "jellyfinUsername"]
@@ -723,13 +733,25 @@ impl Seerr {
         }
     }
 
-    /// Who asked for a title and who approved it, the first first. Empty if nobody did.
-    pub async fn asked_by(&self, tmdb: u64, series: bool) -> Result<Vec<Asking>> {
+    /// Who asked for a title and who approved it, the first first.
+    ///
+    /// Seerr shows the requests of others only to accounts that may view or manage them. Its
+    /// answer for a title holds all of them nevertheless, so the same rule is applied here.
+    pub async fn asked_by(&self, tmdb: u64, series: bool) -> Result<Requests> {
+        let me = self.request(Method::GET, "/auth/me").send().await?;
+        let me: Value = decode(&read(me, MAX_LIST).await?)?;
+        let may_see_all = me["permissions"].as_u64().unwrap_or_default() & MAY_VIEW != 0;
         let kind = if series { "tv" } else { "movie" };
         let request = self.request(Method::GET, &format!("/{kind}/{tmdb}"));
         let res = request.send().await?;
-        let v: Value = decode(&read(res, MAX_LIST).await?)?;
-        Ok(askings(&v["mediaInfo"]))
+        let mut v: Value = decode(&read(res, MAX_LIST).await?)?;
+        if !may_see_all && let Some(list) = v["mediaInfo"]["requests"].as_array_mut() {
+            list.retain(|r| me["id"].is_u64() && r["requestedBy"]["id"] == me["id"]);
+        }
+        Ok(Requests {
+            list: askings(&v["mediaInfo"]),
+            complete: may_see_all,
+        })
     }
 
     /// Asks for a movie, or all seasons of a series that nobody asked for yet. Returns how far it
@@ -1066,6 +1088,30 @@ mod tests {
         assert_eq!(got[0].by.name, "");
         assert!(!format!("{got:?}").contains('@'));
         assert!(askings(&none).is_empty());
+    }
+
+    #[tokio::test]
+    async fn others_requests_need_the_right_to_see_them() {
+        for (rights, expected, complete) in [
+            (32_u64, vec!["Me"], false),
+            (32 | 16384, vec!["Other", "Me"], true),
+            (16, vec!["Other", "Me"], true),
+            (2, vec!["Other", "Me"], true),
+        ] {
+            // Both questions get the same answer, which holds the fields of both.
+            let body = format!(
+                r#"{{"id":5,"permissions":{rights},"mediaInfo":{{"status":3,"requests":[
+                    {{"status":1,"createdAt":"1","requestedBy":{{"id":6,"displayName":"Other"}}}},
+                    {{"status":1,"createdAt":"2","requestedBy":{{"id":5,"displayName":"Me"}}}}]}}}}"#
+            );
+            let (base, _s) = serve("200 OK", Box::leak(body.into_boxed_str())).await;
+            let got = Seerr::resume(&base, "x=y")
+                .asked_by(1, false)
+                .await
+                .unwrap();
+            let names: Vec<&str> = got.list.iter().map(|a| a.by.name.as_str()).collect();
+            assert_eq!((names, got.complete), (expected, complete), "{rights}");
+        }
     }
 
     #[tokio::test]

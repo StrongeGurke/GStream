@@ -124,7 +124,7 @@ class Seerr(Handler):
         if not self.signed_in():
             return self.data({"message": "not signed in"}, 403)
         if path == "/auth/me":
-            return self.data({"id": 1})
+            return self.data({"id": 1, "permissions": 2})
         everything = [listed(i, x, x.get("status")) for i, x in TITLES.items()] + [listed("", x, x.get("status")) for x in WISHES]
         if path == "/request":
             # Like the real one: only numbers, and one that was declined.

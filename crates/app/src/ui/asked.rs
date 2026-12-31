@@ -3,7 +3,7 @@
 
 use eframe::egui::{Frame, Margin, RichText, Sense, Ui, Vec2, vec2};
 use egui_phosphor::regular as icon;
-use gstream_api::discover::{Approval, Asking, Progress, Release, Requester, Title};
+use gstream_api::discover::{Approval, Asking, Progress, Release, Requester, Requests, Title};
 use gstream_api::models::{Item, Kind};
 
 use super::widgets as w;
@@ -30,7 +30,7 @@ struct About {
 #[derive(Default)]
 pub struct Who {
     /// `None` if Seerr couldn't tell which title this is, so nothing is known about requests.
-    list: Load<Option<Vec<Asking>>>,
+    list: Load<Option<Requests>>,
     /// What this session had asked for the title when the list was loaded: asking from the page
     /// loads it again.
     stage: Option<Option<crate::asking::Stage>>,
@@ -84,8 +84,12 @@ impl Who {
         let session = title.is_some_and(|t| self.load(cx, t));
         self.list.poll();
         let list = session.then(|| self.list.ready()).flatten();
-        let known = list.is_some_and(Option::is_some);
-        let shown = list.and_then(Option::as_deref).unwrap_or_default();
+        // Only a complete list can say that nobody asked.
+        let known = list.and_then(Option::as_ref).is_some_and(|r| r.complete);
+        let shown = list
+            .and_then(Option::as_ref)
+            .map(|r| r.list.as_slice())
+            .unwrap_or_default();
         if shown.is_empty() && !streamed {
             return;
         }

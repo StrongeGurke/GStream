@@ -62,7 +62,7 @@ plugins that change the web interface, which no native client can run · deletin
 
 ## Who asked for it
 - The page of a film or series, in the library or not out yet, lists up to three requests from Seerr: who asked, who approved it or that it was approved as asked, how far it is and the seasons. Declined ones only while there is no other.
-- Read with the reader's own Seerr session, so everybody who connected Seerr sees it, and nobody else. Seerr's answer carries no e-mail addresses; GStream shows names and Jellyfin pictures only, and keeps nothing.
+- Read with the reader's own Seerr session. Seerr's own rule applies: the requests of others only with "View Requests" or "Manage Requests" (or as administrator), otherwise only one's own, and then nothing is called unassigned. Seerr's answer for a title holds all requests regardless, so GStream filters them. Seerr's answer carries no e-mail addresses; GStream shows names and Jellyfin pictures only, and keeps nothing.
 - Entries of Gelato often carry only the number of IMDb; Seerr's search resolves it. Gelato records nobody who asked, and a Gelato entry without a request says so.
 - Tested with a stand-in that answers like Seerr, and with real requests on one real server (approved as asked). An approval by somebody else was not seen on a real server.
 

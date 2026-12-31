@@ -5,7 +5,7 @@
 **Who asked for it**
 - The page of a film or series shows who asked for it in Seerr, with their picture, and who approved it, or that it was approved as it was asked. Also on the page of a title that isn't out yet
 - Only what Seerr records is shown: no address, no name that was never given, no approver nobody was. An entry of Gelato that nobody asked for says so
-- For everybody who connected Seerr in GStream
+- For everybody who connected Seerr in GStream. As in Seerr itself, the requests of others need the right **View Requests** there (administrators and request managers have it); without it you see your own
 
 **Watching and listening**
 - **Shuffle all** in music libraries plays everything in random order and goes on for as long as you listen
