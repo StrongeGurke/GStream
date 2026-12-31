@@ -1,0 +1,1 @@
+A native Jellyfin client with direct play

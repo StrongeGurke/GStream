@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Android, first version** (not released yet, see [docs/ANDROID.md](docs/ANDROID.md))
+- The same app on Android 8 and newer, with the same interface and the same video engine (libmpv)
+- Sign-in kept in the Android Keystore, the back gesture, system bars and keyboard taken care of
+- Phone screens: rows, episode lists and the player's buttons rearrange themselves
+- Music in the background and lock screen controls aren't there yet
+
 ## 3.6.0
 
 **Seerr connects itself**

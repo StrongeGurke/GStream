@@ -105,6 +105,16 @@ The pinned source list and configure flags of its libmpv build, the idea of hand
 certificates to rustls, the idea of stand-ins for Windows-only modules, and parts of its narrow-screen
 layout. Each is checked again where it is taken over.
 
+## Measured later in the real app
+
+Two things only showed in the emulator, after both builds had succeeded:
+
+- libmpv needs `libavdevice`, which wasn't packed; the player couldn't start. The build script now checks every
+  needed library.
+- While paused the picture was black: mpv copies its cached still frame from a floating point texture into the
+  app's 8 bit one, which OpenGL ES refuses (`GL_INVALID_OPERATION`). Desktop GL allows it, so the Linux preview
+  didn't show it. `fbo-format=rgb10_a2` on Android.
+
 ## Risks and open questions
 
 | Risk | How it is met |

@@ -19,4 +19,17 @@ it with your own compatible build, as the LGPL intends. The exact archive used f
 checksum, is pinned in [`scripts/fetch-mpv.ps1`](scripts/fetch-mpv.ps1). The license texts are in the
 `licenses` folder.
 
+## Android
+
+The APK holds libmpv and what it needs, built from source by
+[`scripts/build-mpv-android.sh`](scripts/build-mpv-android.sh), which pins every version by commit:
+[mpv](https://github.com/mpv-player/mpv) 0.42.0 (`-Dgpl=false`), [FFmpeg](https://github.com/FFmpeg/FFmpeg)
+8.1.4 (LGPL 3, `--enable-version3` without `--enable-gpl`), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
+3.6.8 (Apache 2.0), [dav1d](https://github.com/videolan/dav1d) (BSD 2-Clause),
+[FreeType](https://github.com/freetype/freetype) (FreeType License), [FriBidi](https://github.com/fribidi/fribidi)
+(LGPL), [HarfBuzz](https://github.com/harfbuzz/harfbuzz) (MIT), [libass](https://github.com/libass/libass) (ISC)
+and [libplacebo](https://github.com/haasn/libplacebo) (LGPL). The libraries are separate `.so` files that can be
+replaced by rebuilding the APK; their licence texts are in the APK under `assets/native-licenses/`. Android
+builds contain no cats.
+
 GStream is an independent project. It is not affiliated with or endorsed by the Jellyfin project, the Tor Project, Discord or Gravity.

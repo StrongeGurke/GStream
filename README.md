@@ -106,6 +106,11 @@ card. Everything can be changed under **Settings → Video & GPU**.
 The full list is in [docs/FEATURES.md](docs/FEATURES.md). GStream is developed by StrongeGurke. It was built on an NVIDIA GPU; AMD and Intel use the same D3D11VA path but have
 not been tested yet, and neither have HDR displays and controllers ([what was tested](docs/TESTING.md)). Live TV was tested with an emulated tuner only. Reports are welcome.
 
+## Android
+
+A first Android version is in the works: the same app, from the same code. It isn't released yet. What works
+and how to build it: [docs/ANDROID.md](docs/ANDROID.md).
+
 ## Shortcuts
 
 | Key | Action | Key | Action |

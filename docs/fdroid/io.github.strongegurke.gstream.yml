@@ -1,0 +1,43 @@
+# Recipe for fdroiddata (metadata/io.github.strongegurke.gstream.yml). Never run through
+# `fdroid build` yet, see ../F-DROID.md.
+Categories:
+  - Multimedia
+License: MIT
+SourceCode: https://github.com/StrongeGurke/GStream
+IssueTracker: https://github.com/StrongeGurke/GStream/issues
+
+AutoName: GStream
+
+RepoType: git
+Repo: https://github.com/StrongeGurke/GStream.git
+
+Builds:
+  - versionName: 3.6.0
+    versionCode: 30600
+    # The tag of the first release that contains the Android app.
+    commit: TODO
+    subdir: android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y meson ninja-build nasm pkg-config cmake python3-jinja2
+    gradle:
+      - yes
+    ndk: 28.2.13676358
+    prebuild:
+      - curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1 --profile minimal
+      - source "$HOME/.cargo/env"
+      - rustup target add aarch64-linux-android
+      - cargo install cargo-ndk --version 4.1.2 --locked
+    build:
+      - source "$HOME/.cargo/env"
+      - cd ../..
+      - ./scripts/build-mpv-android.sh arm64-v8a
+      - export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=$PWD=/gstream"
+      - cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs rustc -p gstream --lib --crate-type
+        cdylib --release --locked
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+UpdateCheckData: Cargo.toml|version = "(\d+\.\d+\.\d+)"|.|(.*)
+CurrentVersion: 3.6.0
+CurrentVersionCode: 30600

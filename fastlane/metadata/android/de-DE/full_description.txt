@@ -1,0 +1,15 @@
+GStream ist ein Client für deinen eigenen Jellyfin-Server. Dateien werden so abgespielt, wie sie sind (Direktwiedergabe), und auf dem Gerät dekodiert, der Server muss nichts umrechnen.
+
+Es ist dieselbe App wie GStream für Windows:
+
+* Startseite mit eigenen Reihen, Suche, Detailseiten, Sammlungen und Verlauf
+* Ton- und Untertitelspuren, Fortsetzen, nächste Folge, Wiedergabestatus an Jellyfin
+* Bücher, Comics und Fotos
+* Themes AMOLED, Nekora und Biscuit, mehrere Sprachen, ein Haustier
+* Optional: Seerr-Anfragen, Trakt, gemeinsames Schauen (SyncPlay), Tor-Modus, App-Sperre
+
+Anmeldedaten werden mit dem Android-Keystore verschlüsselt. Kein Tracking, keine Werbung, keine Google-Dienste.
+
+Einige Reihen können beliebte Titel aus Stremios Dienst Cinemeta zeigen; das lässt sich abschalten.
+
+Du brauchst einen Jellyfin-Server. GStream ist ein unabhängiges Projekt und gehört nicht zu Jellyfin.

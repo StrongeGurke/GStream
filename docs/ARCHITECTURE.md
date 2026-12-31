@@ -4,6 +4,7 @@
 - `crates/api` – Jellyfin REST + WebSocket, no UI. `client.rs` transport/auth, `library.rs` queries, `playback.rs` device profile/stream negotiation, `socket.rs` events, `models.rs` DTOs. `net.rs` is the only way to the network: every request, socket and stream starts there. `relay.rs` hands media to mpv in Tor mode.
 - `crates/player` – libmpv. `ffi.rs` loads the DLL, `player.rs` worker thread + state, `options.rs` settings → mpv properties, `host.rs` child window.
 - `crates/tor` – Arti inside of the app. `lib.rs` decides the route in `net`, `gateway.rs` is a SOCKS5 proxy on this PC that needs a password. Why: `docs/decisions/0005-tor.md`.
+- Android: the app is a library (`lib.rs`), Windows starts it from `main.rs`, Android from `android.rs` with `android/app/src/main/java/.../MainActivity.java`. Windows-only modules have stand-ins in `portable/`, video is drawn by `video_layer.rs`. See `docs/ANDROID.md`.
 - `crates/app` – `app.rs` main loop/shortcuts/actions, `session.rs` page stack + server events, `playback.rs` queue/reporting, `sync.rs` SyncPlay, `cx.rs` what pages may use, `ui/*` one file per page, `ui/widgets.rs` shared controls, `ui/island.rs` navigation, `theme.rs` colors/fonts.
 - `crates/app`, this PC – `hardware.rs` GPU/decoder detection and profiles, `local.rs` stored data, diagnostics and removal, `system.rs` Windows calls, `config.rs` settings, `secrets.rs` tokens.
 - `crates/app/src/ui` – `island.rs` shape and modes, `dashboard.rs` its panels, `setup.rs` first run, `settings.rs` + `privacy.rs` settings pages.
