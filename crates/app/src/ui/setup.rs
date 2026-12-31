@@ -169,7 +169,11 @@ impl Setup {
                 self.page(&mut col, rt, cfg, logo, step, t, &mut go);
                 // On a phone the Tor switch floats above the buttons; the last row must be able
                 // to scroll past it.
-                let under = if full.width() < 600.0 { 84.0 } else { 24.0 };
+                let under = if super::phone(full.width(), 600.0) {
+                    84.0
+                } else {
+                    24.0
+                };
                 ui.allocate_space(vec2(1.0, col.min_rect().height() + under));
             });
 

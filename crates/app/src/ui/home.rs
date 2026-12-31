@@ -425,7 +425,7 @@ impl Home {
 
         let left = rect.left() + MARGIN;
         // A phone's width belongs to the text, and the dots go below the buttons there.
-        let narrow = rect.width() < 600.0;
+        let narrow = super::phone(rect.width(), 600.0);
         let width = if narrow {
             rect.width() - 2.0 * MARGIN
         } else {

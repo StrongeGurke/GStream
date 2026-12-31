@@ -494,7 +494,11 @@ impl Detail {
         let mut y = rect.bottom() - 30.0;
 
         // On a phone they take two lines.
-        let lines = if rect.width() < 600.0 { 2.0 } else { 1.0 };
+        let lines = if super::phone(rect.width(), 600.0) {
+            2.0
+        } else {
+            1.0
+        };
         y -= (lines - 1.0) * 50.0;
         let mut buttons = ui.new_child(UiBuilder::new().id_salt("actions").max_rect(
             Rect::from_min_size(
@@ -1201,7 +1205,7 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
     let t = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
     p.rect_filled(rect, 18.0, alpha(theme::raised(), t * 0.8));
     // A phone's width belongs to the title, so the picture gets smaller there.
-    let narrow = rect.width() < 440.0;
+    let narrow = super::phone(rect.width(), 440.0);
     let side = if narrow { rect.width() * 0.34 } else { 185.0 };
     let size = vec2(side, (side * 104.0 / 185.0).round());
     let still = Rect::from_min_size(rect.min + vec2(10.0, 10.0), size);

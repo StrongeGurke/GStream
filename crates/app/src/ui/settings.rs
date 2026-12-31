@@ -289,7 +289,7 @@ pub fn row(ui: &mut Ui, title: &str, hint: &str, control: impl FnOnce(&mut Ui)) 
             // On a phone, text takes what the control left last time, and a wide control goes
             // below the text.
             let id = ui.scope_id().with(("row", title));
-            let narrow = width < NARROW;
+            let narrow = super::phone(width, NARROW);
             let taken = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(60.0);
             let below = narrow && width - taken - 12.0 < NARROW / 2.5;
             let text_width = match (narrow, below) {

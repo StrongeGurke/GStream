@@ -49,3 +49,9 @@ pub mod update;
 pub mod video;
 pub mod viewer;
 pub mod widgets;
+
+/// Whether something this wide is laid out for a phone. Never on Windows: a large interface size
+/// makes even its smallest window narrow in points, and it keeps its layout.
+pub fn phone(width: f32, below: f32) -> bool {
+    cfg!(not(windows)) && width < below
+}

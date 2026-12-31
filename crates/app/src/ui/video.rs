@@ -449,7 +449,7 @@ impl VideoUi {
         let rect = ui.max_rect();
         let p = ui.painter().clone();
         // A phone held upright takes the buttons in two rows, and has volume keys of its own.
-        let narrow = rect.width() < NARROW;
+        let narrow = super::phone(rect.width(), NARROW);
         let second = if narrow { 50.0 } else { 0.0 };
         let margin = if narrow { 20.0 } else { MARGIN };
         let shade = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 230.0 - second), rect.max);

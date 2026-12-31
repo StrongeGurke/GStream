@@ -57,7 +57,7 @@ impl Optimizer {
                     });
                 };
                 // Side by side where there is room, the button below on a phone.
-                if ui.available_width() < 440.0 {
+                if super::phone(ui.available_width(), 440.0) {
                     about(ui);
                     if busy_pill(ui, icon::MAGIC_WAND, label, true, busy).clicked() {
                         self.start(rt);

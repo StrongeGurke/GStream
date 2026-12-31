@@ -86,7 +86,8 @@ impl Login {
                         done = self.form(ui, rt, cfg, width);
                     });
                     // Room below the Tor switch, which floats at the bottom of a phone.
-                    ui.add_space(if rect.width() < 600.0 { 90.0 } else { 40.0 });
+                    let tor = super::phone(rect.width(), 600.0);
+                    ui.add_space(if tor { 90.0 } else { 40.0 });
                 });
             });
         done

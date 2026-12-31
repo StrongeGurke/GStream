@@ -4,6 +4,7 @@ name: Android
 on:
   push:
     branches: [feature/android-port-v2]
+    paths-ignore: ["**.md", "docs/**", "fastlane/**"]
   workflow_dispatch:
 permissions:
   contents: read
