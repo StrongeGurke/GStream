@@ -91,6 +91,8 @@ impl Page {
                         cx.rt.spawn(async move { drop(s.sign_out().await) });
                     }
                     cx.cfg.requests.forget();
+                    // Or it would be connected again right away.
+                    crate::services::refuse(cx.cfg, cx.client.base());
                 }
             });
             if signed_out {

@@ -12,7 +12,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::from_ticks;
 use gstream_api::models::Item;
 
-use super::now_playing::play_button;
+use super::now_playing::{play_button, queue};
 use super::widgets::{self as w, bar, clock, labels, line, pill, round, shadowed};
 use crate::cx::{Action, Cx, Dialog};
 use crate::i18n::{mark, tr, tr_with};
@@ -22,6 +22,7 @@ use crate::theme::{self, MARGIN, regular, semibold};
 pub use menus::sleep_choices;
 
 const HIDE_AFTER: f64 = 2.8;
+const QUEUE_HEIGHT: f32 = 380.0;
 
 const QUALITIES: [(&str, Option<i64>); 9] = [
     (mark("Original"), None),
@@ -549,8 +550,19 @@ impl VideoUi {
                     pb.seek(pb.state.position + f64::from(f));
                 }
             }
-            if many && round(ui, icon::SKIP_FORWARD, tr("Next (N)"), 40.0, true).clicked() {
-                pb.next(cx.client, cx.cfg);
+            if many {
+                let name = tr("Next (N)");
+                let mut r = w::round_untold(ui, icon::SKIP_FORWARD, name, 40.0, true);
+                r = match pb.upcoming() {
+                    Some(next) => r.on_hover_ui(|ui| {
+                        let (card, _) = ui.allocate_exact_size(NEXT, Sense::hover());
+                        next_up(ui.painter(), cx, card, next, name);
+                    }),
+                    None => r.on_hover_text(name),
+                };
+                if r.clicked() {
+                    pb.next(cx.client, cx.cfg);
+                }
             }
             let quiet = pb.state.muted || pb.state.volume < 1.0;
             let glyph = if quiet {
@@ -629,6 +641,19 @@ impl VideoUi {
                 .clicked()
                 {
                     cx.act(Action::Dialog(Dialog::SyncPlay));
+                }
+                if pb.queue.len() > 1 {
+                    let r = round(ui, icon::QUEUE, tr("Queue"), 40.0, true);
+                    let opened = r.clicked();
+                    self.menu_open |= super::motion::menu(&r)
+                        .width(420.0)
+                        .show(|ui| {
+                            let entries = pb.queue.len() as f32 * 50.0 + 34.0;
+                            let most = QUEUE_HEIGHT.min(ui.ctx().content_rect().height() * 0.5);
+                            ui.set_height(entries.min(most));
+                            queue(ui, cx, pb, opened);
+                        })
+                        .is_some();
                 }
                 let r = round(
                     ui,
@@ -748,9 +773,7 @@ impl VideoUi {
                 egui::Stroke::new(1.0, Color32::from_white_alpha(30)),
                 egui::StrokeKind::Inside,
             );
-            let still = Rect::from_min_size(card.min + vec2(12.0, 12.0), vec2(142.0, 80.0));
-            cx.images
-                .paint(&p, cx.client, still, next.wide().as_ref(), 14.0);
+            next_up(&p, cx, card.shrink(12.0), &next, tr("Up next"));
             let progress = 1.0 - (left / 25.0).clamp(0.0, 1.0) as f32;
             let track = Rect::from_min_size(card.min + vec2(12.0, 104.0), vec2(142.0, 4.0));
             p.rect_filled(track, 2.0, theme::hover());
@@ -760,23 +783,6 @@ impl VideoUi {
                 theme::text(),
             );
             let x = card.left() + 168.0;
-            line(
-                &p,
-                pos2(x, card.top() + 13.0),
-                tr("Up next"),
-                regular(12.0),
-                theme::muted(),
-                200.0,
-            );
-            let (title, sub) = labels(&next);
-            line(
-                &p,
-                pos2(x, card.top() + 30.0),
-                if sub.is_empty() { &title } else { &sub },
-                semibold(14.0),
-                theme::text(),
-                206.0,
-            );
             let row = Rect::from_min_size(pos2(x, card.top() + 64.0), vec2(210.0, 44.0));
             let mut row = ui.new_child(UiBuilder::new().id_salt("upnext").max_rect(row));
             row.horizontal(|ui| {
@@ -844,6 +850,20 @@ impl VideoUi {
 }
 
 /// Trickplay thumbnail (if the server has them), chapter and time above the timeline.
+const NEXT: egui::Vec2 = vec2(366.0, 80.0);
+
+/// The still of what comes next, with its name beside it.
+fn next_up(p: &egui::Painter, cx: &mut Cx, card: Rect, next: &Item, heading: &str) {
+    let still = Rect::from_min_size(card.min, vec2(142.0, 80.0));
+    w::artwork(p, cx, next, still, still, w::Art::Wide);
+    let (x, width) = (still.right() + 14.0, card.right() - still.right() - 14.0);
+    let at = |y: f32| pos2(x, card.top() + y);
+    line(p, at(1.0), heading, regular(12.0), theme::muted(), width);
+    let (title, sub) = labels(next);
+    let name = if sub.is_empty() { &title } else { &sub };
+    line(p, at(18.0), name, semibold(14.0), theme::text(), width);
+}
+
 fn preview(
     ui: &Ui,
     cx: &mut Cx,

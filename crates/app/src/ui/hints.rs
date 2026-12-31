@@ -5,25 +5,19 @@ use egui_phosphor::regular as icon;
 
 use super::widgets::{pill, wrapped};
 use crate::cx::{Cx, Route};
-use crate::i18n::{tr, tr_with};
+use crate::i18n::tr;
 use crate::services::Hint;
 use crate::theme::{self, MARGIN, regular, semibold};
 
-fn text(hint: &Hint) -> String {
+fn text(hint: &Hint) -> &'static str {
     match hint {
         Hint::NoGelato => tr(
             "Gelato, a plugin for your Jellyfin server, finds and streams films and series the server doesn't have. Its owner can add it.",
-        )
-        .into(),
+        ),
         Hint::NoSeerr => tr(
             "Seerr takes requests for titles your server doesn't have, and adds trending and upcoming rows.",
-        )
-        .into(),
-        Hint::SeerrFound(at) => tr_with(
-            "Your Seerr was found at {address}. Connect it to request titles from here.",
-            &[("address", at)],
         ),
-        Hint::SignIn => tr("Your sign-in to Seerr has ended. Sign in again to keep requesting.").into(),
+        Hint::SignIn => tr("Your sign-in to Seerr has ended. Sign in again to keep requesting."),
     }
 }
 
@@ -33,10 +27,8 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     };
     let server = cx.client.base();
     let mut hints = status.hints(server, &cx.cfg.dismissed_hints);
-    if super::offer::due(cx.cfg, &cx.me.id, Some(status)).is_some() {
-        // Recommended on a card of its own already.
-        hints.retain(|h| !matches!(h, Hint::SeerrFound(_)));
-    }
+    // An ended sign-in is renewed by itself. Only worth telling once that failed.
+    hints.retain(|h| *h != Hint::SignIn || cx.link.gave_up());
     if hints.is_empty() {
         return;
     }
@@ -56,7 +48,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
                         theme::text(),
                     );
                     for hint in &hints {
-                        wrapped(ui, &text(hint), regular(13.5), theme::muted());
+                        wrapped(ui, text(hint), regular(13.5), theme::muted());
                     }
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {

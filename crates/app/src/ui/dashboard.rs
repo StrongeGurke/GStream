@@ -599,7 +599,7 @@ impl Island {
             let list = rect.with_min_y(rect.top() + 6.0);
             let mut list = ui.new_child(UiBuilder::new().id_salt("queue").max_rect(list));
             list.multiply_opacity(open);
-            queue(&mut list, cx, pb);
+            queue(&mut list, cx, pb, false);
         } else {
             ui.ctx().animate_bool_with_time(
                 egui::Id::unique("queue-open"),

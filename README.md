@@ -10,14 +10,14 @@
   <a href="https://github.com/StrongeGurke/GStream/issues">Report a problem</a>
 </p>
 
-![Details of a movie in GStream](docs/images/detail.webp)
+![Home in GStream](docs/images/home.webp)
 
 No browser engine inside: the interface is drawn on the GPU, and video goes straight from the decoder to
 the screen. True black for OLED displays, with a navigation island that grows, shrinks and shows what is playing.
 
-| | |
-| --- | --- |
-| ![Home](docs/images/home.webp) | ![Player](docs/images/player.webp) |
+| Search | A title | Player with its queue |
+| --- | --- | --- |
+| ![Search with the top result](docs/images/search.webp) | ![Details of a movie](docs/images/detail.webp) | ![Player with the list of episodes](docs/images/player.webp) |
 
 ## Install
 
@@ -53,14 +53,14 @@ download with `SHA256SUMS.txt` in the release.
 - Picks the best of several versions for your screen, graphics card, languages and connection, and says why
 - Audio and subtitle tracks, two subtitles at once, pictures included, style and delay, playback speed, chapters, sleep timer
 - Ten band equalizer with presets
-- Timeline previews, skip intro and credits, next episode
+- Timeline previews, skip intro and credits, next episode with a preview, the queue over the video
 - Picture-in-picture, mini-player, playback statistics
 
 **Library**
 - Movies, shows, music, collections, playlists, people, genres, favorites
 - Reader for books (EPUB, PDF) and comics (CBZ, CBR), audiobooks, photos with slideshow
 - Recommendations, watch history, statistics
-- Search, sorting and filters, resume, watched state, editing of playlists and collections
+- Search that puts what you mean on top, sorting and filters, resume, watched state, editing of playlists and collections
 - Music queue with shuffle, repeat and lyrics, songs without a gap or fading into each other
 - Live TV with guide and recordings
 
@@ -76,7 +76,7 @@ download with `SHA256SUMS.txt` in the release.
 **Beyond your library**
 - Rows like in a streaming service, in your order, with suggestions worked out on your PC. Tell it what you like and what to hide
 - A Discover page with filters, and one search for your library and beyond
-- Streams what the [Gelato](https://github.com/lostb1t/Gelato) plugin finds, and requests the rest through [Seerr](https://seerr.dev). Both are optional server-side additions
+- Streams what the [Gelato](https://github.com/lostb1t/Gelato) plugin finds, and requests the rest through [Seerr](https://seerr.dev), which connects by itself. Both are optional server-side additions
 
 **Yours**
 - Three themes: AMOLED true black, Nekora in pink with cat ears, Biscuit in brown with dog ears
@@ -126,7 +126,7 @@ not been tested yet, and neither have HDR displays and controllers ([what was te
 
 GStream talks to your Jellyfin server and, if update checks are on or you install an update, to GitHub. There is no
 telemetry. For rows of popular titles GStream loads lists and posters from Stremio's Cinemeta, which you can turn off under
-**Settings → Discovery**. Your search terms only go there if you allow it in the same place. Suggestions are worked out on your PC. Once after signing in, GStream asks whether a Seerr answers beside your Jellyfin server, at a handful of addresses on your own domain and without sending anything of you. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
+**Settings → Discovery**. Your search terms only go there if you allow it in the same place. Suggestions are worked out on your PC. GStream looks for a Seerr beside your Jellyfin server, at a handful of addresses on your own domain and without sending anything of you, and connects it with your Jellyfin account through Quick Connect. **Disconnect** under **Settings → Requests** turns that off. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
 handed to the Discord app on your PC, if you turn it on.
 The pet's assistant is off until you turn it on; then your questions go to the model you chose. **Report a problem**
 opens GitHub, Telegram, Signal or your mail program and sends nothing by itself. What both cover and what not is in [docs/FEATURES.md](docs/FEATURES.md#tor-mode). Access tokens are kept in the Windows Credential Manager and never written to the log. Passwords

@@ -49,7 +49,7 @@ restore. In a debug build `scripts/pet_frames.py target/drive/pet` tells how eve
 
 **Search of the settings:** Ctrl+F, `HDR`, Enter: the row is in view and marked. Try a setting that is hidden, such as *Lock when idle* without a PIN.
 
-**Seerr:** disconnect it, *Check again*: it is found. Connect with the Jellyfin account, then with a password.
+**Seerr:** press *Connect*, then *Disconnect* and restart: it stays disconnected. With a fresh profile it connects by itself. Stop the stand-in between finding and signing in: the card on Home says so. Then connect with a password.
 
 **Unreleased films:** open one from *Coming soon* and from the search. Both show the day and *Request movie*, and nothing searches for sources.
 

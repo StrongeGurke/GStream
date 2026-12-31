@@ -56,12 +56,13 @@ plugins that change the web interface, which no native client can run · deletin
 - **Matching:** a shared TMDB or IMDb number decides. Without one, kind, name and year have to be equal.
 - **Filters:** HDR is looked up in the 600 best rated matches, as the server has no filter for it. Resolution, HDR and languages leave
   titles from elsewhere out, because nobody knows them.
-- **Search:** every title from outside carries its sources, also after the same ones were put together. The server first, Seerr and the public catalogue (off by default) after a short pause. A new term ends the old requests.
+- **Search:** every title from outside carries its sources, also after the same ones were put together. The server first, Seerr and the public catalogue (off by default) after a short pause. A new term ends the old requests. A result whose name starts with what was typed is shown large on top, and Enter opens it.
 
 ## Streaming and requests
 
 - **Both are optional.** GStream asks the server for Gelato's own route and Seerr for the signed-in user, once per start, when the Seerr address changes and on **Check again**. What is missing is named once on Home and can be dismissed. Without a kept address it looks for Seerr once: on port 5055 of the Jellyfin host, and as `seerr`, `request`, `requests`, `jellyseerr` or `overseerr` beside its name, never above the domain somebody can register ([Public Suffix List](https://publicsuffix.org)). Outside of the home network only over HTTPS with a valid certificate. The request for the version contains nothing of the user and follows no redirect to another host.
 - **Gelato** (server plugin): its search results and stand-ins appear like other titles, and GStream shows that sources are being looked for. Tested with the released plugin 0.26.33.0 and a stand-in addon, not with AIOStreams itself.
+- **Seerr connects by itself**, once per start, through Quick Connect with the Jellyfin account. A card on Home appears only if that failed. *Not now* and *Disconnect* are kept. Why and what keeps it safe: [0017](decisions/0017-seerr-by-itself.md).
 - **Seerr:** sign in with the Jellyfin account or a local one, search, request films and whole series, trending and upcoming rows. Or without a password through Quick Connect: Seerr asks Jellyfin for a code, and GStream allows it with the session it has. Only the session cookie is kept, in the Windows Credential Manager. Finding it is tested with a real Seerr 3.5.2 behind a proxy, signing in through Quick Connect, coming back after a restart and searching as well. Requesting only with a stand-in. If Seerr thinks that the server has a title already, it closes a request for it at once; GStream says so beside the button.
 - **Without Seerr** the popular rows come from Cinemeta, Stremio's public catalogue. Such titles are matched against your server, and requesting them needs Seerr.
 

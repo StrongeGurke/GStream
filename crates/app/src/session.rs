@@ -430,12 +430,14 @@ impl Session {
         }
         if let Some(answer) = self.link.poll(cfg, &self.me.id) {
             if answer.is_ok() {
-                let ended = crate::services::Hint::SignIn.key(self.client.base());
-                cfg.dismissed_hints.retain(|k| *k != ended);
+                crate::services::welcome(cfg, self.client.base());
                 self.services.again();
             }
-            let done = tr("Seerr is connected").to_owned();
-            island.answer(SEERR, answer.map(|()| done));
+            // Nobody waits for one that started by itself: the home page tells if it failed.
+            if answer.is_ok() || !self.link.alone() {
+                let done = tr("Seerr is connected").to_owned();
+                island.answer(SEERR, answer.map(|()| done));
+            }
         }
     }
 
@@ -553,6 +555,11 @@ impl Session {
         let now = ui.input(|i| i.time);
         self.services
             .tick(&self.client, env.rt, env.cfg, &self.me.id);
+        let status = self.services.status();
+        if let Some(at) = status.and_then(|s| s.automatic(env.cfg, self.client.base(), &self.me.id))
+        {
+            self.link.automatic(env.rt, &self.client, at);
+        }
         self.catalogue.tick(&self.client, env.rt, self.epoch);
         self.people.tick(&self.client, env.rt);
         if self.shown != page.id {

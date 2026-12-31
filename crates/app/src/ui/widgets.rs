@@ -284,11 +284,16 @@ pub fn capsule(
 
 /// Round icon button with a tooltip that doubles as its accessible name.
 pub fn round(ui: &mut Ui, glyph: &str, tip: &str, size: f32, on: bool) -> Response {
+    round_untold(ui, glyph, tip, size, on)
+        .on_hover_text(stupid::both(tip).as_deref().unwrap_or(tip))
+}
+
+/// [`round`] for a button that shows more than its name while the pointer is on it.
+pub fn round_untold(ui: &mut Ui, glyph: &str, name: &str, size: f32, on: bool) -> Response {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     paint_round(ui, rect, &r, glyph, size * 0.5, on);
-    info(&r, tip);
+    info(&r, name);
     r.on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(stupid::both(tip).as_deref().unwrap_or(tip))
 }
 
 fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bool) {
@@ -681,42 +686,10 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         crate::ui::motion::secs(0.18),
     ));
     let image_rect = still.expand(t * width * 0.018);
-    let round = item.kind == Kind::MusicArtist || item.kind == Kind::Person;
-    let radius = if round {
-        image_rect.width() / 2.0
-    } else {
-        14.0
-    };
-    let image = if art == Art::Wide {
-        item.wide()
-    } else {
-        item.poster()
-    };
+    let round = is_round(item.kind);
     let p = ui.painter().clone();
-    let picture = image.clone().map(Picture::Server);
-    let away = picture
-        .as_ref()
-        .is_some_and(|picture| super::cover::card(ui.ctx(), still, picture));
-    if away {
-        p.rect_filled(image_rect, radius, theme::raised());
-    } else if !cx
-        .images
-        .paint(&p, cx.client, image_rect, image.as_ref(), radius)
-    {
-        symbol::paint(
-            &p,
-            image_rect.center(),
-            glyph_of(item.kind),
-            regular(width * 0.22),
-            theme::faint(),
-        );
-    }
-    p.rect_stroke(
-        image_rect,
-        radius,
-        Stroke::new(1.0, Color32::from_white_alpha(14)),
-        StrokeKind::Inside,
-    );
+    let place = artwork(&p, cx, item, still, image_rect, art);
+    let radius = place.radius;
     let data = cx.data_of(item);
     badges(&p, image_rect, item, &data);
     if t > 0.0 {
@@ -815,20 +788,84 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
     } else if let Some(say) = said {
         cx.act(say);
     } else if r.clicked() {
-        if matches!(item.kind, Kind::Movie | Kind::Series | Kind::Episode)
-            && let Some(picture) = picture
-        {
-            let place = super::cover::Place {
-                rect: image_rect,
-                radius,
-                picture,
-            };
-            super::cover::take_off(ui.ctx(), place);
-        }
-        activate(cx, item);
+        open(ui.ctx(), cx, item, place);
     }
     motion::context_menu(&r).show(|ui| item_menu(ui, cx, item));
     r.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn is_round(kind: Kind) -> bool {
+    matches!(kind, Kind::MusicArtist | Kind::Person)
+}
+
+/// Where the picture of an item is drawn, for the way to its page.
+pub struct Artwork {
+    rect: Rect,
+    radius: f32,
+    picture: Option<Picture>,
+}
+
+/// The picture of an item in `rect`, or its symbol. `still` is where it rests while `rect` grows
+/// under the pointer. It stays empty while the picture is on its way back from the title page.
+pub fn artwork(
+    p: &Painter,
+    cx: &mut Cx,
+    item: &Item,
+    still: Rect,
+    rect: Rect,
+    art: Art,
+) -> Artwork {
+    let radius = if is_round(item.kind) {
+        rect.width() / 2.0
+    } else {
+        14.0
+    };
+    let image = if art == Art::Wide {
+        item.wide()
+    } else {
+        item.poster()
+    };
+    let picture = image.clone().map(Picture::Server);
+    let away = picture
+        .as_ref()
+        .is_some_and(|picture| super::cover::card(p.ctx(), still, picture));
+    if away {
+        p.rect_filled(rect, radius, theme::raised());
+    } else if !cx.images.paint(p, cx.client, rect, image.as_ref(), radius) {
+        symbol::paint(
+            p,
+            rect.center(),
+            glyph_of(item.kind),
+            regular(still.width() * 0.22),
+            theme::faint(),
+        );
+    }
+    p.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, Color32::from_white_alpha(14)),
+        StrokeKind::Inside,
+    );
+    Artwork {
+        rect,
+        radius,
+        picture,
+    }
+}
+
+/// Does what a click on an item does, and lets its picture fly to the page.
+pub fn open(ctx: &egui::Context, cx: &mut Cx, item: &Item, from: Artwork) {
+    if matches!(item.kind, Kind::Movie | Kind::Series | Kind::Episode)
+        && let Some(picture) = from.picture
+    {
+        let place = super::cover::Place {
+            rect: from.rect,
+            radius: from.radius,
+            picture,
+        };
+        super::cover::take_off(ctx, place);
+    }
+    activate(cx, item);
 }
 
 /// What a click on an item does.
@@ -875,7 +912,7 @@ pub fn page_of(item: &Item) -> Route {
     }
 }
 
-fn playable(kind: Kind) -> bool {
+pub fn playable(kind: Kind) -> bool {
     !matches!(
         kind,
         Kind::Person

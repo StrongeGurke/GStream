@@ -20,7 +20,7 @@ use super::widgets::{self as w, pill};
 use crate::config::{Account, Config};
 use crate::hardware::Profile;
 use crate::secrets;
-use crate::services::{Link, SignIn};
+use crate::services::{Link, SignIn, refused};
 use crate::task::{Load, Rt};
 use crate::theme::{self, Spring, display, regular, semibold};
 
@@ -200,11 +200,6 @@ impl Setup {
             ui.ctx().request_repaint();
         }
         if over {
-            if self.link.busy().is_some() {
-                // Nobody waits for the answer here any more, so the home page recommends it again.
-                let key = cfg.account_key();
-                cfg.requests.answered.remove(&key);
-            }
             cfg.setup = None;
         }
         over
@@ -410,17 +405,14 @@ impl Setup {
         *go = Some(SERVER + 1);
     }
 
-    /// Finds the Seerr that belongs to the server and connects it with one click. Nothing here has
-    /// to be done to go on.
+    /// Finds the Seerr that belongs to the server and connects it. Nothing here has to be done to
+    /// go on: the home page tries it again.
     fn requests(&mut self, ui: &mut Ui, rt: &Rt, cfg: &mut Config) {
         let Some((account, client)) = active(cfg) else {
             let text = tr("Sign in to Jellyfin first.");
             return w::wrapped(ui, text, regular(14.0), theme::muted());
         };
         let user = account.user_id.clone();
-        // Whoever saw this isn't asked again later.
-        let key = cfg.account_key();
-        cfg.requests.answered.insert(key);
         let address = cfg.requests.address(&user).to_owned();
         if !address.is_empty() {
             ui.horizontal(|ui| {
@@ -439,11 +431,14 @@ impl Setup {
             && let Load::Ready(Some(at)) = &self.seerr
         {
             self.address.clone_from(at);
+            if !refused(cfg, client.base()) {
+                self.link.automatic(rt, &client, at);
+            }
         }
         let busy = self.link.busy().is_some();
         let (title, text) = match &self.seerr {
             Load::Ready(Some(at)) => (
-                tr("Recommended: connect Seerr with your Jellyfin account"),
+                tr("Your Seerr"),
                 tr_with(
                     "Found at {address}. No password needed.",
                     &[("address", at)],

@@ -194,7 +194,7 @@ const ENTRIES: [Entry; 204] = [
     at(Section::Privacy, mark("Connections"), "", "network netzwerk verbindungen datenschutz"),
     at(Section::Privacy, mark("Your Jellyfin server"), "", "https encryption verschlüsselung"),
     at(Section::Privacy, mark("GitHub, for updates"), mark("One request per start for the latest version number."), "update version"),
-    at(Section::Privacy, "Seerr", mark("Requests and who asked for what. While it isn't connected, GStream looks for it beside your server once per start."), "requests anfragen"),
+    at(Section::Privacy, "Seerr", mark("Requests and who asked for what. GStream looks for it beside your server and connects it with your Jellyfin account, unless you disconnected it."), "requests anfragen"),
     at(Section::Privacy, mark("Stremio's public catalogue"), mark("Popular titles while there is no Seerr, and searches if you allow that. It sees your IP address, nothing about you."), "cinemeta stremio katalog catalogue"),
     at(Section::Privacy, mark("Posters of titles you don't have"), mark("Loaded from image.tmdb.org or Stremio when such titles are on screen. Nothing of yours is sent along."), "tmdb bilder images"),
     at(Section::Privacy, mark("Tor mode"), mark("Takes all of these through the Tor network. None of them learns your address."), "onion vpn proxy anonym"),
