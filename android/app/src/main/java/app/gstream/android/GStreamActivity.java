@@ -167,6 +167,13 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
     }
 
     @Override
+    protected void onDestroy() {
+        android.util.Log.i("GStream", "onDestroy, finishing=" + isFinishing()
+                + " changing=" + getChangingConfigurations());
+        super.onDestroy();
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         nativeStopped();

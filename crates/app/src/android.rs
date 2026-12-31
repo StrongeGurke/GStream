@@ -290,12 +290,31 @@ pub fn left_picture_in_picture() -> bool {
     LEFT_PIP.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Before each frame: what came from the keyboard, how much of the window is covered, and whether
-/// the keyboard should be there at all.
+/// After each frame: whether the keyboard should be there, and what was copied.
+fn after_frame(ctx: &egui::Context) {
+    let wanted = ctx.egui_wants_keyboard_input();
+    if KEYBOARD.swap(wanted, std::sync::atomic::Ordering::Relaxed) != wanted {
+        tell("showKeyboard", "(Z)V", &[JValue::from(wanted)]);
+    }
+    // eframe has no clipboard on Android: what the app copies goes to the system from here.
+    let copied = ctx.output(|o| {
+        o.commands.iter().find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+    });
+    if let Some(t) = copied {
+        ask_flag("setClipboard", &[&t]);
+    }
+}
+
+/// Before each frame: what came from the keyboard, and how much of the window is covered.
 pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
     use std::sync::atomic::Ordering::Relaxed;
 
-    let _ = CONTEXT.set(ctx.clone());
+    if CONTEXT.set(ctx.clone()).is_ok() {
+        ctx.on_end_pass("android", std::sync::Arc::new(|ui| after_frame(ui.ctx())));
+    }
     let key = |key, pressed| Event::Key {
         key,
         physical_key: None,
@@ -317,21 +336,6 @@ pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 raw.events.push(key(k, false));
             }
         }
-    }
-
-    let wanted = ctx.egui_wants_keyboard_input();
-    if KEYBOARD.swap(wanted, Relaxed) != wanted {
-        tell("showKeyboard", "(Z)V", &[JValue::from(wanted)]);
-    }
-    // eframe has no clipboard on Android: what the app copies goes to the system from here.
-    let copied = ctx.output(|o| {
-        o.commands.iter().find_map(|c| match c {
-            egui::OutputCommand::CopyText(t) => Some(t.clone()),
-            _ => None,
-        })
-    });
-    if let Some(t) = copied {
-        ask_flag("setClipboard", &[&t]);
     }
 
     if let Some(view) = raw.viewports.get_mut(&raw.viewport_id) {
@@ -580,9 +584,9 @@ fn android_main(app: AndroidApp) {
         android_app: Some(app),
         ..Default::default()
     };
-    if let Err(e) = crate::run(cfg, None, None, options) {
-        log::error!("{e}");
-    }
+    log::info!("window opens");
+    let result = crate::run(cfg, None, None, options);
+    log::info!("window closed: {result:?}");
     // The activity is gone. A second one in the same process would find the old state.
     std::process::exit(0);
 }
