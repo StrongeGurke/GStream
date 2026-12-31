@@ -11,7 +11,7 @@ use super::settings::{heading, row, switch};
 use super::widgets::{self as w, pill};
 use crate::cx::{Action, Cx};
 use crate::discovery::Home;
-use crate::i18n::{mark, tr, tr_with};
+use crate::i18n::{mark, tr, tr_count, tr_with};
 use crate::theme::{self, regular, semibold};
 
 const OPINIONS: [(Opinion, &str, &str); 6] = [
@@ -331,6 +331,25 @@ fn saved(ui: &mut Ui, cx: &mut Cx) {
         .filter(|(_, p)| p.account == account)
         .map(|(n, p)| (n, p.name.clone()))
         .collect();
+    let unlisted = cx
+        .cfg
+        .unlisted
+        .iter()
+        .filter(|u| u.account == account)
+        .count();
+    if unlisted > 0 {
+        let text = tr_count("{n} removed title", "{n} removed titles", unlisted);
+        row(
+            ui,
+            &text,
+            tr("Taken off “Continue watching” and “Next up”."),
+            |ui| {
+                if pill(ui, icon::ARROW_COUNTER_CLOCKWISE, tr("Show again"), false).clicked() {
+                    cx.cfg.unlisted.retain(|u| u.account != account);
+                }
+            },
+        );
+    }
     if mine.is_empty() {
         return;
     }

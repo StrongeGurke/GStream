@@ -59,7 +59,7 @@ impl Entry {
 }
 
 #[rustfmt::skip]
-const ENTRIES: [Entry; 199] = [
+const ENTRIES: [Entry; 203] = [
     at(Section::Playback, "", "", "play wiedergabe lecture reproducción"),
     at(Section::Playback, mark("Streaming quality"), mark("“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert."), "bitrate bandbreite bandwidth mbit débit velocidad auflösung resolution transcode transkodieren"),
     at(Section::Playback, mark("Choose the best version"), mark("When a title has several files, GStream compares them with your screen, graphics card, languages and connection. The menu of the player says why, and you can always pick another one."), "auto version datei file fichier archivo 4k remux quelle source").under("Streaming quality"),
@@ -193,13 +193,17 @@ const ENTRIES: [Entry; 199] = [
     at(Section::Privacy, mark("Connections"), "", "network netzwerk verbindungen datenschutz"),
     at(Section::Privacy, mark("Your Jellyfin server"), "", "https encryption verschlüsselung"),
     at(Section::Privacy, mark("GitHub, for updates"), mark("One request per start for the latest version number."), "update version"),
-    at(Section::Privacy, mark("Tor mode"), mark("Takes both of these through the Tor network. Your server doesn't learn your address."), "onion vpn proxy anonym"),
+    at(Section::Privacy, "Seerr", mark("Requests and who asked for what. While it isn't connected, GStream looks for it beside your server once per start."), "requests anfragen"),
+    at(Section::Privacy, mark("Stremio's public catalogue"), mark("Popular titles while there is no Seerr, and searches if you allow that. It sees your IP address, nothing about you."), "cinemeta stremio katalog catalogue"),
+    at(Section::Privacy, mark("Posters of titles you don't have"), mark("Loaded from image.tmdb.org or Stremio when such titles are on screen. Nothing of yours is sent along."), "tmdb bilder images"),
+    at(Section::Privacy, mark("Tor mode"), mark("Takes all of these through the Tor network. None of them learns your address."), "onion vpn proxy anonym"),
     at(Section::Privacy, mark("The pet's assistant"), mark("Sends your questions to the model chosen under Pet. Nothing goes there while off."), "ai ki llm"),
     at(Section::Privacy, mark("Report a problem"), mark("GStream sends nothing by itself. It opens GitHub, Telegram, Signal or your mail program when you ask."), "bug fehler support"),
     at(Section::Privacy, mark("What others can see"), "", ""),
     at(Section::Privacy, mark("Discord status"), mark("Hands what is playing to the Discord app on this PC, which shows it on your profile."), "rich presence"),
     at(Section::Privacy, mark("Show titles in Windows"), mark("Media keys work either way. Off hides what is playing from the lock screen and the volume overlay."), "media keys smtc lock screen sperrbildschirm medientasten"),
-    at(Section::Privacy, mark("Tell the server this PC's name"), mark("Your server lists devices by name. Off shows “Windows PC” from the next sign-in on."), "device name gerätename hostname"),
+    at(Section::Privacy, mark("Tell the server this PC's name"), mark("Your server lists devices by name. Off shows “Windows PC” from the next start on."), "device name gerätename hostname"),
+    at(Section::Privacy, mark("Own device name"), mark("What your server lists instead, from the next start on. Empty uses the choice above."), "device name gerätename pseudonym"),
     at(Section::Security, "", "", "pin lock https sicherheit"),
     at(Section::Security, mark("App lock"), "", "pin password sperre lock kennwort code verrouillage bloqueo"),
     at(Section::Security, mark("Change or remove"), mark("Enter the current PIN to remove the lock. Ctrl+L locks at once."), "pin lock sperre").under("Protect GStream with a PIN"),

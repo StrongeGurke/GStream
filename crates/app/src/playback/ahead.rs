@@ -249,7 +249,7 @@ impl Playback {
             let route = gstream_api::net::epoch();
             let options = cfg.player.clone();
             let ctx = self.rt.ctx.clone();
-            let agent = format!("GStream/{}", env!("CARGO_PKG_VERSION"));
+            let agent = "GStream".to_owned();
             // Starting an engine takes a moment, which nobody should notice.
             self.ahead.spare = self.rt.load(async move {
                 // When Tor is switched on meanwhile, the address belongs to the old way.

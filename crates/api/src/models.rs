@@ -417,6 +417,15 @@ impl MediaStream {
     }
 }
 
+/// Another account of the server, reduced to what is needed to show who somebody is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Account {
+    pub id: String,
+    pub name: String,
+    pub primary_image_tag: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

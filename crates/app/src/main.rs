@@ -22,6 +22,7 @@ mod i18n;
 mod images;
 mod local;
 mod lock;
+mod people;
 mod pet;
 mod pins;
 mod playback;
@@ -40,6 +41,7 @@ mod taskbar;
 mod theme;
 mod tor;
 mod ui;
+mod unlisted;
 mod update;
 
 use eframe::egui;

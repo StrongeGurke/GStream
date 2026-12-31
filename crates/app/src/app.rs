@@ -722,6 +722,7 @@ impl App {
                 }
                 Action::Enqueue { item, next } => session.enqueue(&self.rt, item, next),
                 Action::Mix(item) => session.mix(&self.rt, &item),
+                Action::ShuffleAll(from) => session.shuffle_all(&self.rt, *from),
                 Action::Favorite(item, on) => session.mark(&self.rt, &item, Some(on), None),
                 Action::Played(item, on) => session.mark(&self.rt, &item, None, Some(on)),
                 Action::Photos { from, slideshow } => {

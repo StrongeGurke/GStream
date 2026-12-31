@@ -54,6 +54,20 @@ pub struct Library {
     generation: u64,
 }
 
+/// Every song of the view, in random order: its library, genre and favorites stay.
+fn shuffled(view: &ItemQuery) -> ItemQuery {
+    ItemQuery {
+        parent: view.parent.clone(),
+        genre: view.genre.clone(),
+        favorite: view.favorite,
+        kinds: "Audio",
+        sort: SortBy::Random,
+        limit: 100,
+        count: false,
+        ..ItemQuery::default()
+    }
+}
+
 fn tab(name: &'static str, kinds: &'static str, art: Art, base: &ItemQuery) -> Tab {
     Tab {
         name,
@@ -404,6 +418,12 @@ impl Library {
     }
 
     fn controls(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if self.music
+            && !self.query.parent.is_empty()
+            && w::chip_with(ui, icon::SHUFFLE, tr("Shuffle all"), "", false).clicked()
+        {
+            cx.act(Action::ShuffleAll(Box::new(shuffled(&self.query))));
+        }
         let before = self.query.clone();
         let current = SortBy::MENU
             .iter()

@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
-use crate::models::{AuthResult, QuickConnect, ServerInfo, User};
+use crate::models::{Account, AuthResult, QuickConnect, ServerInfo, User};
 use crate::net::{self, Answer, Request};
 
 /// How this installation identifies itself to servers.
@@ -127,6 +127,12 @@ impl Client {
     }
 
     // --- Authentication ---
+
+    /// Name and picture of everybody with an account, for showing who is who. Servers that don't
+    /// tell an ordinary account answer with an error.
+    pub async fn people(&self) -> Result<Vec<Account>> {
+        self.get("/Users", &[]).await
+    }
 
     pub async fn public_users(&self) -> Result<Vec<User>> {
         self.get("/Users/Public", &[]).await

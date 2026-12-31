@@ -117,6 +117,8 @@ pub enum Action {
         next: bool,
     },
     Mix(Item),
+    /// Every song this query finds, in random order and without an end.
+    ShuffleAll(Box<gstream_api::ItemQuery>),
     Favorite(Item, bool),
     Played(Item, bool),
     Toast(String),
@@ -185,6 +187,10 @@ pub struct Cx<'a> {
     pub asked: &'a Asked,
     /// What the server has, for titles from elsewhere. See `Cx::held`.
     pub catalogue: &'a crate::discover::Catalogue,
+    /// The other accounts, for their pictures.
+    pub people: &'a crate::people::People,
+    /// Set while a row is drawn whose titles can be taken off.
+    pub unlisting: bool,
     pub actions: &'a mut Vec<Action>,
 }
 

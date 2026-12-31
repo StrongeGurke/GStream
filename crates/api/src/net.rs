@@ -155,7 +155,8 @@ impl Http {
         let slow = matches!(route, Route::Proxy(_));
         let base = || {
             let b = reqwest::Client::builder()
-                .user_agent(concat!("GStream/", env!("CARGO_PKG_VERSION")))
+                // Without the version: other servers have no use for it, and yours gets it anyway.
+                .user_agent("GStream")
                 .connect_timeout(Duration::from_secs(if slow { 45 } else { 8 }))
                 .timeout(Duration::from_secs(if slow { 90 } else { 30 }))
                 .pool_idle_timeout(Duration::from_secs(90))

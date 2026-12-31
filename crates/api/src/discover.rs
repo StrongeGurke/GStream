@@ -332,6 +332,142 @@ fn entry(v: &Value, fallback: Option<bool>) -> Option<Title> {
     })
 }
 
+/// Somebody as Seerr knows them. Nothing but what is shown: no address, no number of Seerr.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Requester {
+    /// Empty if Seerr knows nothing but an e-mail address, which is never shown.
+    pub name: String,
+    /// The account of the Jellyfin server, empty for an account of Seerr alone.
+    pub jellyfin_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Approval {
+    Waiting,
+    /// The request was approved as it was made, by the right of whoever asked.
+    Automatic,
+    /// Somebody else who may manage requests said yes.
+    By(Requester),
+    Declined(Option<Requester>),
+    /// Approved, but Seerr doesn't say by whom.
+    Unknown,
+}
+
+/// How far a request is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Waiting,
+    Approved,
+    Declined,
+    Failed,
+    Available,
+}
+
+/// One request for a title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asking {
+    pub by: Requester,
+    pub approval: Approval,
+    pub progress: Progress,
+    /// The seasons asked for, empty for a film.
+    pub seasons: Vec<u32>,
+}
+
+/// Rights of Seerr that let somebody approve what others ask for: administrator, manage requests.
+const MAY_APPROVE: u64 = 2 | 16;
+
+fn requester(v: &Value) -> Requester {
+    let name = ["displayName", "username", "jellyfinUsername"]
+        .iter()
+        .filter_map(|k| v[*k].as_str())
+        .map(str::trim)
+        // Seerr falls back to the e-mail address if an account has no name.
+        .find(|n| !n.is_empty() && !n.contains('@'))
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(64)
+        .collect();
+    let jellyfin_id = v["jellyfinUserId"]
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .collect();
+    Requester { name, jellyfin_id }
+}
+
+/// The requests of a title's `mediaInfo`. Declined ones only count while there is no other.
+fn askings(media: &Value) -> Vec<Asking> {
+    let mut requests: Vec<&Value> = media["requests"].as_array().into_iter().flatten().collect();
+    requests.sort_by(|a, b| a["createdAt"].as_str().cmp(&b["createdAt"].as_str()));
+    let mut out: Vec<Asking> = Vec::new();
+    for r in requests {
+        let asker = &r["requestedBy"];
+        if asker["id"].is_null() {
+            continue;
+        }
+        let decided = &r["modifiedBy"];
+        let manager = decided["permissions"].as_u64().unwrap_or_default() & MAY_APPROVE != 0;
+        let other = decided["id"].is_u64() && decided["id"] != asker["id"];
+        let status = r["status"].as_u64().unwrap_or_default();
+        let (approval, progress) = match status {
+            1 => (Approval::Waiting, Progress::Waiting),
+            3 => {
+                let by = (other && manager).then(|| requester(decided));
+                (Approval::Declined(by), Progress::Declined)
+            }
+            _ => {
+                let approval = if decided["id"].is_u64() && !other {
+                    Approval::Automatic
+                } else if other && manager {
+                    Approval::By(requester(decided))
+                } else {
+                    Approval::Unknown
+                };
+                let there = media[if r["is4k"] == true {
+                    "status4k"
+                } else {
+                    "status"
+                }] == 5;
+                let progress = match status {
+                    4 => Progress::Failed,
+                    5 => Progress::Available,
+                    _ if there => Progress::Available,
+                    _ => Progress::Approved,
+                };
+                (approval, progress)
+            }
+        };
+        let seasons: Vec<u32> = (r["seasons"].as_array().into_iter().flatten())
+            .filter_map(|s| s["seasonNumber"].as_u64())
+            .map(|n| n as u32)
+            .collect();
+        let by = requester(asker);
+        // Season after season of the same person is one line.
+        match out
+            .iter_mut()
+            .find(|a| a.by == by && a.approval == approval && a.progress == progress)
+        {
+            Some(same) => same.seasons.extend(seasons),
+            None => out.push(Asking {
+                by,
+                approval,
+                progress,
+                seasons,
+            }),
+        }
+    }
+    for a in &mut out {
+        a.seasons.sort_unstable();
+        a.seasons.dedup();
+    }
+    if out.iter().any(|a| a.progress != Progress::Declined) {
+        out.retain(|a| a.progress != Progress::Declined);
+    }
+    out
+}
+
 /// Seerr's numbers for how far something is.
 fn availability(status: &Value) -> Availability {
     match status.as_u64() {
@@ -585,6 +721,15 @@ impl Seerr {
             Err(Error::Server(404) | Error::NotFound) => Ok(None),
             other => other,
         }
+    }
+
+    /// Who asked for a title and who approved it, the first first. Empty if nobody did.
+    pub async fn asked_by(&self, tmdb: u64, series: bool) -> Result<Vec<Asking>> {
+        let kind = if series { "tv" } else { "movie" };
+        let request = self.request(Method::GET, &format!("/{kind}/{tmdb}"));
+        let res = request.send().await?;
+        let v: Value = decode(&read(res, MAX_LIST).await?)?;
+        Ok(askings(&v["mediaInfo"]))
     }
 
     /// Asks for a movie, or all seasons of a series that nobody asked for yet. Returns how far it
@@ -859,6 +1004,68 @@ mod tests {
         };
         let seerr = Seerr::resume(&base, "x=y");
         assert_eq!(seerr.lookup(&title).await.unwrap(), None);
+    }
+
+    #[test]
+    fn who_asked_and_who_said_yes() {
+        let user = |id: u64, name: &str, rights: u64| {
+            json!({ "id": id, "displayName": name, "permissions": rights,
+                    "email": "someone@example.org", "jellyfinUserId": format!("{id:032x}") })
+        };
+        let request = |by: &Value, decided: &Value, status: u64, day: u32, season: u64| {
+            json!({ "status": status, "createdAt": format!("2026-01-0{day}"), "requestedBy": by,
+                    "modifiedBy": decided, "seasons": [{ "seasonNumber": season }] })
+        };
+        let (max, admin) = (user(5, "Max", 32), user(1, "Admin", 2));
+        let none = Value::Null;
+        let read =
+            |list: Vec<Value>, status: u64| askings(&json!({ "status": status, "requests": list }));
+
+        // Approved by an administrator, then the file arrived.
+        let got = read(vec![request(&max, &admin, 2, 1, 1)], 5);
+        assert_eq!(got[0].by.name, "Max");
+        assert_eq!(got[0].progress, Progress::Available);
+        assert_eq!(got[0].approval, Approval::By(requester(&admin)));
+        assert_eq!(got[0].by.jellyfin_id, format!("{:032x}", 5));
+
+        // Approved as it was made: nobody else was involved.
+        let got = read(
+            vec![request(&max, &max, 2, 1, 1), request(&max, &max, 2, 2, 2)],
+            3,
+        );
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (got[0].seasons.as_slice(), &got[0].approval),
+            ([1, 2].as_slice(), &Approval::Automatic)
+        );
+
+        // Waiting, and nobody named: no approver is made up.
+        let got = read(vec![request(&max, &none, 1, 1, 1)], 2);
+        assert_eq!(got[0].approval, Approval::Waiting);
+        let got = read(vec![request(&max, &none, 2, 1, 1)], 3);
+        assert_eq!(got[0].approval, Approval::Unknown);
+        // Somebody without the right to approve doesn't count as approver.
+        let got = read(vec![request(&max, &user(7, "Eve", 32), 2, 1, 1)], 3);
+        assert_eq!(got[0].approval, Approval::Unknown);
+
+        // A declined one only while there is nothing else.
+        let got = read(vec![request(&max, &admin, 3, 1, 1)], 1);
+        assert_eq!(got[0].progress, Progress::Declined);
+        let got = read(
+            vec![
+                request(&max, &admin, 3, 1, 1),
+                request(&admin, &admin, 2, 2, 1),
+            ],
+            3,
+        );
+        assert_eq!((got.len(), got[0].by.name.as_str()), (1, "Admin"));
+
+        // An address instead of a name stays away, and nothing asks to be shown for no request.
+        let nameless = json!({ "id": 9, "displayName": "who@example.org", "username": null });
+        let got = read(vec![request(&nameless, &none, 1, 1, 1)], 2);
+        assert_eq!(got[0].by.name, "");
+        assert!(!format!("{got:?}").contains('@'));
+        assert!(askings(&none).is_empty());
     }
 
     #[tokio::test]

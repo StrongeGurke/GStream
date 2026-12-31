@@ -920,6 +920,122 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
     }
 }
 
+/// The round picture of an account of the server, or its initial.
+pub fn avatar(
+    p: &Painter,
+    cx: &mut Cx,
+    rect: Rect,
+    account: Option<(&str, Option<&str>)>,
+    name: &str,
+) {
+    let picture = account.and_then(|(id, tag)| {
+        // An account known to have none isn't asked for one.
+        let path = match tag {
+            Some(tag) => format!("/UserImage?userId={id}&tag={tag}"),
+            None if cx.people.with_id(id).is_some() => return None,
+            None => format!("/UserImage?userId={id}"),
+        };
+        cx.images.get(cx.client, path)
+    });
+    if let Some((tex, _)) = picture {
+        let uv = crate::images::cover(tex.resolution(), rect);
+        let radius = egui::CornerRadius::same((rect.width() / 2.0) as u8);
+        p.add(crate::images::textured(rect, radius, &tex, uv, p.opacity()));
+    } else {
+        initial(p, rect, name);
+    }
+}
+
+pub fn initial(p: &Painter, rect: Rect, name: &str) {
+    p.circle_filled(rect.center(), rect.width() / 2.0, theme::hover());
+    let first: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        first,
+        semibold(rect.width() * 0.43),
+        theme::text(),
+    );
+}
+
+/// The account of the server with this name, as `avatar` wants it.
+fn account_named(cx: &Cx, name: &str) -> Option<(String, Option<String>)> {
+    let found = cx.people.named(name)?;
+    Some((found.id.clone(), found.primary_image_tag.clone()))
+}
+
+/// Everybody of a group as pictures with names. Whoever joins while it is shown comes in softly.
+pub fn members(ui: &mut Ui, cx: &mut Cx, names: &[String]) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        for name in names {
+            let id = egui::Id::unique(("member", name));
+            let t = motion::entrance(ui.ctx(), id);
+            let text = layout(ui.painter(), name, semibold(13.0), theme::text(), 200.0, 1);
+            let size = vec2(text.size().x + 50.0, 34.0);
+            let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
+            let rect = rect.translate(vec2(0.0, 6.0 * (1.0 - t)));
+            let mut p = ui.painter().clone();
+            p.multiply_opacity(t);
+            p.rect_filled(rect, 17.0, theme::raised());
+            let face = Rect::from_center_size(
+                pos2(rect.left() + 18.0, rect.center().y),
+                Vec2::splat(26.0),
+            );
+            let account = account_named(cx, name);
+            let account = account
+                .as_ref()
+                .map(|(id, tag)| (id.as_str(), tag.as_deref()));
+            avatar(&p, cx, face, account, name);
+            let at = pos2(rect.left() + 38.0, rect.center().y - text.size().y / 2.0);
+            p.galley(at, text, theme::text());
+            r.widget_info(|| WidgetInfo::labeled(Role::Label, true, name.as_str()));
+        }
+    });
+}
+
+/// The pictures of a group, each a little over the one before. Names are in the tooltip.
+pub fn faces(ui: &mut Ui, cx: &mut Cx, names: &[String]) {
+    const SIZE: f32 = 28.0;
+    const STEP: f32 = 20.0;
+    const MOST: usize = 6;
+    let shown = names.len().min(MOST);
+    let more = names.len() - shown;
+    let count = shown + usize::from(more > 0);
+    if count == 0 {
+        return;
+    }
+    let width = SIZE + STEP * (count - 1) as f32;
+    let (rect, r) = ui.allocate_exact_size(vec2(width, SIZE), Sense::hover());
+    for (n, name) in names.iter().take(shown).enumerate() {
+        let face = Rect::from_min_size(rect.min + vec2(n as f32 * STEP, 0.0), Vec2::splat(SIZE));
+        // A rim in the color behind it keeps neighbors apart.
+        (ui.painter()).circle_filled(face.center(), SIZE / 2.0 + 2.0, theme::raised());
+        let account = account_named(cx, name);
+        let account = account
+            .as_ref()
+            .map(|(id, tag)| (id.as_str(), tag.as_deref()));
+        avatar(&ui.painter().clone(), cx, face, account, name);
+    }
+    if more > 0 {
+        let at = rect.min + vec2(shown as f32 * STEP + SIZE / 2.0, SIZE / 2.0);
+        ui.painter()
+            .circle_filled(at, SIZE / 2.0 + 2.0, theme::raised());
+        ui.painter().circle_filled(at, SIZE / 2.0, theme::hover());
+        let text = format!("+{more}");
+        ui.painter().text(
+            at,
+            egui::Align2::CENTER_CENTER,
+            text,
+            semibold(12.0),
+            theme::text(),
+        );
+    }
+    let all = names.join(", ");
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, all.as_str()));
+    r.on_hover_text(all);
+}
+
 pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item) {
     menu_of(ui, cx, item, false);
 }
@@ -994,6 +1110,13 @@ pub fn menu_of(ui: &mut Ui, cx: &mut Cx, item: &Item, thumbs: bool) {
             from: item.clone(),
             slideshow: true,
         });
+    }
+    if cx.unlisting && entry(ui, icon::EYE_SLASH, tr("Remove from this row")) {
+        let account = cx.cfg.account_key();
+        let position = data.playback_position_ticks;
+        crate::unlisted::add(&mut cx.cfg.unlisted, &account, &item.id, position);
+        let text = tr("Removed. It comes back when you watch on.");
+        cx.act(Action::Toast(text.into()));
     }
     if item.kind == Kind::Book && entry(ui, icon::BOOK_OPEN, tr("Read")) {
         cx.act(Action::Read(item.clone()));

@@ -12,6 +12,7 @@ use crate::i18n::{tr, tr_with};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
+use gstream_api::ItemQuery;
 use gstream_api::models::{Item, Kind, Lyrics, Segment};
 use gstream_api::models::{MediaSource, UserPolicy};
 use gstream_api::{
@@ -108,6 +109,24 @@ pub enum Notice {
     Loaded,
 }
 
+/// Songs left in the queue at which "Shuffle all" draws again, and how long it waits after that.
+const DRAW_AT: usize = 10;
+const DRAW_REST: Duration = Duration::from_secs(30);
+/// A song doesn't come back while it is among this many of the last ones.
+const REMEMBERED: usize = 300;
+
+/// What of a new draw goes into the queue: nothing that was among the last songs. A library that
+/// is too small for that starts over.
+fn drawn_songs(queue: &[Item], found: Vec<Item>) -> Vec<Item> {
+    let recent = &queue[queue.len().saturating_sub(REMEMBERED)..];
+    let fresh: Vec<Item> = found
+        .iter()
+        .filter(|i| recent.iter().all(|q| q.id != i.id))
+        .cloned()
+        .collect();
+    if fresh.is_empty() { found } else { fresh }
+}
+
 pub struct Playback {
     rt: Rt,
     hwnd: *mut c_void,
@@ -145,6 +164,10 @@ pub struct Playback {
     /// More like the last song of the queue, and for which song.
     more: Load<Vec<Item>>,
     more_for: String,
+    /// What "Shuffle all" draws from, so that the queue never runs out.
+    endless: Option<ItemQuery>,
+    /// When it was last asked for more, so that a server that fails isn't asked every frame.
+    drawn: Option<Instant>,
     picture: Load<()>,
     ahead: ahead::Ahead,
     /// Series and language of the second subtitles.
@@ -194,6 +217,8 @@ impl Playback {
             sleep: None,
             more: Load::Idle,
             more_for: String::new(),
+            endless: None,
+            drawn: None,
             picture: Load::Idle,
             ahead: Default::default(),
             second_language: None,
@@ -238,7 +263,16 @@ impl Playback {
 
     // --- Starting and stopping ---
 
+    /// Plays `q`, the first draw of `from`, and goes on drawing from it for as long as it plays.
+    pub fn play_endless(&mut self, client: &Client, cfg: &Config, q: Queue, from: ItemQuery) {
+        self.play(client, cfg, q);
+        self.endless = Some(from);
+    }
+
     pub fn play(&mut self, client: &Client, cfg: &Config, q: Queue) {
+        self.endless = None;
+        self.drawn = None;
+        self.more = Load::Idle;
         self.unshuffled = None;
         self.bitrate = None;
         self.queue = q.items;
@@ -466,6 +500,7 @@ impl Playback {
         self.playlist_item = None;
         self.queue.clear();
         self.unshuffled = None;
+        self.endless = None;
         keep_awake(false);
         self.notices.push(Notice::Closed);
     }
@@ -487,7 +522,7 @@ impl Playback {
         if self.player.is_none() {
             self.host = HostWindow::new(self.hwnd);
             let ctx = self.rt.ctx.clone();
-            let agent = format!("GStream/{}", env!("CARGO_PKG_VERSION"));
+            let agent = "GStream".to_owned();
             match Player::new(
                 self.host.as_ref().map(HostWindow::wid),
                 &options,
@@ -723,8 +758,38 @@ impl Playback {
         }
     }
 
+    /// Draws the next songs of "Shuffle all" well before the queue ends.
+    fn draw_more(&mut self, client: &Client, from: ItemQuery) {
+        if let Some(done) = self.more.take() {
+            match done {
+                Ok(found) if !self.queue.is_empty() => {
+                    let fresh = drawn_songs(&self.queue, found);
+                    self.enqueue(fresh, false);
+                }
+                Ok(_) => {}
+                Err(e) => log::warn!("no more songs to shuffle: {e}"),
+            }
+        }
+        let playing = self
+            .current
+            .as_ref()
+            .is_some_and(|c| c.loaded && c.item.kind == Kind::Audio);
+        let rested = self.drawn.is_none_or(|t| t.elapsed() > DRAW_REST);
+        let low = self.queue.len().saturating_sub(self.index) <= DRAW_AT;
+        if playing && low && rested && self.group.is_none() && !self.more.is_pending() {
+            self.drawn = Some(Instant::now());
+            let client = client.clone();
+            self.more = self
+                .rt
+                .fetch(async move { Ok(client.items(&from).await?.items) });
+        }
+    }
+
     /// Continues with similar songs when the queue ends.
     fn keep_playing(&mut self, client: &Client, cfg: &Config) {
+        if let Some(from) = self.endless.clone() {
+            return self.draw_more(client, from);
+        }
         if let Some(Ok(items)) = self.more.take() {
             let fresh: Vec<Item> = items
                 .into_iter()
