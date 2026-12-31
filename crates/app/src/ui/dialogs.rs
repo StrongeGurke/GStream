@@ -653,10 +653,8 @@ impl DialogState {
                 &sync.state
             };
             let state = group_state(state);
-            ui.label(
-                RichText::new(format!("{state}  ·  {}", g.participants.join(", ")))
-                    .color(theme::muted()),
-            );
+            ui.label(RichText::new(state).color(theme::muted()));
+            w::members(ui, cx, &g.participants);
             w::wrapped(
                 ui,
                 tr("Anything you play now plays for everyone. Pausing and seeking stay in sync."),
@@ -1033,13 +1031,16 @@ fn group_card(ui: &mut Ui, cx: &mut Cx, card: &GroupCard) -> bool {
                 ui.vertical(|ui| {
                     w::wrapped(ui, &card.group.group_name, semibold(16.0), theme::text());
                     let state = group_state(&card.group.state);
-                    let who = card.group.participants.join(", ");
-                    w::wrapped(
-                        ui,
-                        &format!("{state}  ·  {who}"),
-                        regular(13.0),
-                        theme::muted(),
-                    );
+                    ui.horizontal_wrapped(|ui| {
+                        w::faces(ui, cx, &card.group.participants);
+                        let who = card.group.participants.join(", ");
+                        w::wrapped(
+                            ui,
+                            &format!("{state}  ·  {who}"),
+                            regular(13.0),
+                            theme::muted(),
+                        );
+                    });
                     if let Some(watching) = &card.watching {
                         w::wrapped(
                             ui,

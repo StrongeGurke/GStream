@@ -128,6 +128,12 @@ impl Client {
 
     // --- Authentication ---
 
+    /// Name and picture of everybody with an account, for showing who is who. Servers that don't
+    /// tell an ordinary account answer with an error.
+    pub async fn people(&self) -> Result<Vec<User>> {
+        self.get("/Users", &[]).await
+    }
+
     pub async fn public_users(&self) -> Result<Vec<User>> {
         self.get("/Users/Public", &[]).await
     }

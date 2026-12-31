@@ -6,7 +6,7 @@ use std::time::Duration;
 use reqwest::{Method, Url, header};
 use serde_json::Value;
 
-use crate::discover::{Seerr, read, seerr_address};
+use crate::discover::{Seerr, read};
 use crate::{Client, Error, net};
 
 /// Where Seerr listens unless somebody moved it.
@@ -109,7 +109,7 @@ fn beside(server: &str) -> Vec<String> {
     let mut same = url.clone();
     same.set_path("");
     if same.set_port(Some(SEERR_PORT)).is_ok() {
-        out.extend(seerr_address(same.as_str()));
+        out.extend(net::service_address(same.as_str()));
     }
     let host = url.host_str().unwrap_or_default().trim_end_matches('.');
     if url.domain().is_some()
@@ -128,7 +128,7 @@ fn beside(server: &str) -> Vec<String> {
         let names = NAMES.iter().map(|n| format!("{scheme}://{n}.{parent}"));
         let known: Vec<String> = names
             .filter(|a| Url::parse(a).is_ok_and(|a| a.host_str() != Some(host)))
-            .filter_map(|a| seerr_address(&a).ok())
+            .filter_map(|a| net::service_address(&a).ok())
             .collect();
         out.extend(known);
     }

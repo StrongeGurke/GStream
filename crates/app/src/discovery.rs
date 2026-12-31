@@ -124,7 +124,7 @@ impl RowKind {
 pub struct Home {
     pub spotlight: bool,
     /// Every row once, in the user's order, and whether it is on.
-    #[serde(deserialize_with = "known")]
+    #[serde(deserialize_with = "crate::config::readable")]
     pub rows: Vec<(RowKind, bool)>,
 
     // Switches of versions before 3.0. Read once, never written.
@@ -142,15 +142,6 @@ pub struct Home {
     pub genres: Option<bool>,
     #[serde(skip_serializing)]
     pub rewatch: Option<bool>,
-}
-
-/// Leaves out rows this version doesn't know, instead of refusing all settings because of them.
-fn known<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(RowKind, bool)>, D::Error> {
-    let all = Vec::<serde_json::Value>::deserialize(d)?;
-    Ok(all
-        .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .collect())
 }
 
 impl Default for Home {

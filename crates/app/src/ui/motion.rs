@@ -860,6 +860,25 @@ pub fn fresh<R>(
     .inner
 }
 
+/// How far something that wasn't there at the last frame has come in, 0 to 1.
+pub fn entrance(ctx: &Context, id: Id) -> f32 {
+    let (now, frame) = (ctx.input(|i| i.time), ctx.cumulative_frame_nr());
+    let since = ctx
+        .data(|d| d.get_temp::<(u64, f64)>(id))
+        .filter(|(last, _)| frame <= last + 1)
+        .map_or(now, |(_, since)| since);
+    ctx.data_mut(|d| d.insert_temp(id, (frame, since)));
+    let t = if still() {
+        1.0
+    } else {
+        theme::ease_out(((now - since) / 0.24) as f32)
+    };
+    if t < 1.0 {
+        ctx.request_repaint();
+    }
+    t
+}
+
 /// Entries of a list that appear one after the other when the list does. What changes in it later
 /// is simply there.
 pub fn staggered<R>(ui: &mut Ui, list: &str, n: usize, add: impl FnOnce(&mut Ui) -> R) -> R {

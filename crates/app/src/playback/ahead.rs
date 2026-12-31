@@ -8,6 +8,7 @@
 use std::time::{Duration, Instant};
 
 use gstream_api::models::{Item, Kind};
+use gstream_api::net::USER_AGENT;
 use gstream_api::{Client, PlaybackRequest, Stream};
 use gstream_player::host::HostWindow;
 use gstream_player::{EndReason, Event, LoadRequest, Player};
@@ -249,13 +250,12 @@ impl Playback {
             let route = gstream_api::net::epoch();
             let options = cfg.player.clone();
             let ctx = self.rt.ctx.clone();
-            let agent = format!("GStream/{}", env!("CARGO_PKG_VERSION"));
             // Starting an engine takes a moment, which nobody should notice.
             self.ahead.spare = self.rt.load(async move {
                 // When Tor is switched on meanwhile, the address belongs to the old way.
                 let same_way = move || gstream_api::net::epoch() == route;
                 let start = move || {
-                    let p = Player::new(None, &options, &agent, move || ctx.request_repaint())
+                    let p = Player::new(None, &options, USER_AGENT, move || ctx.request_repaint())
                         .map_err(|e| gstream_api::Error::Playback(e.to_string()))?;
                     p.set_volume(0.0);
                     if !same_way() {

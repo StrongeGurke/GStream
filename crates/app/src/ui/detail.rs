@@ -41,6 +41,8 @@ pub struct Detail {
     loaded: bool,
     /// When the wait for the item began.
     since: Option<f64>,
+    /// Who asked for it.
+    who: super::asked::Who,
 }
 
 impl Detail {
@@ -60,6 +62,7 @@ impl Detail {
         Self {
             seed,
             season,
+            who: Default::default(),
             item: Load::Idle,
             children: Load::Idle,
             seasons: Load::Idle,
@@ -295,6 +298,7 @@ impl Detail {
 
     fn title_page(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
         self.hero(ui, cx, item);
+        self.who.show(ui, cx, item);
         if item.kind == Kind::Series {
             self.episodes(ui, cx);
         }
@@ -1115,7 +1119,7 @@ impl Detail {
     }
 }
 
-fn margin(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub(super) fn margin(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(MARGIN as i8, 0))
         .show(ui, |ui| {

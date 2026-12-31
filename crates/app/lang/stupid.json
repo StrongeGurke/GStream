@@ -485,11 +485,11 @@
   "Il n'y a pas de quartier général secret. Aucun serveur à nous, rien n'est collecté.",
   "No hay ningún cuartel secreto. Sin servidor propio y sin recopilar nada."
  ],
- "Your server lists devices by name. Off shows “Windows PC” from the next sign-in on.": [
-  "Your server keeps a guest book with your PC's name. Off writes the boring “Windows PC” from the next sign-in.",
-  "Dein Server führt ein Gästebuch mit dem Namen deines PCs. Aus trägt ab der nächsten Anmeldung das langweilige „Windows PC“ ein.",
-  "Votre serveur tient un livre d'or avec le nom de votre PC. Désactivé, il y écrira « Windows PC » dès la prochaine connexion.",
-  "Tu servidor tiene un libro de visitas con el nombre de tu PC. Apagado, escribirá «Windows PC» desde el próximo inicio de sesión."
+ "Your server lists devices by name. Off shows “Windows PC” from the next start on.": [
+  "Your server keeps a guest book with your PC's name. Off writes the boring “Windows PC” from the next start.",
+  "Dein Server führt ein Gästebuch mit dem Namen deines PCs. Aus trägt ab dem nächsten Start das langweilige „Windows PC“ ein.",
+  "Votre serveur tient un livre d'or avec le nom de votre PC. Désactivé, il y écrira « Windows PC » dès le prochain démarrage.",
+  "Tu servidor tiene un libro de visitas con el nombre de tu PC. Apagado, escribirá «Windows PC» desde el próximo inicio."
  ],
  "Settings and sign-ins stay for the next installation.": [
   "Your settings and sign-ins wait in the cupboard for the next installation.",

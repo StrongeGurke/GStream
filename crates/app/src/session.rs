@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{Rect, Ui, UiBuilder, vec2};
 use egui_phosphor::regular as icon;
+use gstream_api::ItemQuery;
 use gstream_api::discover::Title;
 use gstream_api::models::{Item, User, UserData};
 use gstream_api::{Client, ServerEvent};
@@ -48,12 +49,14 @@ struct Page {
     id: u64,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(PartialEq)]
 enum How {
     Now,
     Shuffled,
     Next,
     Last,
+    /// "Shuffle all": the queue goes on by itself, drawn from this.
+    Endless(Box<ItemQuery>),
 }
 
 pub struct Session {
@@ -81,6 +84,7 @@ pub struct Session {
     pub link: crate::services::Link,
     asked: crate::asking::Asked,
     catalogue: crate::discover::Catalogue,
+    people: crate::people::People,
     library_news: bool,
 }
 
@@ -128,6 +132,7 @@ impl Session {
             resolving: Load::Idle,
             edits: Vec::new(),
             services: Default::default(),
+            people: Default::default(),
             link: Default::default(),
             asked: Default::default(),
             catalogue: Default::default(),
@@ -482,6 +487,8 @@ impl Session {
             epoch: self.epoch,
             updates: env.updates,
             services: &self.services,
+            people: &self.people,
+            unlisting: false,
             link: &self.link,
             asked: &self.asked,
             catalogue: &self.catalogue,
@@ -497,6 +504,7 @@ impl Session {
         self.services
             .tick(&self.client, env.rt, env.cfg, &self.me.id);
         self.catalogue.tick(&self.client, env.rt, self.epoch);
+        self.people.tick(&self.client, env.rt);
         if self.shown != page.id {
             self.shown = page.id;
             // Whoever leaves a page doesn't wait for it any more.
@@ -602,6 +610,22 @@ impl Session {
                 q.index = 0;
             }
             Ok((q, how))
+        });
+    }
+
+    /// Every song of `from` in random order, without an end.
+    pub fn shuffle_all(&mut self, rt: &Rt, from: Box<ItemQuery>) {
+        let client = self.client.clone();
+        self.resolving = rt.load(async move {
+            let items = client.items(&from).await?.items;
+            Ok((
+                Queue {
+                    items,
+                    index: 0,
+                    start: 0.0,
+                },
+                How::Endless(from),
+            ))
         });
     }
 
@@ -732,6 +756,9 @@ impl Session {
                     };
                     island.toast(text, icon::QUEUE);
                     pb.enqueue(q.items, how == How::Next);
+                }
+                How::Endless(from) if !self.sync.active() => {
+                    pb.play_endless(&self.client, cfg, q, *from);
                 }
                 _ => self.play_queue(cfg, rt, pb, q, how == How::Shuffled),
             },

@@ -247,6 +247,15 @@ pub const fn mark(text: &'static str) -> &'static str {
     text
 }
 
+/// The names a text has places for, which every translation of it needs.
+#[cfg(test)]
+pub(crate) fn placeholders(text: &str) -> std::collections::BTreeSet<&str> {
+    text.split('{')
+        .skip(1)
+        .filter_map(|p| p.split_once('}').map(|(name, _)| name))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -316,13 +325,6 @@ mod tests {
             }
         }
         None
-    }
-
-    fn placeholders(text: &str) -> BTreeSet<&str> {
-        text.split('{')
-            .skip(1)
-            .filter_map(|p| p.split_once('}').map(|(name, _)| name))
-            .collect()
     }
 
     #[test]

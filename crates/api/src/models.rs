@@ -18,6 +18,16 @@ fn yes() -> bool {
     true
 }
 
+/// Whether two ids mean the same: Jellyfin writes them without dashes, others with them.
+pub fn same_id(a: &str, b: &str) -> bool {
+    fn plain(id: &str) -> impl Iterator<Item = u8> {
+        id.bytes()
+            .filter(|&c| c != b'-')
+            .map(|c| c.to_ascii_lowercase())
+    }
+    plain(a).eq(plain(b))
+}
+
 /// Some databases put HTML into their descriptions. Only tags that belong into a text go, so that
 /// "a < b" stays.
 fn prose<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {

@@ -166,15 +166,6 @@ pub fn add(pins: &mut Vec<Pin>, pin: Pin) -> bool {
     !full
 }
 
-/// Leaves out what can't be read, instead of refusing all settings because of it.
-pub fn read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Pin>, D::Error> {
-    let all = Vec::<serde_json::Value>::deserialize(d)?;
-    Ok(all
-        .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,7 +238,7 @@ mod tests {
     fn a_broken_row_does_not_take_the_others_with_it() {
         #[derive(Deserialize)]
         struct File {
-            #[serde(deserialize_with = "read")]
+            #[serde(deserialize_with = "crate::config::readable")]
             pins: Vec<Pin>,
         }
         let text = r#"{"pins":[{"name":"good","filter":{"sort":"DateAdded"}},{"filter":{"sort":"Unknown"}}]}"#;

@@ -54,6 +54,21 @@ pub struct Library {
     generation: u64,
 }
 
+/// Every song of the view, in random order: everything that was filtered stays.
+fn shuffled(view: &ItemQuery) -> ItemQuery {
+    ItemQuery {
+        kinds: "Audio",
+        recursive: true,
+        sort: SortBy::Random,
+        descending: false,
+        start: 0,
+        letter: None,
+        limit: 100,
+        count: false,
+        ..view.clone()
+    }
+}
+
 fn tab(name: &'static str, kinds: &'static str, art: Art, base: &ItemQuery) -> Tab {
     Tab {
         name,
@@ -404,6 +419,12 @@ impl Library {
     }
 
     fn controls(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if self.music
+            && !self.query.parent.is_empty()
+            && w::chip_with(ui, icon::SHUFFLE, tr("Shuffle all"), "", false).clicked()
+        {
+            cx.act(Action::ShuffleAll(Box::new(shuffled(&self.query))));
+        }
         let before = self.query.clone();
         let current = SortBy::MENU
             .iter()
@@ -931,6 +952,30 @@ pub fn genres(ui: &mut Ui, cx: &mut Cx, items: &[Item], parent: &str, music: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shuffle_all_keeps_what_was_filtered() {
+        let view = ItemQuery {
+            parent: "music".into(),
+            genre: "Jazz".into(),
+            language: "deu".into(),
+            played: Some(false),
+            year: Some(1999),
+            letter: Some('a'),
+            start: 200,
+            ..Default::default()
+        };
+        let drawn = shuffled(&view);
+        assert_eq!(
+            (drawn.genre.as_str(), drawn.language.as_str()),
+            ("Jazz", "deu")
+        );
+        assert_eq!((drawn.played, drawn.year), (Some(false), Some(1999)));
+        assert_eq!(
+            (drawn.kinds, drawn.sort, drawn.start, drawn.letter),
+            ("Audio", SortBy::Random, 0, None)
+        );
+    }
 
     #[test]
     fn every_view_with_cards_can_be_kept() {

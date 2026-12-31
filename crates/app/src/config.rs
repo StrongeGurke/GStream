@@ -40,6 +40,22 @@ impl Account {
     }
 }
 
+/// Leaves out what this version can't read, instead of refusing all settings because of it.
+pub fn readable<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(all
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+/// Longer device names say nothing more.
+pub const DEVICE_NAME_LEN: usize = 40;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -87,13 +103,17 @@ pub struct Config {
     /// Tell Windows what is playing.
     pub show_titles: bool,
     pub share_device_name: bool,
+    /// What the server lists this device as, instead. Empty for none.
+    pub device_name: String,
     /// Page of the first-run setup, `None` once it was finished or skipped.
     pub setup: Option<u8>,
     pub reader: Reader,
     pub home: Home,
     /// Filtered views on the home page, see `pins`.
-    #[serde(deserialize_with = "crate::pins::read")]
+    #[serde(deserialize_with = "readable")]
     pub pins: Vec<crate::pins::Pin>,
+    /// Taken off "Continue watching" and "Next up", see `unlisted`.
+    pub unlisted: Vec<crate::unlisted::Unlisted>,
     pub discovery: Discovery,
     pub requests: Requests,
     /// Hints about missing services that shouldn't come back.
@@ -189,11 +209,13 @@ impl Default for Config {
             prepare_updates: false,
             artwork_mb: 400,
             show_titles: true,
-            share_device_name: true,
+            share_device_name: false,
+            device_name: String::new(),
             setup: None,
             reader: Reader::default(),
             home: Home::default(),
             pins: Vec::new(),
+            unlisted: Vec::new(),
             discovery: Discovery::default(),
             requests: Requests::default(),
             dismissed_hints: Vec::new(),
@@ -293,12 +315,22 @@ impl Config {
         }
     }
 
+    /// The name the server shows for this device: the user's own, else this PC's if wanted, else
+    /// one that says nothing.
+    fn device_label(&self) -> String {
+        let own = self.device_name.trim();
+        if !own.is_empty() {
+            return own.chars().take(DEVICE_NAME_LEN).collect();
+        }
+        std::env::var("COMPUTERNAME")
+            .ok()
+            .filter(|_| self.share_device_name)
+            .unwrap_or_else(|| "Windows PC".into())
+    }
+
     pub fn device(&self) -> DeviceInfo {
         DeviceInfo {
-            name: std::env::var("COMPUTERNAME")
-                .ok()
-                .filter(|_| self.share_device_name)
-                .unwrap_or_else(|| "Windows PC".into()),
+            name: self.device_label(),
             id: self.device_id.clone(),
             version: env!("CARGO_PKG_VERSION"),
         }
@@ -420,6 +452,16 @@ fn random_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_installation_keeps_the_pc_name_to_itself() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.device().name, "Windows PC");
+        cfg.device_name = "  Living room  ".into();
+        assert_eq!(cfg.device().name, "Living room");
+        cfg.device_name = "x".repeat(100);
+        assert_eq!(cfg.device().name.len(), DEVICE_NAME_LEN);
+    }
 
     #[test]
     fn old_and_partial_files_keep_working() {

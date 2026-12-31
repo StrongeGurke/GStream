@@ -36,29 +36,8 @@ pub fn rise<R>(ui: &mut Ui, t: f32, i: usize, add: impl FnOnce(&mut Ui) -> R) ->
 
 /// Round picture of the signed-in user.
 pub fn face(p: &egui::Painter, cx: &mut Cx, rect: Rect) {
-    let picture = cx.me.primary_image_tag.clone().and_then(|tag| {
-        let path = format!("/UserImage?userId={id}&tag={tag}", id = cx.me.id);
-        cx.images.get(cx.client, path)
-    });
-    if let Some((tex, _)) = picture {
-        let uv = crate::images::cover(tex.resolution(), rect);
-        let radius = egui::CornerRadius::same((rect.width() / 2.0) as u8);
-        p.add(crate::images::textured(rect, radius, &tex, uv, p.opacity()));
-    } else {
-        initial(p, rect, &cx.me.name);
-    }
-}
-
-fn initial(p: &egui::Painter, rect: Rect, name: &str) {
-    p.circle_filled(rect.center(), rect.width() / 2.0, theme::hover());
-    let first: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
-    p.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        first,
-        semibold(rect.width() * 0.43),
-        theme::text(),
-    );
+    let me = cx.me;
+    w::avatar(p, cx, rect, crate::people::picture(me), &me.name);
 }
 
 /// Full-width row that acts as a button.
@@ -298,7 +277,7 @@ impl Island {
                             );
                             let clicked = row_button(ui, 46.0, &label, |p, r, _| {
                                 let c = pos2(r.left() + 27.0, r.center().y);
-                                initial(p, Rect::from_center_size(c, Vec2::splat(30.0)), name);
+                                w::initial(p, Rect::from_center_size(c, Vec2::splat(30.0)), name);
                                 let text = format!("{name}  ·  {host}");
                                 let g = layout(
                                     p,

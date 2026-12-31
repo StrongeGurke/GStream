@@ -65,10 +65,11 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         tr("One request per start for the latest version number."),
         &mut cx.cfg.check_updates,
     );
+    others(ui, cx);
     switch(
         ui,
         tr("Tor mode"),
-        tr("Takes both of these through the Tor network. Your server doesn't learn your address."),
+        tr("Takes all of these through the Tor network. None of them learns your address."),
         &mut cx.cfg.tor.enabled,
     );
 
@@ -109,8 +110,65 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
     switch(
         ui,
         tr("Tell the server this PC's name"),
-        tr("Your server lists devices by name. Off shows “Windows PC” from the next sign-in on."),
+        tr("Your server lists devices by name. Off shows “Windows PC” from the next start on."),
         &mut cx.cfg.share_device_name,
+    );
+    row(
+        ui,
+        tr("Own device name"),
+        tr("What your server lists instead, from the next start on. Empty uses the choice above."),
+        |ui| {
+            let name = &mut cx.cfg.device_name;
+            w::input(ui, "device-name", name, "Windows PC", false, 220.0);
+            if name.chars().count() > crate::config::DEVICE_NAME_LEN {
+                *name = name.chars().take(crate::config::DEVICE_NAME_LEN).collect();
+            }
+        },
+    );
+}
+
+/// Where else GStream connects, besides the server, with what is on right now.
+fn others(ui: &mut Ui, cx: &mut Cx) {
+    let state = |ui: &mut Ui, on: bool| {
+        let (text, color) = if on {
+            (tr("On"), theme::text())
+        } else {
+            (tr("Off"), theme::muted())
+        };
+        ui.label(RichText::new(text).font(semibold(13.5)).color(color));
+    };
+    let seerr = !cx.cfg.requests.address(&cx.me.id).is_empty();
+    row(
+        ui,
+        "Seerr",
+        tr(
+            "Requests and who asked for what. While it isn't connected, GStream looks for it beside your server once per start.",
+        ),
+        |ui| state(ui, seerr),
+    );
+    let catalogue = cx.cfg.requests.popular || cx.cfg.discovery.search_outside;
+    row(
+        ui,
+        tr("Stremio's public catalogue"),
+        tr(
+            "Popular titles while there is no Seerr, and searches if you allow that. It sees your IP address, nothing about you.",
+        ),
+        |ui| {
+            if pill(ui, icon::SLIDERS_HORIZONTAL, tr("Choose"), false).clicked() {
+                cx.act(Action::Go(crate::cx::Route::Discovery));
+            }
+            state(ui, catalogue);
+        },
+    );
+    row(
+        ui,
+        tr("Posters of titles you don't have"),
+        tr(
+            "Loaded from image.tmdb.org or Stremio when such titles are on screen. Nothing of yours is sent along.",
+        ),
+        |ui| {
+            symbol::alone(ui, icon::IMAGE, regular(22.0), theme::muted());
+        },
     );
 }
 

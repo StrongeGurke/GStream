@@ -309,8 +309,17 @@ impl Home {
             }
         };
         match row {
-            RowKind::Continue => carousel(ui, cx, title, &self.shown.0, Art::Wide),
-            RowKind::NextUp => carousel(ui, cx, title, &self.shown.1, Art::Wide),
+            RowKind::Continue | RowKind::NextUp => {
+                let all = if row == RowKind::Continue {
+                    &self.shown.0
+                } else {
+                    &self.shown.1
+                };
+                let items = still_listed(cx, all);
+                cx.unlisting = true;
+                carousel(ui, cx, title, &items, Art::Wide);
+                cx.unlisting = false;
+            }
             RowKind::Reading => own(ui, cx, &self.shown.2),
             RowKind::ForYou => own(ui, cx, &mine.picks),
             RowKind::Trending => outside(ui, cx, |s| &s.top, true),
@@ -612,6 +621,21 @@ fn worthwhile(mut rows: Vec<Recommendation>) -> Vec<Recommendation> {
         keep
     });
     rows
+}
+
+/// A row without what was taken off it. Told apart in every frame, as watching on anywhere brings a
+/// title back; nothing is compared while nothing was taken off.
+fn still_listed<'a>(cx: &Cx, row: &'a [Item]) -> Vec<&'a Item> {
+    if cx.cfg.unlisted.is_empty() {
+        return row.iter().collect();
+    }
+    let account = cx.cfg.account_key();
+    row.iter()
+        .filter(|i| {
+            let at = cx.data_of(i).playback_position_ticks;
+            !crate::unlisted::hides(&cx.cfg.unlisted, &account, &i.id, at)
+        })
+        .collect()
 }
 
 #[cfg(test)]

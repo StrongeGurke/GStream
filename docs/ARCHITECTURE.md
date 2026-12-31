@@ -11,7 +11,8 @@
 - Which file plays: `source.rs` (points and reasons, no I/O). Songs without a gap and fading: `playback/ahead.rs`. Tracks: `playback/tracks.rs`. Playback info and its report: `ui/diagnostics.rs`. Menus of the player: `ui/video/menus.rs`. Why: `docs/decisions/0013-sources-and-sound.md`.
 - `ui/finder.rs` the search of the settings. A new row or heading there needs an entry in `ENTRIES`, a test tells.
 - What was asked for in Seerr: `asking.rs`, once per title for the whole app. Signing in: `services::Link`. Pages only send `Action::Request` and `Action::ConnectSeerr` with the place of the button; `Island::send` and `answer` show how it goes (`ui/errand.rs`, pictures depend only on the time).
-- `pins.rs` filtered library views kept as rows of Home (`config.pins`, `RowKind::Pinned`).
+- `pins.rs` filtered library views kept as rows of Home (`config.pins`, `RowKind::Pinned`). `unlisted.rs` titles taken off the resume rows (`config.unlisted`).
+- Who asked: `Seerr::asked_by` (api `discover.rs`), `ui/asked.rs` on the title page and the Find page. `people.rs` the server's accounts (`/Users`) for pictures, loaded when something shows one (`w::avatar`, `w::members`, `w::faces`). Why: `docs/decisions/0016-who-asked.md`.
 - `ui/motion.rs`: `spring` for anything that travels, `layers` for texts that replace each other. Numbers and titles go through them, so changes can interrupt each other.
 - `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the recommendation of Seerr.
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
@@ -65,7 +66,9 @@
 - A player that took over in a fade has no window: `Playback::load` makes a new one for videos.
 - mpv's own screenshots don't show picture subtitles. Look at the window (`screenshot-to-file … window`).
 - Debug builds don't touch the taskbar menu unless `GSTREAM_JUMP_LIST` is set.
-- Filter what the user hid once per change (`Home::sift`), not per frame.
+- Filter what the user hid once per change (`Home::sift`), not per frame. Rows taken off by hand are the exception: they
+  come back when the playback position moves, which happens without a reload, so `still_listed` tells them apart as drawn.
+- Nothing in a frame reads the credential store (`secrets`, `Requests::session`): ask only when something is loaded.
 - Never create a `reqwest::Client`, socket or mpv URL outside of `net` and `relay`, it would go past Tor. mpv gets only loopback addresses in Tor mode.
 - Draw icons with `symbol::paint`, `label` or `alone`, never as text. Fonts center by line height, not by shape.
 - What goes to Discord passes `presence::compose`, which checks it for private data. Don't send anything else.
