@@ -77,6 +77,8 @@ pub struct Config {
     pub choosing: crate::source::Choosing,
     pub volume: f64,
     pub autoplay_next: bool,
+    /// After a few episodes without any input, the next one waits.
+    pub ask_still_watching: bool,
     pub skip_intro: SkipMode,
     pub skip_outro: SkipMode,
     pub skip_back: u32,
@@ -189,6 +191,7 @@ impl Default for Config {
             choosing: Default::default(),
             volume: 100.0,
             autoplay_next: true,
+            ask_still_watching: true,
             skip_intro: SkipMode::Button,
             skip_outro: SkipMode::Button,
             skip_back: 10,

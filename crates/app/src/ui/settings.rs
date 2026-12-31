@@ -439,6 +439,14 @@ fn playback(ui: &mut Ui, cx: &mut Cx) {
         "",
         &mut cfg.autoplay_next,
     );
+    if cfg.autoplay_next {
+        switch(
+            ui,
+            tr("Ask whether you are still watching"),
+            tr("After three episodes without any input, the next one starts paused."),
+            &mut cfg.ask_still_watching,
+        );
+    }
     let modes = SKIP_MODES;
     select(
         ui,

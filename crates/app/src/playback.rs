@@ -110,6 +110,13 @@ pub enum Notice {
     Loaded,
 }
 
+/// So many episodes follow each other by themselves before the next one waits.
+const STILL_WATCHING: u32 = 3;
+
+fn waits_for_somebody(unattended: u32) -> bool {
+    unattended >= STILL_WATCHING
+}
+
 /// Songs left in the queue at which "Shuffle all" draws again, and how long it waits after that.
 const DRAW_AT: usize = 10;
 const DRAW_REST: Duration = Duration::from_secs(30);
@@ -161,6 +168,8 @@ pub struct Playback {
     pub bitrate: Option<Option<i64>>,
     pub speed: f64,
     pub hold: bool,
+    /// Episodes that followed each other since somebody last did something.
+    unattended: u32,
     pub sleep: Option<Sleep>,
     /// More like the last song of the queue, and for which song.
     more: Load<Vec<Item>>,
@@ -215,6 +224,7 @@ impl Playback {
             bitrate: None,
             speed: 1.0,
             hold: false,
+            unattended: 0,
             sleep: None,
             more: Load::Idle,
             more_for: String::new(),
@@ -270,7 +280,13 @@ impl Playback {
         self.endless = Some(from);
     }
 
+    /// Somebody did something: they are still there.
+    pub fn attended(&mut self) {
+        self.unattended = 0;
+    }
+
     pub fn play(&mut self, client: &Client, cfg: &Config, q: Queue) {
+        self.unattended = 0;
         self.endless = None;
         self.drawn = None;
         self.more = Load::Idle;
@@ -1088,6 +1104,19 @@ impl Playback {
         if self.repeat == Repeat::One {
             self.open(client, cfg, self.index, 0.0);
         } else if (audio || cfg.autoplay_next) && self.has_next() {
+            let episode = self
+                .current
+                .as_ref()
+                .is_some_and(|c| c.item.kind == Kind::Episode);
+            // In a group others may well be watching.
+            if episode && cfg.ask_still_watching && self.group.is_none() {
+                if waits_for_somebody(self.unattended) {
+                    self.stay_paused = true;
+                    let text = tr("Still watching? Press play to go on.");
+                    self.notices.push(Notice::Info(text.into()));
+                }
+                self.unattended += 1;
+            }
             self.next(client, cfg);
         } else {
             self.stop(client);
@@ -1457,6 +1486,7 @@ fn keep_awake(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gstream_api::models::User;
 
     #[test]
     fn shuffle_keeps_all_items() {
@@ -1465,6 +1495,75 @@ mod tests {
         assert_ne!(v, (0..100).collect::<Vec<_>>());
         v.sort_unstable();
         assert_eq!(v, (0..100).collect::<Vec<_>>());
+    }
+
+    /// A signed-in account of `scripts/test_server.py` as this PC's only one. `tag` keeps the tests
+    /// apart, as signing in again on the same device would end the other session.
+    fn signed_in(rt: &Rt, cfg: &mut Config, tag: &str, name: &str) -> (Client, User) {
+        let device = gstream_api::DeviceInfo {
+            id: format!("gstream-{tag}-{}", std::process::id()),
+            ..cfg.device()
+        };
+        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
+        let auth = rt.finish(guest.login(name, "test")).unwrap().unwrap();
+        cfg.accounts.push(Default::default());
+        cfg.active = Some(0);
+        let client = guest.with_session(&auth.access_token, &auth.user.id);
+        (client, auth.user)
+    }
+
+    /// Autoplay without any input: three episodes follow by themselves, the next one waits.
+    #[test]
+    #[ignore = "needs scripts/test_server.py and libmpv-2.dll"]
+    fn the_fourth_episode_by_itself_waits() {
+        let rt = Rt::new(eframe::egui::Context::default()).unwrap();
+        let mut cfg = Config::default();
+        let (client, _) = signed_in(&rt, &mut cfg, "still", "full");
+        let query = gstream_api::ItemQuery {
+            kinds: "Episode",
+            recursive: true,
+            ..Default::default()
+        };
+        let found = rt.finish(client.items(&query)).unwrap().unwrap().items;
+        let mut items: Vec<Item> = found
+            .into_iter()
+            .filter(|i| i.series_name.starts_with("Test Show"))
+            .take(4)
+            .collect();
+        assert_eq!(items.len(), 4, "test library incomplete");
+        items.push(items[0].clone());
+        let mut pb = Playback::new(rt.clone(), std::ptr::null_mut());
+        pb.play(
+            &client,
+            &cfg,
+            Queue {
+                items,
+                index: 0,
+                start: 0.0,
+            },
+        );
+        for n in 0..5 {
+            let begin = Instant::now();
+            // Loaded and either moving or deliberately standing.
+            while !(pb.index == n
+                && pb.current.as_ref().is_some_and(|c| c.loaded)
+                && pb.duration() > 0.0
+                && (pb.state.position > 0.5 || pb.state.paused))
+            {
+                pb.tick(&client, &mut cfg);
+                assert!(pb.failure.is_none(), "{n}: {:?}", pb.failure);
+                assert!(begin.elapsed().as_secs() < 30, "episode {n} didn't start");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if n < 4 {
+                assert!(!pb.state.paused, "episode {n} waits too early");
+                pb.seek_now(pb.duration() - 0.7);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(600));
+        pb.tick(&client, &mut cfg);
+        assert!(pb.state.paused, "nobody was asked");
+        pb.stop(&client);
     }
 
     /// Plays every title of `scripts/test_server.py` through negotiation, engine and assistant,
@@ -1478,19 +1577,10 @@ mod tests {
             .try_init();
         let rt = Rt::new(eframe::egui::Context::default()).unwrap();
         let mut cfg = Config::default();
-        let device = gstream_api::DeviceInfo {
-            // Signing in again on the same device would end the other session.
-            id: format!("gstream-test-{}", std::process::id()),
-            ..cfg.device()
-        };
-        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
-        let auth = rt.finish(guest.login("direct", "test")).unwrap().unwrap();
-        let client = guest.with_session(&auth.access_token, &auth.user.id);
-        let policy = auth.user.policy;
+        let (client, user) = signed_in(&rt, &mut cfg, "test", "direct");
+        let policy = user.policy;
         assert!(!policy.is_administrator && !policy.enable_video_playback_transcoding);
         assert!(!policy.enable_playback_remuxing && !policy.enable_audio_playback_transcoding);
-        cfg.accounts.push(Default::default());
-        cfg.active = Some(0);
         let query = gstream_api::ItemQuery {
             kinds: "Movie",
             ..Default::default()

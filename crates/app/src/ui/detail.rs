@@ -6,6 +6,7 @@ use gstream_api::models::{Item, Kind, MediaSource};
 use gstream_api::taste::Ident;
 use gstream_api::{ItemQuery, SortBy, from_ticks};
 
+use super::cover;
 use super::home::{facts, scrim};
 use super::motion;
 use super::symbol;
@@ -15,6 +16,7 @@ use super::widgets::{
 };
 use crate::cx::{Action, Cx, Dialog, Route};
 use crate::i18n::{tr, tr_count, tr_with};
+use crate::images::Picture;
 use crate::task::Load;
 use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
@@ -420,27 +422,74 @@ impl Detail {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let p = ui.painter_at(rect);
         let shift = (view.top() - rect.top()).max(0.0) * 0.25;
-        if art.is_some() {
-            cx.images.paint(
-                &p,
-                cx.client,
-                rect.translate(vec2(0.0, shift)),
-                art.as_ref(),
-                0.0,
-            );
+        // The poster only where there is room for it.
+        let poster = item
+            .poster()
+            .filter(|_| rect.width() > 1050.0 && item.kind != Kind::Episode);
+        let h = (height * 0.5).min(360.0);
+        let at = pos2(rect.left() + MARGIN, rect.bottom() - 30.0 - h);
+        let framed = Rect::from_min_size(at, vec2(h / 1.5, h));
+        // Where the cover that was clicked goes: into the poster, else into the background.
+        let place = match (&poster, &art) {
+            (Some(poster), _) => Some((framed, 16.0, poster.clone())),
+            (None, Some(art)) => Some((rect, 0.0, art.clone())),
+            _ => None,
+        };
+        let flying = place.and_then(|(rect, radius, image)| {
+            let picture = Picture::Server(image);
+            cover::page(
+                ui.ctx(),
+                cover::Place {
+                    rect,
+                    radius,
+                    picture,
+                },
+            )
+        });
+        if let Some(art) = &art {
+            let behind = rect.translate(vec2(0.0, shift));
+            match flying {
+                // Out of focus first, sharp as the cover arrives: a tiny picture drawn large is soft.
+                Some(at) => {
+                    if poster.is_some() {
+                        let soft = Picture::Server(art.clone());
+                        if let Some(texture) = cx.images.picture(cx.client, &soft, 40.0) {
+                            let uv = crate::images::cover(texture.resolution(), behind);
+                            let shape = crate::images::textured(
+                                behind,
+                                Default::default(),
+                                &texture,
+                                uv,
+                                at.clamp(0.0, 1.0),
+                            );
+                            p.add(shape);
+                        }
+                        let mut sharp = p.clone();
+                        sharp.multiply_opacity((at * 2.0 - 1.0).clamp(0.0, 1.0));
+                        cx.images.paint(&sharp, cx.client, behind, Some(art), 0.0);
+                    }
+                }
+                None => {
+                    cx.images.paint(&p, cx.client, behind, Some(art), 0.0);
+                }
+            }
             scrim(&p, rect);
         }
         let mut left = rect.left() + MARGIN;
-        // The poster only where there is room for it.
-        if rect.width() > 1050.0
-            && item.kind != Kind::Episode
-            && let Some(poster) = item.poster()
-        {
-            let h = (height * 0.5).min(360.0);
-            let r = Rect::from_min_size(pos2(left, rect.bottom() - 30.0 - h), vec2(h / 1.5, h));
-            cx.images.paint(&p, cx.client, r, Some(&poster), 16.0);
-            left += r.width() + 32.0;
+        if let Some(poster) = &poster {
+            if flying.is_none() {
+                cx.images.paint(&p, cx.client, framed, Some(poster), 16.0);
+            }
+            left += framed.width() + 32.0;
         }
+        // The parts of the page follow each other, the title first.
+        let key = egui::Id::unique(("hero", &item.id));
+        let rise = |ui: &Ui, n: u8| {
+            let t = super::motion::entrance(ui.ctx(), key.with(n), f32::from(n) * 0.04);
+            let mut painter = ui.painter_at(rect);
+            painter.multiply_opacity(t);
+            (painter, vec2(0.0, 14.0 * (1.0 - t)), t)
+        };
         let width = (rect.right() - MARGIN - left).min(720.0);
         let mut y = rect.bottom() - 30.0;
 
@@ -450,6 +499,8 @@ impl Detail {
                 vec2(rect.right() - MARGIN - left, 44.0),
             ),
         ));
+        let (_, _, shown) = rise(ui, 4);
+        buttons.multiply_opacity(shown);
         buttons.horizontal(|ui| self.actions(ui, cx, item));
         y -= 60.0;
 
@@ -459,6 +510,7 @@ impl Detail {
                     .id_salt("badges")
                     .max_rect(Rect::from_min_size(pos2(left, y - 24.0), vec2(width, 24.0))),
             );
+            badges.multiply_opacity(rise(ui, 3).2);
             badges.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for b in media_badges(s) {
@@ -471,7 +523,13 @@ impl Detail {
         let more = overview.elided;
         y -= overview.size().y;
         let text_rect = Rect::from_min_size(pos2(left, y), overview.size());
-        shadowed(&p, text_rect.min, overview, alpha(theme::text(), 0.88));
+        let (part, down, _) = rise(ui, 2);
+        shadowed(
+            &part,
+            text_rect.min + down,
+            overview,
+            alpha(theme::text(), 0.88),
+        );
         if more {
             let r = ui
                 .interact(text_rect, ui.scope_id().with("overview"), Sense::click())
@@ -490,7 +548,8 @@ impl Detail {
         if let Some(tag) = item.taglines.first() {
             let g = layout(&p, tag, semibold(15.0), Color32::from_gray(200), width, 1);
             y -= g.size().y + 8.0;
-            shadowed(&p, pos2(left, y), g, Color32::from_gray(200));
+            let (part, down, _) = rise(ui, 2);
+            shadowed(&part, pos2(left, y) + down, g, Color32::from_gray(200));
         }
         let g = layout(
             &p,
@@ -501,7 +560,8 @@ impl Detail {
             1,
         );
         y -= g.size().y + 10.0;
-        shadowed(&p, pos2(left, y), g, Color32::from_gray(205));
+        let (part, down, _) = rise(ui, 1);
+        shadowed(&part, pos2(left, y) + down, g, Color32::from_gray(205));
         y -= 12.0;
 
         let logo_h = (height * 0.2).min(130.0);
@@ -524,7 +584,8 @@ impl Detail {
                 2,
             );
             y -= g.size().y;
-            shadowed(&p, pos2(left, y), g, theme::text());
+            let (part, down, _) = rise(ui, 0);
+            shadowed(&part, pos2(left, y) + down, g, theme::text());
         }
         if item.kind == Kind::Episode && !item.series_name.is_empty() {
             let g = layout(
@@ -655,7 +716,7 @@ impl Detail {
         }
         let about = Ident::of(item);
         if let Some(about) = &about {
-            super::taste::thumbs(ui, cx, about, &item.genres, 42.0);
+            super::taste::thumbs(ui, cx, about, Some(item), &item.genres, 42.0);
         }
         let more = round(ui, icon::DOTS_THREE, tr("More options"), 42.0, false);
         motion::menu(&more).show(|ui| {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.5.0
+
+**Covers that move**
+- A cover you click flies into its place on the title page, and back when you go back. Turn around half way and it turns around
+- The title page comes into focus behind it, and its title, facts and buttons follow each other in. Empty and error pages rise into place
+- With reduced motion, everything is simply there
+
+**Thumbs**
+- Thumbs up and down are now kept by your server, so they are the same everywhere you sign in. They fill up when chosen, the other one steps back, and a second click takes it away
+- If the server can't save it, you are told and the thumb goes back. **Undo** takes back the server's thumb as well
+- Favorites and watched marks now go back too when the server refuses them
+
+**Watching**
+- After three episodes without any input the next one waits for you: **Settings → Playback → Ask whether you are still watching**
+- Going on where you left off starts five seconds earlier
+
 ## 3.4.0
 
 **Who asked for it**

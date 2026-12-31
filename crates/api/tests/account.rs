@@ -180,3 +180,26 @@ fn another_device_gets_messages_and_commands() {
         }
     });
 }
+
+#[test]
+#[ignore = "needs scripts/test_server.py"]
+fn a_thumb_stays_and_touches_nothing_else() {
+    RT.block_on(async {
+        let c = login("full", "test", 7).await.unwrap();
+        let film = list(&c, "Movie").await.remove(0);
+        let before = c.item(&film.id).await.unwrap().user_data;
+        for likes in [Some(true), Some(false), None, before.likes] {
+            c.set_likes(&film.id, likes).await.unwrap();
+            let now = c.item(&film.id).await.unwrap().user_data;
+            assert_eq!(now.likes, likes);
+            assert_eq!(
+                (now.is_favorite, now.played, now.playback_position_ticks),
+                (
+                    before.is_favorite,
+                    before.played,
+                    before.playback_position_ticks
+                )
+            );
+        }
+    });
+}

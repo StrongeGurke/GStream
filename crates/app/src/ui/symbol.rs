@@ -129,10 +129,19 @@ fn offset(glyph: &str, solid: bool) -> Vec2 {
     o
 }
 
-/// The usual font of a symbol. Transport, heart and check fill up when active. Line symbols like
+/// Symbols of something that is switched on and off: they fill up, see `motion::fill`.
+pub const TOGGLES: [&str; 5] = [
+    icon::HEART,
+    icon::THUMBS_UP,
+    icon::THUMBS_DOWN,
+    icon::CHECK_CIRCLE,
+    icon::BOOKMARK_SIMPLE,
+];
+
+/// The usual font of a symbol. Transport and the toggles fill up when active. Line symbols like
 /// arrows or a plus don't, their filled variants are boxes.
 pub fn font(glyph: &str, size: f32, on: bool) -> FontId {
-    const SOLID: [&str; 14] = [
+    const SOLID: [&str; 11] = [
         icon::PLAY,
         icon::PAUSE,
         icon::STOP,
@@ -141,14 +150,11 @@ pub fn font(glyph: &str, size: f32, on: bool) -> FontId {
         icon::SKIP_FORWARD,
         icon::REWIND,
         icon::FAST_FORWARD,
-        icon::HEART,
-        icon::CHECK_CIRCLE,
         icon::SPEAKER_HIGH,
         icon::SPEAKER_X,
         icon::SUBTITLES,
-        icon::BOOKMARK_SIMPLE,
     ];
-    if on && SOLID.contains(&glyph) {
+    if on && (SOLID.contains(&glyph) || TOGGLES.contains(&glyph)) {
         filled(size)
     } else {
         regular(size)

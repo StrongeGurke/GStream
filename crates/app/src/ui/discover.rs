@@ -17,6 +17,7 @@ use crate::asking::Stage;
 use crate::cx::{Action, Cx, Route};
 use crate::discover::{Found, Missing, Reach};
 use crate::i18n::{self, tr, tr_with};
+use crate::images::Picture;
 use crate::task::Load;
 use crate::theme::{self, MARGIN, alpha, display, regular, semibold};
 
@@ -89,7 +90,10 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32
         );
         shadowed(&p, at, digits, alpha(theme::accent(), 0.85));
     }
-    if !cx.images.paint_url(&p, image, &t.poster, 14.0) {
+    let picture = Picture::Web(t.poster.clone());
+    if super::cover::card(ui.ctx(), still, &picture) {
+        p.rect_filled(image, 14.0, theme::raised());
+    } else if !cx.images.paint_url(&p, image, &t.poster, 14.0) {
         let name = layout(
             &p,
             &t.name,
@@ -175,6 +179,12 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, t: &Title, rank: Option<usize>, width: f32
     }
     info(&r, &format!("{label}{state}"));
     if r.clicked() {
+        let place = super::cover::Place {
+            rect: image,
+            radius: 14.0,
+            picture,
+        };
+        super::cover::take_off(ui.ctx(), place);
         open(cx, t);
     }
     super::motion::context_menu(&r).show(|ui| {
@@ -470,7 +480,14 @@ impl Find {
                 let size = vec2(width, width * Art::Poster.ratio());
                 let (cover, _) = ui.allocate_exact_size(size, Sense::hover());
                 let p = ui.painter().clone();
-                if !cx.images.paint_url(&p, cover, &self.title.poster, 18.0) {
+                let place = super::cover::Place {
+                    rect: cover,
+                    radius: 18.0,
+                    picture: Picture::Web(self.title.poster.clone()),
+                };
+                if super::cover::page(ui.ctx(), place).is_none()
+                    && !cx.images.paint_url(&p, cover, &self.title.poster, 18.0)
+                {
                     let font = regular(width * 0.22);
                     super::symbol::paint(
                         &p,
@@ -503,7 +520,7 @@ impl Find {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     let about = Ident::from_title(&self.title);
-                    super::taste::thumbs(ui, cx, &about, &self.title.genres, 38.0);
+                    super::taste::thumbs(ui, cx, &about, None, &self.title.genres, 38.0);
                 });
                 self.maybe(ui, cx);
             });

@@ -1755,5 +1755,8 @@
  "Your library doesn't have it.": "Tu biblioteca no lo tiene.",
  "Your server knows it, but has nothing that can be played.": "Tu servidor lo conoce, pero no tiene nada que reproducir.",
  "“{name}” was requested": "«{name}» se ha pedido",
- "This episode isn't released yet.": "Este episodio aún no se ha estrenado."
+ "This episode isn't released yet.": "Este episodio aún no se ha estrenado.",
+ "Still watching? Press play to go on.": "¿Sigues ahí? Pulsa reproducir para continuar.",
+ "Ask whether you are still watching": "Preguntar si sigues viendo",
+ "After three episodes without any input, the next one starts paused.": "Tras tres episodios sin ninguna acción, el siguiente empieza en pausa."
 }

@@ -5,7 +5,7 @@ State of the current code, compared with the official Jellyfin web client and th
 | Area | Works | Missing or limited |
 | --- | --- | --- |
 | Accounts | Password, Quick Connect, several servers and accounts, password and picture, language and subtitle preferences | Display preferences of the web client |
-| Video | Direct play, remux and transcoding by permission, choice of the best version with reasons, chapters, timeline previews, media segments, next episode, speed, section repeat, picture saving, sleep timer | Disc folders need a converting server |
+| Video | Direct play, remux and transcoding by permission, choice of the best version with reasons, chapters, timeline previews, media segments, next episode with a pause if nobody seems to watch, resuming a few seconds early, speed, section repeat, picture saving, sleep timer | Disc folders need a converting server |
 | Troubleshooting | Playback recovery, server analysis for every account, playback info. Files relayed by TorBoxfin and Protonfin | |
 | Audio | Track choice, output device, exclusive mode, passthrough, downmix, loudness, ten band equalizer with preamp and own presets, delay | No equalizer with passthrough |
 | Subtitles | Embedded and external, a second track at the top with its own delay, size and distance, text and pictures (PGS, VobSub) in any mix, style, search and download through the server | Pictures keep their font and color. No teletext, the engine has no decoder for it |
@@ -24,6 +24,11 @@ State of the current code, compared with the official Jellyfin web client and th
 
 **Not planned:** offline downloads ([why](decisions/0002-no-offline-downloads.md)) · server administration ·
 plugins that change the web interface, which no native client can run · deleting media files, which is too easy to regret.
+
+## Thumbs and motion
+- Thumbs of library titles are Jellyfin's likes (`/UserItems/{id}/Rating`), stored on the server and also noted on this PC for suggestions. Titles that aren't in the library only get the note.
+- A clicked cover travels from its card to the title page and back (`ui/cover.rs`). Blur is a tiny picture drawn large, not a shader. Reduced motion switches it off.
+- "Still watching?" counts episodes that follow by themselves without pointer or key input; groups that watch together are never asked.
 
 ## Themes, pet and reporting
 

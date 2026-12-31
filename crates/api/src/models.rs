@@ -129,6 +129,8 @@ dto! {
     UserData {
         played: bool, is_favorite: bool, playback_position_ticks: i64, played_percentage: Option<f64>,
         unplayed_item_count: Option<i32>, play_count: i32, item_id: String,
+        /// Thumb up or down, or neither.
+        likes: Option<bool>,
     }
     NamedId { id: String, name: String }
     Link { name: String, url: String }

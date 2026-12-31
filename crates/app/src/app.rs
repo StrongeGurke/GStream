@@ -28,6 +28,7 @@ use crate::local::{Copy, Erase};
 use crate::pet::Mood;
 use crate::playback::{Notice, Playback};
 use crate::resolve::Queue;
+use crate::session::Change;
 use crate::session::{Env, Session};
 use crate::task::{Load, Rt};
 use crate::taskbar::Taskbar;
@@ -723,8 +724,12 @@ impl App {
                 Action::Enqueue { item, next } => session.enqueue(&self.rt, item, next),
                 Action::Mix(item) => session.mix(&self.rt, &item),
                 Action::ShuffleAll(from) => session.shuffle_all(&self.rt, from),
-                Action::Favorite(item, on) => session.mark(&self.rt, &item, Some(on), None),
-                Action::Played(item, on) => session.mark(&self.rt, &item, None, Some(on)),
+                Action::Favorite(item, on) => {
+                    session.mark(&self.rt, &item, Change::Favorite(on), None);
+                }
+                Action::Played(item, on) => {
+                    session.mark(&self.rt, &item, Change::Played(on), None);
+                }
                 Action::Photos { from, slideshow } => {
                     self.viewer = Some(Viewer::photos(from, slideshow, &session.client, &self.rt));
                 }
@@ -761,15 +766,25 @@ impl App {
                     about,
                     genres,
                     opinion,
+                    item,
                 } => {
                     let key = self.cfg.account_key();
+                    session.forget_rating();
+                    if let Some(item) = item {
+                        session.rate(&self.rt, &self.cfg.discovery, &key, &item, &about, opinion);
+                    }
                     self.cfg.discovery.change(&key, |f| match opinion {
                         Some(o) => f.say(about, &genres, o),
                         None => f.forget(&about),
                     });
                     self.said_at = Some(ctx.input(|i| i.time));
                 }
+                Action::NotSaid => {
+                    self.said_at = None;
+                    session.forget_rating();
+                }
                 Action::HideGenre(genre, on) => {
+                    session.forget_rating();
                     let key = self.cfg.account_key();
                     self.cfg.discovery.change(&key, |f| {
                         if on {
@@ -783,6 +798,7 @@ impl App {
                 Action::Undo => {
                     let key = self.cfg.account_key();
                     self.cfg.discovery.undo(&key);
+                    session.undo_rating(&self.rt);
                     self.said_at = None;
                 }
                 Action::ApplyPlayer => {
@@ -967,6 +983,7 @@ impl App {
                     -1.0
                 }
             };
+            self.pb.attended();
             match e {
                 MediaControlEvent::Play => self.pb.set_paused(false),
                 MediaControlEvent::Pause => self.pb.set_paused(true),

@@ -384,6 +384,24 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_thumb_is_sent_as_jellyfin_expects_it() {
+        for (likes, line) in [
+            (Some(true), "POST /UserItems/i/Rating?userId=u&likes=true "),
+            (
+                Some(false),
+                "POST /UserItems/i/Rating?userId=u&likes=false ",
+            ),
+            (None, "DELETE /UserItems/i/Rating?userId=u "),
+        ] {
+            let (base, mut seen) = serve("200 OK", "{}").await;
+            let c = Client::new(&base, device()).unwrap().with_session("t", "u");
+            c.set_likes("i", likes).await.unwrap();
+            let request = seen.recv().await.unwrap();
+            assert!(request.starts_with(line), "{request}");
+        }
+    }
+
+    #[tokio::test]
     async fn sends_token_in_header_only() {
         let (base, mut seen) = serve("200 OK", r#"{"Id":"u"}"#).await;
         let c = Client::new(&base, device())

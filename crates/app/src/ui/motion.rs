@@ -421,6 +421,11 @@ pub fn spring(ctx: &Context, id: Id, goal: f32) -> f32 {
     spring_with(ctx, id, goal, goal, 420.0, 33.0)
 }
 
+/// `spring` that sets off from `from` when it is new, a little softer than a highlight.
+pub fn spring_from(ctx: &Context, id: Id, from: f32, goal: f32) -> f32 {
+    spring_with(ctx, id, from, goal, 300.0, 30.0)
+}
+
 /// `spring` that sets off from `from` when it is new.
 fn spring_with(ctx: &Context, id: Id, from: f32, goal: f32, stiffness: f32, damping: f32) -> f32 {
     let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.034)));
@@ -596,6 +601,30 @@ pub fn swap(
             paint(glyph, 0.55 + 0.45 * t, t);
         }
         _ => paint(glyph, 1.0, 1.0),
+    }
+}
+
+/// A toggle fills up from its middle when switched on, and empties again. What is already on
+/// when it appears is simply filled.
+pub fn fill(
+    p: &egui::Painter,
+    id: Id,
+    center: Pos2,
+    glyph: &str,
+    size: f32,
+    on: bool,
+    color: Color32,
+) {
+    let t = theme::ease_out(
+        p.ctx()
+            .animate_bool_with_time(id.with("fill"), on, secs(SWIFT)),
+    );
+    if t < 1.0 {
+        super::symbol::paint(p, center, glyph, theme::regular(size), color);
+    }
+    if t > 0.0 {
+        let solid = theme::filled(size * (0.45 + 0.55 * t));
+        super::symbol::paint(p, center, glyph, solid, theme::alpha(color, t));
     }
 }
 
@@ -860,8 +889,9 @@ pub fn fresh<R>(
     .inner
 }
 
-/// How far something that wasn't there at the last frame has come in, 0 to 1.
-pub fn entrance(ctx: &Context, id: Id) -> f32 {
+/// How far something that wasn't there at the last frame has come in, 0 to 1. `delay` in seconds
+/// lets the parts of a page follow each other.
+pub fn entrance(ctx: &Context, id: Id, delay: f32) -> f32 {
     let (now, frame) = (ctx.input(|i| i.time), ctx.cumulative_frame_nr());
     let since = ctx
         .data(|d| d.get_temp::<(u64, f64)>(id))
@@ -871,7 +901,7 @@ pub fn entrance(ctx: &Context, id: Id) -> f32 {
     let t = if still() {
         1.0
     } else {
-        theme::ease_out(((now - since) / 0.24) as f32)
+        theme::ease_out(((now - since) as f32 - delay) / 0.24)
     };
     if t < 1.0 {
         ctx.request_repaint();

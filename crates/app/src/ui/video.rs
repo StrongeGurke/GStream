@@ -114,6 +114,12 @@ impl VideoUi {
         fullscreen: bool,
         place: Place,
     ) -> Outcome {
+        // Any input at all says that somebody is watching, see "Still watching?".
+        let touched =
+            ui.input(|i| i.pointer.is_moving() || i.pointer.any_down() || !i.keys_down.is_empty());
+        if touched {
+            pb.attended();
+        }
         let mut out = Outcome::default();
         let rect = ui.max_rect();
         let now = ui.input(|i| i.time);

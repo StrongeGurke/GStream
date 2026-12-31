@@ -9,6 +9,7 @@ use egui_phosphor::regular as icon;
 use gstream_api::ItemQuery;
 use gstream_api::discover::Title;
 use gstream_api::models::{Item, User, UserData};
+use gstream_api::taste::{Ident, Opinion};
 use gstream_api::{Client, ServerEvent};
 
 use crate::config::Config;
@@ -59,6 +60,49 @@ enum How {
     Endless(Box<ItemQuery>),
 }
 
+/// What a click changes about a title.
+#[derive(Clone, Copy)]
+pub enum Change {
+    Favorite(bool),
+    Played(bool),
+    Likes(Option<bool>),
+}
+
+/// A change on its way to the server, and what stood before it.
+struct Edit {
+    item: String,
+    before: UserData,
+    after: UserData,
+    /// What this PC noted for suggestions before a thumb, to note that again if it fails.
+    noted: Option<Noted>,
+}
+
+/// An opinion as it stood: the title, its genres, and what was said.
+pub type Noted = (Ident, Vec<String>, Option<Opinion>);
+
+impl Change {
+    fn apply(self, d: &mut UserData) {
+        match self {
+            Self::Favorite(on) => d.is_favorite = on,
+            Self::Played(on) => {
+                d.played = on;
+                d.playback_position_ticks = 0;
+                d.played_percentage = None;
+            }
+            Self::Likes(likes) => d.likes = likes,
+        }
+    }
+}
+
+/// Puts back what stood before a change that failed, unless something newer stands there.
+fn take_back(data: &mut HashMap<String, UserData>, edit: &Edit) -> bool {
+    let ours = data.get(&edit.item) == Some(&edit.after);
+    if ours {
+        data.insert(edit.item.clone(), edit.before.clone());
+    }
+    ours
+}
+
 pub struct Session {
     pub client: Client,
     pub me: User,
@@ -79,7 +123,11 @@ pub struct Session {
     refreshed: f64,
     events: Receiver<ServerEvent>,
     resolving: Load<(Queue, How)>,
-    edits: Vec<Load<()>>,
+    edits: Vec<(Load<()>, Option<Edit>)>,
+    /// The thumb before the last one said, for "Undo".
+    rated: Option<(Item, Option<bool>)>,
+    /// Changes go to the server one after the other, so that the last click wins.
+    writing: std::sync::Arc<tokio::sync::Mutex<()>>,
     pub services: crate::services::Services,
     pub link: crate::services::Link,
     asked: crate::asking::Asked,
@@ -131,6 +179,8 @@ impl Session {
             events,
             resolving: Load::Idle,
             edits: Vec::new(),
+            writing: Default::default(),
+            rated: None,
             services: Default::default(),
             people: Default::default(),
             link: Default::default(),
@@ -517,6 +567,10 @@ impl Session {
                 std::cmp::Ordering::Equal => vec2(0.0, 18.0),
             };
             self.depth = depth;
+            // With a cover on its way the page holds still, so that the picture is what moves.
+            if crate::ui::cover::in_flight(ui.ctx()) {
+                self.shown_from = vec2(0.0, 0.0);
+            }
             // From one library to another only what differs changes: title, number, tabs, content.
             let library = matches!(page.view, View::Library(_));
             self.shown_since = if library && self.in_library {
@@ -560,6 +614,7 @@ impl Session {
             View::Find(v) => v.show(&mut body, cx),
             View::Explore(v) => v.show(&mut body, cx),
         }
+        crate::ui::cover::draw(ui.ctx(), cx.images, cx.client);
         self.pages.push(page);
     }
 
@@ -672,33 +727,72 @@ impl Session {
     pub fn configure(&mut self, rt: &Rt, c: serde_json::Map<String, serde_json::Value>) {
         self.me.configuration.clone_from(&c);
         let client = self.client.clone();
-        self.edits
-            .push(rt.load(async move { client.set_configuration(&c).await }));
+        let job = rt.load(async move { client.set_configuration(&c).await });
+        self.edits.push((job, None));
     }
 
     // --- Watched and favorite ---
 
-    pub fn mark(&mut self, rt: &Rt, item: &Item, favorite: Option<bool>, played: Option<bool>) {
-        let mut d = self.data.get(&item.id).unwrap_or(&item.user_data).clone();
-        let (c, id) = (self.client.clone(), item.id.clone());
-        if let Some(f) = favorite {
-            d.is_favorite = f;
-        }
-        if let Some(p) = played {
-            d.played = p;
-            d.playback_position_ticks = 0;
-            d.played_percentage = None;
-        }
-        self.data.insert(item.id.clone(), d);
-        self.edits.push(rt.load(async move {
-            if let Some(f) = favorite {
-                c.set_favorite(&id, f).await?;
+    /// Shows the change at once and takes it back if the server refuses it.
+    pub fn mark(&mut self, rt: &Rt, item: &Item, change: Change, noted: Option<Noted>) {
+        let before = self.data.get(&item.id).unwrap_or(&item.user_data).clone();
+        let mut after = before.clone();
+        change.apply(&mut after);
+        self.data.insert(item.id.clone(), after.clone());
+        let (c, id, turn) = (self.client.clone(), item.id.clone(), self.writing.clone());
+        let job = rt.load(async move {
+            let _turn = turn.lock().await;
+            match change {
+                Change::Favorite(on) => c.set_favorite(&id, on).await,
+                Change::Played(on) => c.set_played(&id, on).await,
+                Change::Likes(likes) => c.set_likes(&id, likes).await,
             }
-            if let Some(p) = played {
-                c.set_played(&id, p).await?;
-            }
-            Ok(())
-        }));
+        });
+        let edit = Edit {
+            item: item.id.clone(),
+            before,
+            after,
+            noted,
+        };
+        self.edits.push((job, Some(edit)));
+    }
+
+    /// The server's thumb of a title follows what was said about it. Call before noting it here.
+    pub fn rate(
+        &mut self,
+        rt: &Rt,
+        noted: &crate::discovery::Discovery,
+        account: &str,
+        item: &Item,
+        about: &Ident,
+        opinion: Option<Opinion>,
+    ) {
+        let likes = match opinion {
+            Some(Opinion::More) => Some(true),
+            Some(Opinion::Less) => Some(false),
+            _ => None,
+        };
+        let had = self.data.get(&item.id).unwrap_or(&item.user_data).likes;
+        if had != likes {
+            self.rated = Some((item.clone(), had));
+            let before = (
+                about.clone(),
+                item.genres.clone(),
+                noted.about(account, about),
+            );
+            self.mark(rt, item, Change::Likes(likes), Some(before));
+        }
+    }
+
+    /// Something else was said since: "Undo" is about that now.
+    pub fn forget_rating(&mut self) {
+        self.rated = None;
+    }
+
+    pub fn undo_rating(&mut self, rt: &Rt) {
+        if let Some((item, likes)) = self.rated.take() {
+            self.mark(rt, &item, Change::Likes(likes), None);
+        }
     }
 
     pub fn refresh_soon(&mut self, now: f64, delay: f64) {
@@ -729,9 +823,17 @@ impl Session {
         }
         self.answers(cfg, island);
         let mut done = false;
-        self.edits.retain_mut(|e| match e.take() {
+        let account = cfg.account_key();
+        self.edits.retain_mut(|(job, edit)| match job.take() {
             Some(Err(e)) => {
                 island.toast(crate::i18n::error(&e), icon::WARNING_CIRCLE);
+                if let Some(edit) = edit
+                    && take_back(&mut self.data, edit)
+                    && let Some((about, genres, opinion)) = edit.noted.take()
+                {
+                    cfg.discovery.restore(&account, about, &genres, opinion);
+                    actions.push(Action::NotSaid);
+                }
                 false
             }
             Some(Ok(())) => {
@@ -913,5 +1015,32 @@ impl Session {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_change_is_taken_back_unless_something_newer_stands() {
+        let before = UserData::default();
+        let mut after = before.clone();
+        Change::Likes(Some(true)).apply(&mut after);
+        let edit = Edit {
+            item: "film".into(),
+            before: before.clone(),
+            after: after.clone(),
+            noted: None,
+        };
+        let mut data = HashMap::from([("film".to_owned(), after.clone())]);
+        assert!(take_back(&mut data, &edit));
+        assert_eq!(data["film"], before);
+        // A second click came in between: that one stays.
+        let mut newer = after.clone();
+        Change::Likes(Some(false)).apply(&mut newer);
+        data.insert("film".into(), newer.clone());
+        assert!(!take_back(&mut data, &edit));
+        assert_eq!(data["film"], newer);
     }
 }
