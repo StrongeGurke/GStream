@@ -312,16 +312,21 @@ pub fn panel(ui: &mut Ui, cx: &mut Cx) {
 /// may already need Tor.
 pub fn corner(ctx: &egui::Context, mode: &mut TorMode) {
     let s = tor::status();
+    let narrow = ctx.content_rect().width() < 600.0;
+    if narrow && cfg!(target_os = "android") && ctx.egui_wants_keyboard_input() {
+        // Above the soft keyboard it would lie on the field that is typed into.
+        return;
+    }
     Area::new(Id::unique("tor-corner"))
         .order(Order::Foreground)
         .anchor(
             // A phone's width is taken by the island at the top.
-            if ctx.content_rect().width() < 600.0 {
+            if narrow {
                 Align2::RIGHT_BOTTOM
             } else {
                 Align2::RIGHT_TOP
             },
-            if ctx.content_rect().width() < 600.0 {
+            if narrow {
                 vec2(-18.0, -84.0)
             } else {
                 vec2(-18.0, 18.0)

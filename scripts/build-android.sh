@@ -39,5 +39,7 @@ cargo ndk "${targets[@]}" -P 26 -o android/app/src/main/jniLibs \
 
 # APKs hold the ABIs that were built, not all that lie in vendor/.
 filters=$(IFS=,; echo "$*")
+# Gradle patches an old APK in place and leaves the holes in it.
+rm -rf android/app/build/outputs/apk/"$kind"
 gradle --no-daemon -p android ":app:$task" -Pabis="$filters"
 ls -l android/app/build/outputs/apk/"$kind"/*.apk
