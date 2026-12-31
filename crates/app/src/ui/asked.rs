@@ -1,6 +1,8 @@
 //! Who asked for a film or series and who approved it, on its page. Only what Seerr records is
 //! shown, to everybody who connected it; Gelato names nobody, and the page says that.
 
+use std::time::{Duration, Instant};
+
 use eframe::egui::{Frame, Margin, RichText, Sense, Ui, Vec2, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::discover::{Approval, Asking, Progress, Release, Requester, Requests, Title};
@@ -13,6 +15,8 @@ use crate::i18n::{tr, tr_with};
 use crate::task::Load;
 use crate::theme::{self, regular, semibold};
 
+/// How long a failed answer of Seerr stands before it is asked again.
+const RETRY: Duration = Duration::from_secs(30);
 /// How many requests of one title are listed.
 const MOST: usize = 3;
 const FACE: f32 = 36.0;
@@ -34,6 +38,8 @@ pub struct Who {
     /// What this session had asked for the title when the list was loaded: asking from the page
     /// loads it again.
     stage: Option<Option<crate::asking::Stage>>,
+    /// When loading it failed.
+    failed: Option<Instant>,
 }
 
 impl Who {
@@ -142,8 +148,15 @@ impl Who {
         if title.tmdb.is_none() && title.imdb.is_none() {
             return false;
         }
+        if matches!(self.list, Load::Failed(_)) && self.failed.is_none() {
+            self.failed = Some(Instant::now());
+        }
+        // Asked again when somebody is still on the page a while later, without a clock of its
+        // own: an idle app stays idle.
+        let again = self.failed.is_some_and(|t| t.elapsed() > RETRY);
         let stage = cx.asked.about(&title).cloned();
-        if self.stage.as_ref() != Some(&stage) {
+        if again || self.stage.as_ref() != Some(&stage) {
+            self.failed = None;
             self.stage = Some(stage);
             self.list = cx.rt.fetch(async move {
                 // Entries of Gelato often only have the number of IMDb.
