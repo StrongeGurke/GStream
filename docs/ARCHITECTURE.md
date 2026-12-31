@@ -41,6 +41,10 @@
 - SyncPlay: joining and two accounts are tested by `two_accounts_watch_together` in `sync.rs` (`test_server.py`).
 - What exists and what doesn't: `docs/FEATURES.md`. Decisions: `docs/decisions/`. Releasing and the signing key: `docs/RELEASING.md`. Testing by hand: `docs/TESTING.md`.
 
+- Android: `android.rs` entry point and the way to `android/…/GStreamActivity.java`, `droid.rs` what shared code asks of
+  it, `portable/` stand-ins for the Windows modules. Build: `scripts/build-mpv-android.sh`, `scripts/build-android.sh`.
+  See `docs/ANDROID.md`. Gate platform code by target; a text that names Windows needs a pair in `i18n::ON_ANDROID`.
+
 ## Commands
 - Local GNU toolchain: `. scripts/env.sh` first (Git Bash), then `cargo clippy --workspace --all-targets`, `cargo test --workspace`, `cargo build`.
 - `scripts/fetch-mpv.ps1` gets the pinned libmpv, `scripts/package.ps1` builds `dist/`.

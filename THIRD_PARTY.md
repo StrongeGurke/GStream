@@ -14,6 +14,10 @@ GStream itself is released under the [MIT License](LICENSE). It ships with:
 | **Poring**, a pet | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | “[Poring](https://gbzoid.itch.io/poring)” © 2021 by Gbzoid, frames arranged on one sheet. Fan art of a character from Ragnarok Online |
 | **Rust libraries** | mostly MIT and Apache 2.0 | full list with license texts in `licenses/rust-crates.txt` of every release |
 
+The Android APK holds libmpv, FFmpeg, libass, FreeType, FriBidi, HarfBuzz, libplacebo, dav1d and mbedTLS,
+built from the sources pinned in [`scripts/build-mpv-android.sh`](scripts/build-mpv-android.sh) as LGPL 3
+libraries, separate `.so` files that can be replaced.
+
 libmpv is loaded at run time from the separate file `libmpv-2.dll` next to `GStream.exe`. You can replace
 it with your own compatible build, as the LGPL intends. The exact archive used for a release, with its
 checksum, is pinned in [`scripts/fetch-mpv.ps1`](scripts/fetch-mpv.ps1). The license texts are in the

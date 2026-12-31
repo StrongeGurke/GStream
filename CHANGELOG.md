@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Android (not released yet)**
+- The same app builds for Android 8 and later, from the same code, see [docs/ANDROID.md](docs/ANDROID.md)
+- Narrow windows lay out settings, the home page and title pages in one column
+
 ## 3.6.0
 
 **Seerr connects itself**

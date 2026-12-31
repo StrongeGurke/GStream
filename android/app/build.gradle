@@ -15,7 +15,8 @@ android {
     ndkVersion '28.2.13676358'
 
     defaultConfig {
-        applicationId 'app.gstream.android'
+        // Given by the address of the project, as F-Droid asks. Never changes: it names the installed app.
+        applicationId 'io.github.strongegurke.gstream'
         minSdk 26
         targetSdk 36
         versionCode major * 10000 + minor * 100 + patch

@@ -1,0 +1,24 @@
+GStream ist ein nativer Client für deinen <a href="https://jellyfin.org">Jellyfin</a>-Server, geschrieben in Rust. Kein Browser im Inneren: Die Oberfläche zeichnet die GPU.
+
+<b>Video</b>
+<ul>
+<li>Spielt die Originaldatei und dekodiert sie auf deinem Gerät (MediaCodec, libmpv), der Server muss nichts umwandeln</li>
+<li>Ton- und Untertitelspuren, Kapitel, Tempo, nächste Folge, Intro überspringen</li>
+<li>Bild-in-Bild und kleiner Player beim Stöbern</li>
+</ul>
+
+<b>Bibliothek</b>
+<ul>
+<li>Filme, Serien, Musik, Sammlungen, Playlists, Bücher und Comics</li>
+<li>Suche, Filter, Empfehlungen, die auf deinem Gerät berechnet werden</li>
+<li>Optional: Seerr-Anfragen, das Gelato-Plugin, Trakt über deinen Server</li>
+</ul>
+
+<b>Deins und privat</b>
+<ul>
+<li>Drei Themes, ein Pixel-Haustier, App-Sperre mit PIN</li>
+<li>Der Tor-Modus leitet alles durch das Tor-Netzwerk</li>
+<li>Kein Tracking, keine Werbung. Zugangstoken werden mit dem Android Keystore verschlüsselt</li>
+</ul>
+
+Du brauchst einen eigenen Jellyfin-Server. GStream gehört weder zum Jellyfin- noch zum Tor-Projekt.
