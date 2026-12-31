@@ -31,7 +31,6 @@ pub struct Status {
 pub enum Hint {
     NoGelato,
     NoSeerr,
-    SeerrFound(String),
     SignIn,
 }
 
@@ -41,8 +40,6 @@ impl Hint {
         let what = match self {
             Hint::NoGelato => "gelato",
             Hint::NoSeerr => "seerr",
-            // News for somebody who only said that there is none.
-            Hint::SeerrFound(_) => "seerr found",
             Hint::SignIn => "sign-in",
         };
         format!("{what} {server}")
@@ -56,9 +53,9 @@ impl Status {
         let gelato = (self.gelato == Presence::Absent).then_some(Hint::NoGelato);
         let seerr = match &self.seerr {
             SeerrState::None => Some(Hint::NoSeerr),
-            SeerrState::Found(at) => Some(Hint::SeerrFound(at.clone())),
             SeerrState::SignedOut => Some(Hint::SignIn),
-            SeerrState::SignedIn | SeerrState::Unreachable => None,
+            // One that is there is connected by itself, and `ui::offer` tells if that failed.
+            SeerrState::Found(_) | SeerrState::SignedIn | SeerrState::Unreachable => None,
         };
         [gelato, seerr]
             .into_iter()
@@ -66,6 +63,44 @@ impl Status {
             .filter(|h| !dismissed.contains(&h.key(server)))
             .collect()
     }
+
+    /// The Seerr to connect with the Jellyfin account without asking: one that belongs to the
+    /// server, or the one whose sign-in has ended. Not after somebody said no to it.
+    pub fn automatic<'a>(
+        &'a self,
+        cfg: &'a Config,
+        server: &str,
+        account: &str,
+    ) -> Option<&'a str> {
+        match &self.seerr {
+            SeerrState::Found(at) => (!refused(cfg, server)).then_some(at),
+            SeerrState::SignedOut => Some(cfg.requests.address(account)).filter(|a| !a.is_empty()),
+            _ => None,
+        }
+    }
+}
+
+/// Versions before 3.6 kept a "not now" under the same name.
+fn refusal(server: &str) -> String {
+    format!("seerr found {server}")
+}
+
+/// Whether somebody said no to the Seerr of this server.
+pub fn refused(cfg: &Config, server: &str) -> bool {
+    cfg.dismissed_hints.contains(&refusal(server))
+}
+
+/// Keeps a no: this Seerr is neither connected by itself nor recommended any more.
+pub fn refuse(cfg: &mut Config, server: &str) {
+    if !refused(cfg, server) {
+        cfg.dismissed_hints.push(refusal(server));
+    }
+}
+
+/// Connected: what was said about it before is over.
+pub fn welcome(cfg: &mut Config, server: &str) {
+    let old = [Hint::SignIn.key(server), refusal(server)];
+    cfg.dismissed_hints.retain(|k| !old.contains(k));
 }
 
 /// How somebody signs in to Seerr.
@@ -93,6 +128,10 @@ impl std::fmt::Debug for SignIn {
 pub struct Link {
     load: Load<Seerr>,
     quick: bool,
+    /// Whether it was tried since the start, by itself or by somebody.
+    tried: bool,
+    /// Nobody asked for the sign-in that is or was under way.
+    alone: bool,
     /// What went wrong the last time.
     pub error: String,
 }
@@ -103,11 +142,29 @@ impl Link {
         self.load.is_pending().then_some(self.quick)
     }
 
+    /// It was tried and didn't work, so somebody has to be told.
+    pub fn gave_up(&self) -> bool {
+        self.tried && !self.load.is_pending()
+    }
+
+    /// Connects with the Jellyfin account by itself, once per start.
+    pub fn automatic(&mut self, rt: &Rt, client: &Client, address: &str) {
+        if !self.tried {
+            self.start(rt, client, address, SignIn::Jellyfin);
+            self.alone = true;
+        }
+    }
+
+    pub fn alone(&self) -> bool {
+        self.alone
+    }
+
     pub fn start(&mut self, rt: &Rt, client: &Client, address: &str, how: SignIn) -> bool {
         if self.load.is_pending() {
             return false;
         }
         self.error.clear();
+        (self.tried, self.alone) = (true, false);
         self.quick = matches!(how, SignIn::Jellyfin);
         let (client, address) = (client.clone(), address.trim().to_owned());
         self.load = rt.load(async move {
@@ -217,11 +274,46 @@ mod tests {
         assert!(none.hints("s", &gone).is_empty());
         // Another server has its own.
         assert_eq!(none.hints("other", &gone).len(), 2);
-        // But one that turns up later is news.
-        let found = status(Presence::Present, SeerrState::Found("a".into()));
-        assert_eq!(found.hints("s", &gone), [Hint::SeerrFound("a".into())]);
-        for quiet in [SeerrState::SignedIn, SeerrState::Unreachable] {
+        for quiet in [
+            SeerrState::Found("a".into()),
+            SeerrState::SignedIn,
+            SeerrState::Unreachable,
+        ] {
             assert!(status(Presence::Unknown, quiet).hints("s", &[]).is_empty());
         }
+    }
+
+    #[test]
+    fn connects_by_itself_unless_somebody_said_no() {
+        let mut cfg = Config::default();
+        let of = |state, cfg: &Config| {
+            let status = status(Presence::Unknown, state);
+            status.automatic(cfg, "s", "a").map(str::to_owned)
+        };
+        let found = || SeerrState::Found("https://r.example".into());
+        assert_eq!(of(found(), &cfg).as_deref(), Some("https://r.example"));
+        for nothing in [
+            SeerrState::None,
+            SeerrState::SignedIn,
+            SeerrState::Unreachable,
+            // Signed out of what isn't known.
+            SeerrState::SignedOut,
+        ] {
+            assert_eq!(of(nothing, &cfg), None);
+        }
+        refuse(&mut cfg, "s");
+        refuse(&mut cfg, "s");
+        assert_eq!((of(found(), &cfg), cfg.dismissed_hints.len()), (None, 1));
+        // Connecting it by hand takes the no back.
+        welcome(&mut cfg, "other");
+        assert!(refused(&cfg, "s"));
+        welcome(&mut cfg, "s");
+        assert!(of(found(), &cfg).is_some());
+        // A sign-in that ended is renewed where it was, but not in the name of somebody else.
+        (cfg.requests.seerr, cfg.requests.owner) = ("https://mine.example".into(), "a".into());
+        let ended = of(SeerrState::SignedOut, &cfg);
+        assert_eq!(ended.as_deref(), Some("https://mine.example"));
+        cfg.requests.owner = "b".into();
+        assert_eq!(of(SeerrState::SignedOut, &cfg), None);
     }
 }

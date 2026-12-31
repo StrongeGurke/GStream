@@ -142,7 +142,7 @@ fn others(ui: &mut Ui, cx: &mut Cx) {
         ui,
         "Seerr",
         tr(
-            "Requests and who asked for what. While it isn't connected, GStream looks for it beside your server once per start.",
+            "Requests and who asked for what. GStream looks for it beside your server and connects it with your Jellyfin account, unless you disconnected it.",
         ),
         |ui| state(ui, seerr),
     );

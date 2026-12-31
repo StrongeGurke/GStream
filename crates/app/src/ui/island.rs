@@ -213,6 +213,11 @@ pub struct Place<'a> {
     pub can_go_back: bool,
 }
 
+/// The text field of the search. The page below reads Enter from it.
+pub fn search_id() -> Id {
+    Id::unique("island-search")
+}
+
 /// Long enough to read.
 fn toast_seconds(text: &str) -> f64 {
     2.2 + text.len() as f64 * 0.03
@@ -876,7 +881,7 @@ impl Island {
                     if round(ui, icon::ARROW_LEFT, tr("Back (Esc)"), 38.0, true).clicked() {
                         cx.act(Action::Back);
                     }
-                    let id = Id::unique("island-search");
+                    let id = search_id();
                     let edit = egui::TextEdit::singleline(&mut self.search)
                         .id(id)
                         .hint_text(

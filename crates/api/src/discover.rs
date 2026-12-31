@@ -538,7 +538,7 @@ impl Seerr {
 
     /// As the user of `jellyfin`, without a password: Seerr asks Jellyfin for a Quick Connect code
     /// and this session allows it. Seerr then has a sign-in of its own there, as after typing the
-    /// password, so only for an address the user agreed to.
+    /// password, so only for a Seerr that belongs to the server or that the user named.
     pub async fn sign_in_with(base: &str, jellyfin: &Client) -> Result<Self> {
         #[derive(Deserialize)]
         struct Code {

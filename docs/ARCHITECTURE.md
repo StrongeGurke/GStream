@@ -13,10 +13,11 @@
 - What was asked for in Seerr: `asking.rs`, once per title for the whole app. Signing in: `services::Link`. Pages only send `Action::Request` and `Action::ConnectSeerr` with the place of the button; `Island::send` and `answer` show how it goes (`ui/errand.rs`, pictures depend only on the time).
 - `pins.rs` filtered library views kept as rows of Home (`config.pins`, `RowKind::Pinned`). `unlisted.rs` titles taken off the resume rows (`config.unlisted`).
 - Who asked: `Seerr::asked_by` (api `discover.rs`), `ui/asked.rs` on the title page and the Find page. `people.rs` the server's accounts (`/Users`) for pictures, loaded when something shows one (`w::avatar`, `w::members`, `w::faces`). Why: `docs/decisions/0016-who-asked.md`.
+- Design references, what was built from them and ideas for later: `design-research/selected-references.md`.
 - `ui/motion.rs`: `spring` for anything that travels, `layers` for texts that replace each other. Numbers and titles go through them, so changes can interrupt each other.
 - `ui/cover.rs`: the cover from a card to the title page and back. A card calls `take_off` on a click and `card` to stay empty while it returns; the page calls `page` with where the picture belongs; `session` draws it after the page.
 - What belongs to the user (favorite, watched, thumb) changes through `Session::mark`: shown at once, sent in order, taken back on failure.
-- `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the recommendation of Seerr.
+- `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the reminder if Seerr couldn't be connected by itself (`services::Link::automatic`, `docs/decisions/0017-seerr-by-itself.md`).
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
 - Tor in the app: `tor.rs` setting ↔ `crates/tor`, `ui/tor.rs`. Discord: `presence.rs` texts, templates, privacy (no I/O), `discord.rs` named pipe, `ui/discord.rs`. Both share the card in `ui/status.rs`. Why: `docs/decisions/0006-discord.md`.
@@ -48,7 +49,7 @@
 - `scripts/test_server.py` runs a real Jellyfin with generated media on port 8098 (users `full`, `direct` without conversion, `limited`; `--many` for search). Then `cargo test --workspace -- --ignored`. It also emulates an HDHomeRun tuner with a guide.
 - `scripts/test_plugins.py [--direct]` is the same server with TorBoxfin and Protonfin, for `relayed_media_plays`. Tests of the relay through the Tor gateway are in the same group. `scripts/test_plugins_paths.py` checks that its requests stay inside their folder.
 - Waiting times: `test_server.py --speed`, `scripts/latency.py`, then the ignored test `waiting_times`. It measures and checks nothing.
-- `scripts/test_gelato.py` is a real Jellyfin with the Gelato plugin and stand-ins for AIOStreams and Seerr (port 8102, `admin` / `test`).
+- `scripts/test_gelato.py` is a real Jellyfin with the Gelato plugin and stand-ins for AIOStreams and Seerr (port 5055, `admin` / `test`).
 - `scripts/test_chaos.py` is a proxy that delays, breaks and cuts answers, and random clicks for the app of `drive.sh`.
 - `scripts/test_update.py` stands in for GitHub Releases, `scripts/test_trakt.py` is a real Jellyfin with the Trakt plugin and a stand-in for trakt.tv.
 - Start the playback tests a few seconds apart if they run side by side: the server fails when two streams create its transcode folder at once.

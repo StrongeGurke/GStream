@@ -1,25 +1,34 @@
 use crate::i18n::{mark, tr, tr_with};
 use std::time::Instant;
 
-use eframe::egui::{Id, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
+use eframe::egui::{
+    CursorIcon, Id, Key, Rect, RichText, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2,
+    vec2,
+};
 use egui_phosphor::regular as icon;
 use gstream_api::discover::{Seerr, Title};
 use gstream_api::models::{Item, Kind};
 use gstream_api::taste::Ident;
 
-use super::widgets::{Art, carousel, empty, failed, pill, spinner};
+use super::widgets::{
+    Art, artwork, carousel, empty, failed, focus_ring, heading, info, item_menu, labels, layout,
+    line, open, pill, playable, spinner,
+};
+use super::{motion, symbol};
 use crate::beyond::{Allowed, Beyond, State};
-use crate::cx::{Cx, Route};
+use crate::cx::{Action, Cx, Route};
 use crate::finder::Finder;
 use crate::services::SeerrState;
 use crate::task::Load;
-use crate::theme::{self, MARGIN, regular, semibold};
+use crate::theme::{self, MARGIN, display, regular, semibold};
 
 /// The query text itself lives in the island.
 #[derive(Default)]
 pub struct Search {
     finder: Finder,
     groups: [Vec<Item>; GROUPS.len()],
+    /// What was most likely meant.
+    top: Option<Item>,
     genres: Load<Vec<Item>>,
     beyond: Beyond,
     /// Whether Seerr is signed in, and the session then.
@@ -61,7 +70,7 @@ impl Search {
             ui.ctx().request_repaint_after(wait);
         }
         if self.finder.version != version {
-            self.sort();
+            self.sort(query);
         }
         if query.is_empty() {
             self.idle(ui, cx);
@@ -105,6 +114,10 @@ impl Search {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.add_space(theme::TOP + 2.0);
                 self.sources(ui, cx);
+                if let Some(item) = &self.top {
+                    top_result(ui, cx, item);
+                    ui.add_space(14.0);
+                }
                 for (n, (title, _, art)) in GROUPS.iter().enumerate() {
                     let items = &self.groups[n];
                     // Rows fade in as they arrive.
@@ -206,7 +219,7 @@ impl Search {
     }
 
     /// Once per answer instead of once per frame.
-    fn sort(&mut self) {
+    fn sort(&mut self, query: &str) {
         for (group, (_, kinds, _)) in self.groups.iter_mut().zip(GROUPS) {
             group.clear();
             group.extend(
@@ -216,6 +229,7 @@ impl Search {
                     .cloned(),
             );
         }
+        self.top = best(query, &self.groups).cloned();
     }
 
     fn idle(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -240,6 +254,118 @@ impl Search {
             });
         });
     }
+}
+
+/// Groups that something is looked for by name in, the likeliest first: movies, shows, people,
+/// artists, albums and collections.
+const NAMED: [usize; 6] = [0, 1, 3, 5, 6, 4];
+
+/// The one result that stands out: its name is what was typed, or starts with it. Films and shows
+/// go first where names are equally close, and otherwise the order of the server counts.
+fn best<'a>(query: &str, groups: &'a [Vec<Item>]) -> Option<&'a Item> {
+    let typed = query.trim().to_lowercase();
+    // One letter says nothing about what is meant.
+    typed.chars().nth(1)?;
+    let near = |item: &&Item| {
+        let name = item.name.to_lowercase();
+        let rest = name.strip_prefix(&typed)?;
+        Some(match rest.chars().next() {
+            None => 0,
+            Some(c) if !c.is_alphanumeric() => 1,
+            Some(_) => 2,
+        })
+    };
+    NAMED
+        .iter()
+        .flat_map(|n| &groups[*n])
+        .filter_map(|i| Some((near(&i)?, i)))
+        // The first of equals.
+        .min_by_key(|(near, _)| *near)
+        .map(|(_, i)| i)
+}
+
+/// The best result, large. Enter opens it without leaving the text field.
+fn top_result(ui: &mut Ui, cx: &mut Cx, item: &Item) {
+    ui.horizontal(|ui| {
+        ui.add_space(MARGIN);
+        heading(ui, tr("Top result"));
+    });
+    let art = Art::of(item.kind);
+    let height = 168.0;
+    ui.horizontal(|ui| {
+        ui.add_space(MARGIN);
+        let width = (ui.available_width() - MARGIN).min(720.0);
+        let size = vec2(width, height + 32.0);
+        let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+        let lit = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
+        let p = ui.painter().clone();
+        p.rect_filled(
+            rect,
+            22.0,
+            theme::surface().lerp_to_gamma(theme::raised(), lit),
+        );
+        let picture = vec2(height / art.ratio(), height);
+        let picture = Rect::from_min_size(rect.min + vec2(16.0, 16.0), picture);
+        let place = artwork(&p, cx, item, picture, picture, art);
+        let left = picture.right() + 22.0;
+        let room = rect.right() - 20.0 - left;
+        let (title, sub) = labels(item);
+        let title = layout(&p, &title, display(24.0), theme::text(), room, 2);
+        let facts = match super::home::facts(item) {
+            facts if facts.is_empty() => sub,
+            facts => facts,
+        };
+        let mut y = picture.top() + 6.0;
+        let below = y + title.size().y + 6.0;
+        p.galley(pos2(left, y), title, theme::text());
+        y = below;
+        line(
+            &p,
+            pos2(left, y),
+            &facts,
+            regular(13.5),
+            theme::muted(),
+            room,
+        );
+
+        let row = Rect::from_min_max(
+            pos2(left, picture.bottom() - 42.0),
+            pos2(rect.right() - 20.0, picture.bottom()),
+        );
+        let mut row = ui.new_child(UiBuilder::new().id_salt("top").max_rect(row));
+        let soon = crate::discover::not_yet(item).is_some();
+        let play =
+            playable(item.kind) && !soon && pill(&mut row, icon::PLAY, tr("Play"), true).clicked();
+        let hint = p.layout_no_wrap(tr("Enter opens it").into(), regular(12.5), theme::faint());
+        if room > 320.0 {
+            let y = picture.bottom() - 21.0;
+            let at = pos2(rect.right() - 20.0 - hint.size().x, y - hint.size().y / 2.0);
+            let key = pos2(at.x - 14.0, y);
+            symbol::paint(
+                &p,
+                key,
+                icon::ARROW_ELBOW_DOWN_LEFT,
+                regular(14.0),
+                theme::faint(),
+            );
+            p.galley(at, hint, theme::faint());
+        }
+        focus_ring(&p, &r, rect, 22.0);
+        info(&r, &format!("{}: {}", tr("Top result"), item.name));
+
+        let typing = ui.memory(|m| m.has_focus(super::island::search_id()));
+        if play {
+            cx.act(Action::Play {
+                item: item.clone(),
+                from_start: false,
+                shuffle: false,
+            });
+        } else if r.clicked() || (typing && ui.input(|i| i.key_pressed(Key::Enter))) {
+            open(ui.ctx(), cx, item, place);
+        }
+        motion::context_menu(&r).show(|ui| item_menu(ui, cx, item));
+        r.on_hover_cursor(CursorIcon::PointingHand);
+    });
 }
 
 /// One source as a small capsule: a ring while it is asked, then the number of titles it knows.
@@ -272,4 +398,35 @@ fn source(ui: &mut Ui, name: &str, state: State, count: usize) {
         &text
     };
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{name}: {known}")));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_top_result_is_what_was_typed() {
+        let mut groups: [Vec<Item>; GROUPS.len()] = Default::default();
+        let named = |name: &str| Item {
+            name: name.into(),
+            ..Default::default()
+        };
+        groups[0] = ["The Matrix", "Matrixfan", "Matrix Reloaded"]
+            .map(named)
+            .into();
+        groups[1] = vec![named("Matrix")];
+        // A song of that name isn't what stands out.
+        groups[7] = vec![named("mat")];
+        let top = |typed: &str| best(typed, &groups).map(|i| i.name.as_str());
+        assert_eq!(top(" MATRIX "), Some("Matrix"));
+        groups[1].clear();
+        let top = |typed: &str| best(typed, &groups).map(|i| i.name.as_str());
+        // A whole word before a part of one, then the order of the server.
+        assert_eq!(top("matrix"), Some("Matrix Reloaded"));
+        assert_eq!(top("mat"), Some("Matrixfan"));
+        // Somewhere in the middle, or too little to tell.
+        for typed in ["reloaded", "m", "", "é"] {
+            assert_eq!(top(typed), None);
+        }
+    }
 }

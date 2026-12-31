@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.6.0
+
+**Seerr connects itself**
+- GStream finds the Seerr of your server and signs in there with your Jellyfin account. No question, no password. You only hear about it if it didn't work
+- A sign-in to Seerr that has ended is renewed the same way
+- If you said "Not now" before or press **Disconnect**, it stays that way until you connect it in **Settings → Requests**
+
+**Search**
+- What you most likely mean is on top, large, with **Play**. Enter opens it straight from the search field
+
+**Player**
+- Pointing at *Next* shows which episode that is, with its picture
+- The new **Queue** button lists what plays, so you can switch to another episode without leaving the video
+
 ## 3.5.0
 
 **Covers that move**

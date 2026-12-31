@@ -1,6 +1,6 @@
 //! Full-page music player with queue and lyrics.
 
-use eframe::egui::{self, Color32, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use eframe::egui::{self, Align, Color32, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use egui_phosphor::regular as icon;
 use gstream_api::from_ticks;
 use gstream_api::models::{Item, Kind};
@@ -88,7 +88,7 @@ impl NowPlaying {
         if self.lyrics && has_lyrics {
             self.lyrics(&mut r, pb);
         } else {
-            queue(&mut r, cx, pb);
+            queue(&mut r, cx, pb, false);
         }
     }
 
@@ -336,7 +336,8 @@ pub fn play_button(ui: &mut Ui, pb: &mut Playback, size: f32) {
     }
 }
 
-pub fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
+/// What plays, in order. `reveal` scrolls to the current entry.
+pub fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, reveal: bool) {
     let (mut jump, mut remove) = (None, None);
     ScrollArea::vertical()
         .id_salt("queue")
@@ -349,14 +350,22 @@ pub fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
                     if i < pb.index {
                         ui.set_opacity(0.5);
                     }
+                    let episode = item.kind == Kind::Episode;
                     let r = Row {
                         item,
                         number: (i + 1).to_string(),
-                        sub: item.artist_line(),
-                        art: true,
+                        sub: if episode {
+                            item.episode_code()
+                        } else {
+                            item.artist_line()
+                        },
+                        art: !episode,
                         active,
                     }
                     .show(ui, cx);
+                    if reveal && active {
+                        r.scroll_to_me(Some(Align::Center));
+                    }
                     if r.clicked() {
                         jump = Some(i);
                     }
@@ -369,7 +378,7 @@ pub fn queue(ui: &mut Ui, cx: &mut Cx, pb: &mut Playback) {
             }
             ui.add_space(6.0);
             ui.label(
-                RichText::new(tr("Point at a song and press Delete to remove it."))
+                RichText::new(tr("Point at an entry and press Delete to remove it."))
                     .size(12.0)
                     .color(alpha(theme::faint(), 0.9)),
             );

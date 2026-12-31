@@ -4,7 +4,7 @@ stand-in for Seerr: http://127.0.0.1:8098, everything in target/jf.
     python scripts/test_gelato.py      set up and keep running (Ctrl+C stops)
 
 The plugin is the released one. The addon knows two films that are not on the server: "Gelato Dream"
-has a stream, "Gelato Ghost" has none. Seerr listens on http://127.0.0.1:8102 and accepts the user
+has a stream, "Gelato Ghost" has none. Seerr listens on http://127.0.0.1:5055 and accepts the user
 admin with the password test; what is requested is printed. Run test_server.py once before, it makes
 the media.
 """
@@ -27,7 +27,8 @@ from test_plugins import Handler, wait
 VERSION = "0.26.33.0"
 RELEASE = f"https://github.com/lostb1t/Gelato/releases/download/v{VERSION}/gelato_{VERSION}"
 PLUGIN = "94ea4e14-8163-4989-96fe-0a2094bc2d6a"
-ADDON, SEERR = 8101, 8102
+# Where Seerr usually listens, so GStream finds and connects it by itself.
+ADDON, SEERR = 8101, 5055
 CLIP = t.ROOT / "media" / "movies" / "H264 AAC (2001)" / "H264 AAC (2001).mp4"
 NEXT = time.localtime().tm_year + 1
 TITLES = {
