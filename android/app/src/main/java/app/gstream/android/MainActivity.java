@@ -87,7 +87,6 @@ public final class MainActivity extends NativeActivity {
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         input = new InputView(this);
         addContentView(input, new ViewGroup.LayoutParams(1, 1));
-        input.requestFocus();
         getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
             report(insets);
             return view.onApplyWindowInsets(insets);
@@ -112,17 +111,26 @@ public final class MainActivity extends NativeActivity {
         }
     }
 
-    /** The one view the keyboard writes into. */
+    /**
+     * The one view the keyboard writes into. An editor only while the app waits for text, or
+     * Android would open the keyboard by itself whenever the window gets the focus.
+     */
     private static final class InputView extends View {
+        private boolean typing;
+
         InputView(Context context) {
             super(context);
-            setFocusable(true);
-            setFocusableInTouchMode(true);
+        }
+
+        void setTyping(boolean on) {
+            typing = on;
+            setFocusable(on);
+            setFocusableInTouchMode(on);
         }
 
         @Override
         public boolean onCheckIsTextEditor() {
-            return true;
+            return typing;
         }
 
         @Override
@@ -204,10 +212,14 @@ public final class MainActivity extends NativeActivity {
         runOnUiThread(() -> {
             InputMethodManager keyboards = getSystemService(InputMethodManager.class);
             if (show) {
+                input.setTyping(true);
                 input.requestFocus();
+                keyboards.restartInput(input);
                 keyboards.showSoftInput(input, 0);
             } else {
                 keyboards.hideSoftInputFromWindow(input.getWindowToken(), 0);
+                input.clearFocus();
+                input.setTyping(false);
             }
         });
     }

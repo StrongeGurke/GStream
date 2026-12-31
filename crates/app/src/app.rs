@@ -1636,7 +1636,17 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        self.draw(ui);
+        // Phones: keep out from under the status bar, navigation bar, cutout and keyboard. egui's
+        // root `Ui` covers all of the screen, so the app takes only the safe part of it.
+        let (all, safe) = (ui.max_rect(), ui.ctx().content_rect());
+        if safe == all {
+            self.draw(ui);
+        } else {
+            ui.painter().rect_filled(all, 0.0, theme::bg());
+            let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(safe));
+            inner.set_clip_rect(safe);
+            self.draw(&mut inner);
+        }
         #[cfg(target_os = "android")]
         crate::android::output(ui.ctx());
     }

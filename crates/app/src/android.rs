@@ -458,6 +458,7 @@ pub extern "system" fn Java_app_gstream_android_MainActivity_onInsets(
     right: i32,
     bottom: i32,
 ) {
+    log::info!("insets: left {left}, top {top}, right {right}, bottom {bottom} px");
     for (slot, value) in INSETS.iter().zip([left, top, right, bottom]) {
         slot.store(value, Ordering::Relaxed);
     }
