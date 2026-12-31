@@ -488,6 +488,28 @@ impl App {
 
     // --- Window ---
 
+    /// Nothing is open that "back" could close, and no page is left to go back to: from here it
+    /// leaves the app, as everywhere on Android.
+    #[cfg(target_os = "android")]
+    fn at_the_start(&self, ctx: &egui::Context) -> bool {
+        if self.locked.is_some() {
+            return true;
+        }
+        let page = match &self.gate {
+            Gate::Setup(_) => self.cfg.setup.unwrap_or(0) == 0,
+            Gate::Login(_) | Gate::Connecting { .. } => true,
+            Gate::In(session) => !session.can_go_back(),
+        };
+        let video = self.pb.is_video() && self.place != Place::Mini;
+        page && !video
+            && self.dialog.is_none()
+            && self.viewer.is_none()
+            && !self.island.is_open()
+            && !self.pet.is_open()
+            && !egui::Popup::is_any_open(ctx)
+            && !is_fullscreen(ctx)
+    }
+
     fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
         if on && self.place == Place::Pip {
             self.leave_pip(ctx);
@@ -1588,7 +1610,7 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         #[cfg(target_os = "android")]
-        crate::android::input(ctx, input);
+        crate::android::input(ctx, input, self.at_the_start(ctx));
         self.pads
             .set_active(self.cfg.desktop.controller && input.focused, ctx);
         let acts = self.pads.take();

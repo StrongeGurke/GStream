@@ -66,7 +66,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * The window of GStream. The interface is drawn by the Rust library into the window itself; this
  * class adds what only Java reaches, see crates/app/src/android.rs.
  */
-public final class GStreamActivity extends NativeActivity implements SurfaceHolder.Callback {
+public final class GStreamActivity extends NativeActivity {
     static {
         // Also loaded by NativeActivity, but the native methods below are only found this way.
         System.loadLibrary("gstream");
@@ -77,12 +77,17 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
 
     private SurfaceView video;
     private TextTarget keys;
+    /** Whether the interface wants the soft keyboard, and whether it is there. */
+    private boolean typing;
+    private boolean keyboard;
 
     private native void nativeText(String text);
 
     private native void nativeDelete(int count);
 
     private native void nativeKey(int code);
+
+    private native void nativeKeyboardDismissed();
 
     private native void nativeInsets(int left, int top, int right, int bottom);
 
@@ -114,7 +119,7 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
 
         FrameLayout layer = new FrameLayout(this);
         video = new SurfaceView(this);
-        video.getHolder().addCallback(this);
+        video.getHolder().addCallback(new VideoSurface());
         layer.addView(video, new FrameLayout.LayoutParams(1, 1));
         keys = new TextTarget(this);
         layer.addView(keys, new FrameLayout.LayoutParams(1, 1));
@@ -143,33 +148,53 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
         if (Build.VERSION.SDK_INT >= 30) {
             Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
-            nativeInsets(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            nativeInsets(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            keyboardIs(insets.isVisible(WindowInsets.Type.ime()));
         } else {
+            keyboardIs(insets.getSystemWindowInsetBottom() > insets.getStableInsetBottom());
             nativeInsets(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
         }
     }
 
-    @Override
-    public void surfaceCreated(SurfaceHolder holder) {
-        nativeSurface(holder.getSurface());
+    private void keyboardIs(boolean shown) {
+        if (keyboard && !shown && typing) {
+            typing = false;
+            nativeKeyboardDismissed();
+        }
+        keyboard = shown;
     }
 
-    @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        nativeSurfaceSize(width, height);
+    /**
+     * Hands the video's surface to the player. Never the activity itself: NativeActivity gets the
+     * window everything is drawn into through methods of the same names, and without them the
+     * library waits for a window forever.
+     */
+    private final class VideoSurface implements SurfaceHolder.Callback {
+        @Override
+        public void surfaceCreated(SurfaceHolder holder) {
+            nativeSurface(holder.getSurface());
+        }
+
+        @Override
+        public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            nativeSurfaceSize(width, height);
+        }
+
+        @Override
+        public void surfaceDestroyed(SurfaceHolder holder) {
+            nativeSurface(null);
+        }
     }
 
-    @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {
-        nativeSurface(null);
-    }
-
+    /**
+     * Ends the process with the activity. NativeActivity would wait here for the library, whose event
+     * loop never ends by itself, and a second activity can't start another loop in the same process.
+     */
     @Override
     protected void onDestroy() {
-        android.util.Log.i("GStream", "onDestroy, finishing=" + isFinishing()
-                + " changing=" + getChangingConfigurations());
+        android.os.Process.killProcess(android.os.Process.myPid());
         super.onDestroy();
     }
 
@@ -206,6 +231,11 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
     public void showKeyboard(boolean on) {
         runOnUiThread(() -> {
             InputMethodManager m = getSystemService(InputMethodManager.class);
+            typing = on;
+            // Only while somebody types: Android focuses what it can by itself, and then opens the
+            // keyboard for it.
+            keys.setFocusable(on);
+            keys.setFocusableInTouchMode(on);
             if (on) {
                 keys.requestFocus();
                 m.showSoftInput(keys, 0);
@@ -214,6 +244,11 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
                 keys.clearFocus();
             }
         });
+    }
+
+    /** Back on the first page: the app stays as it is, behind the home screen. */
+    public void leave() {
+        runOnUiThread(() -> moveTaskToBack(true));
     }
 
     public void keepScreenOn(boolean on) {
@@ -370,7 +405,9 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
         KeyStore store = KeyStore.getInstance("AndroidCAStore");
         store.load(null);
         ArrayList<byte[]> out = new ArrayList<>();
-        try (OutputStream pem = new FileOutputStream(path)) {
+        // The player may read the list of the last start meanwhile, so it is replaced as a whole.
+        File fresh = new File(path + ".new");
+        try (OutputStream pem = new FileOutputStream(fresh)) {
             for (String alias : Collections.list(store.aliases())) {
                 Certificate c = store.getCertificate(alias);
                 if (!(c instanceof X509Certificate)) {
@@ -383,6 +420,9 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
                         + "-----END CERTIFICATE-----\n";
                 pem.write(text.getBytes(StandardCharsets.US_ASCII));
             }
+        }
+        if (!fresh.renameTo(new File(path))) {
+            throw new java.io.IOException("the list of authorities couldn't be written");
         }
         return out.toArray(new byte[0][]);
     }
@@ -541,8 +581,7 @@ public final class GStreamActivity extends NativeActivity implements SurfaceHold
     private final class TextTarget extends View {
         TextTarget(Context context) {
             super(context);
-            setFocusable(true);
-            setFocusableInTouchMode(true);
+            setFocusable(false);
         }
 
         @Override

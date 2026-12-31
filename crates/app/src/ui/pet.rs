@@ -137,6 +137,11 @@ impl Stroking {
 }
 
 impl Companion {
+    #[cfg(target_os = "android")]
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
     /// Ctrl+P opens the menu, Escape closes it. Call before the page looks at the keys. `shown`
     /// is false where the pet isn't drawn: then it takes no keys and its menu closes.
     pub fn keys(&mut self, ctx: &Context, cfg: &PetConfig, shown: bool) {

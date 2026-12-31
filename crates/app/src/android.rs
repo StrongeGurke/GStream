@@ -274,6 +274,8 @@ static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
 static FULLSCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LEFT_PIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static KEYBOARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The user closed the keyboard while a field still wanted it.
+static DISMISSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SURFACE: Mutex<Option<GlobalRef>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -308,8 +310,9 @@ fn after_frame(ctx: &egui::Context) {
     }
 }
 
-/// Before each frame: what came from the keyboard, and how much of the window is covered.
-pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
+/// Before each frame: what came from the keyboard, what "back" means, and how much of the window is
+/// covered. `at_the_start` says that there is nothing to go back to.
+pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput, at_the_start: bool) {
     use std::sync::atomic::Ordering::Relaxed;
 
     if CONTEXT.set(ctx.clone()).is_ok() {
@@ -322,6 +325,27 @@ pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
         repeat: false,
         modifiers: Modifiers::NONE,
     };
+    // The rest of the app knows it as Escape.
+    raw.events.retain_mut(|e| {
+        let Event::Key { key, pressed, .. } = e else {
+            return true;
+        };
+        if *key != Key::BrowserBack {
+            return true;
+        }
+        if at_the_start {
+            if *pressed {
+                tell("leave", "()V", &[]);
+            }
+            return false;
+        }
+        *key = Key::Escape;
+        true
+    });
+    if DISMISSED.swap(false, Relaxed) {
+        // Else the next touch of the same field wouldn't bring the keyboard back.
+        ctx.memory_mut(egui::Memory::stop_text_input);
+    }
     for input in lock(&INPUT).drain(..) {
         match input {
             Input::Text(t) => raw.events.push(Event::Text(t)),
@@ -389,6 +413,15 @@ extern "system" fn Java_app_gstream_android_GStreamActivity_nativeKey(
         _ => return,
     };
     lock(&INPUT).push(Input::Key(key));
+    wake();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_gstream_android_GStreamActivity_nativeKeyboardDismissed(
+    _env: JNIEnv,
+    _activity: JObject,
+) {
+    DISMISSED.store(true, std::sync::atomic::Ordering::Relaxed);
     wake();
 }
 
@@ -555,7 +588,12 @@ fn prepare(app: &AndroidApp) {
     if let Some(files) = app.internal_data_path() {
         let _ = std::fs::create_dir_all(&files);
         let pem = files.join("authorities.pem");
-        gstream_api::net::set_system_roots(certificates(&pem));
+        // Beside the start: Android takes its time to list them, and until this function is over
+        // the whole activity stands still.
+        std::thread::spawn({
+            let pem = pem.clone();
+            move || gstream_api::net::set_system_roots(certificates(&pem))
+        });
         gstream_player::set_ca_file(&pem);
         let _ = FILES.set(files);
     }
@@ -584,9 +622,9 @@ fn android_main(app: AndroidApp) {
         android_app: Some(app),
         ..Default::default()
     };
-    log::info!("window opens");
-    let result = crate::run(cfg, None, None, options);
-    log::info!("window closed: {result:?}");
-    // The activity is gone. A second one in the same process would find the old state.
-    std::process::exit(0);
+    if let Err(e) = crate::run(cfg, None, None, options) {
+        log::error!("{e}");
+    }
+    // Returning finishes the activity, which ends the process in `onDestroy`. Never `exit` here: it
+    // tears down what the Java threads still use, and they abort.
 }

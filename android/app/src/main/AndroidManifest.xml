@@ -16,14 +16,16 @@
         android:icon="@mipmap/ic_launcher"
         android:label="GStream">
 
+        <!-- Everything Android would restart an activity for. The library can't be started twice in
+             one process, and it follows each of these by itself or doesn't care. -->
         <activity
             android:name=".GStreamActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontScale|fontWeightAdjustment|assetsPaths"
             android:exported="true"
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
             android:theme="@android:style/Theme.Material.NoActionBar"
-            android:windowSoftInputMode="adjustNothing">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing">
             <meta-data
                 android:name="android.app.lib_name"
                 android:value="gstream" />

@@ -650,6 +650,12 @@ impl Island {
         );
     }
 
+    /// Whether `back` would close something.
+    #[cfg(target_os = "android")]
+    pub fn is_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
     /// One step back: out of a tool, or out of the panel. Returns whether there was one.
     pub fn back(&mut self) -> bool {
         match self.panel {

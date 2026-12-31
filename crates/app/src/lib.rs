@@ -156,6 +156,12 @@ fn run(
         } else {
             wgpu::Backends::VULKAN | wgpu::Backends::GL
         };
+        // Shaders as in a release: phones have no layers that would read the debug information, and
+        // the emulator's Vulkan doesn't get along with it.
+        #[cfg(target_os = "android")]
+        {
+            setup.instance_descriptor.flags = wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
+        }
         // On laptops that is the GPU the display hangs on; drawing the UI is no work for it.
         setup.power_preference = wgpu::PowerPreference::LowPower;
         let base = setup.device_descriptor.clone();

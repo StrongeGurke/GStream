@@ -245,45 +245,138 @@ fn exposed(url: &Url) -> bool {
             .is_some_and(|h| h.trim_end_matches('.').ends_with(".onion"))
 }
 
-/// Certificate authorities of the system, for where Rust can't ask it by itself (Android). Call
-/// before the first connection.
-#[cfg(target_os = "android")]
-pub fn set_system_roots(certificates: Vec<Vec<u8>>) {
-    let _ = SYSTEM_ROOTS.set(certificates);
-}
-
-#[cfg(target_os = "android")]
-static SYSTEM_ROOTS: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
-
 /// TLS for the proxy route. Windows' own would fetch missing certificates and revocation lists by
 /// itself, past the proxy. It still decides which authorities count.
 fn tls() -> rustls::ClientConfig {
     static CONFIG: LazyLock<rustls::ClientConfig> = LazyLock::new(|| {
-        let mut roots = rustls::RootCertStore::empty();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .expect("aws-lc supports TLS 1.2 and 1.3");
+        #[cfg(target_os = "android")]
+        return config
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(android::Verifier::new(provider)))
+            .with_no_client_auth();
         #[cfg(not(target_os = "android"))]
         {
+            let _ = provider;
+            let mut roots = rustls::RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
             // Private authorities are only known to Windows.
             roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+            config.with_root_certificates(roots).with_no_client_auth()
         }
-        // Android's store has the public authorities, the ones the user added, and leaves out the
-        // ones the user switched off. The built-in list only if it couldn't be read.
-        #[cfg(target_os = "android")]
-        {
-            let system = SYSTEM_ROOTS.get().into_iter().flatten().cloned();
-            roots.add_parsable_certificates(system.map(Into::into));
-            if roots.is_empty() {
-                roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            }
-        }
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("aws-lc supports TLS 1.2 and 1.3")
-            .with_root_certificates(roots)
-            .with_no_client_auth()
     });
     CONFIG.clone()
+}
+
+#[cfg(target_os = "android")]
+pub use android::set_system_roots;
+
+/// Android's certificate authorities. Rust can't ask for them by itself, and reading them takes
+/// Java a moment, so the app does that beside its start and the first handshake waits for it.
+#[cfg(target_os = "android")]
+mod android {
+    use std::sync::{Arc, LazyLock, OnceLock};
+
+    use rustls::client::WebPkiServerVerifier;
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::crypto::CryptoProvider;
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, Error, SignatureScheme};
+
+    static ROOTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+
+    /// Has to be called once, or no encrypted connection ever opens. Empty if they couldn't be
+    /// read.
+    pub fn set_system_roots(certificates: Vec<Vec<u8>>) {
+        let _ = ROOTS.set(certificates);
+    }
+
+    type Inner =
+        LazyLock<Arc<WebPkiServerVerifier>, Box<dyn FnOnce() -> Arc<WebPkiServerVerifier> + Send>>;
+
+    /// Checks everything rustls' own verifier checks, by being it: only made at the first use.
+    pub struct Verifier {
+        inner: Inner,
+        provider: Arc<CryptoProvider>,
+    }
+
+    impl std::fmt::Debug for Verifier {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Verifier")
+        }
+    }
+
+    impl Verifier {
+        pub fn new(provider: Arc<CryptoProvider>) -> Self {
+            let with = provider.clone();
+            Self {
+                inner: LazyLock::new(Box::new(move || {
+                    let mut roots = rustls::RootCertStore::empty();
+                    // Has the public authorities, the ones the user added, and leaves out the
+                    // ones the user switched off. The built-in list only if it couldn't be read.
+                    let system = ROOTS.wait().iter().cloned();
+                    roots.add_parsable_certificates(system.map(Into::into));
+                    if roots.is_empty() {
+                        log::warn!(
+                            "no certificate authorities from Android, using the built-in ones"
+                        );
+                        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                    }
+                    WebPkiServerVerifier::builder_with_provider(Arc::new(roots), with)
+                        .build()
+                        .expect("there are authorities")
+                })),
+                provider,
+            }
+        }
+    }
+
+    impl ServerCertVerifier for Verifier {
+        fn verify_server_cert(
+            &self,
+            end_entity: &CertificateDer<'_>,
+            intermediates: &[CertificateDer<'_>],
+            server_name: &ServerName<'_>,
+            ocsp_response: &[u8],
+            now: UnixTime,
+        ) -> Result<ServerCertVerified, Error> {
+            self.inner.verify_server_cert(
+                end_entity,
+                intermediates,
+                server_name,
+                ocsp_response,
+                now,
+            )
+        }
+
+        fn verify_tls12_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            self.inner.verify_tls12_signature(message, cert, dss)
+        }
+
+        fn verify_tls13_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            self.inner.verify_tls13_signature(message, cert, dss)
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            // Known without the authorities: asked for before the server says anything.
+            self.provider
+                .signature_verification_algorithms
+                .supported_schemes()
+        }
+    }
 }
 
 /// A request that belongs to the route it was made for.
