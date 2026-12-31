@@ -149,7 +149,10 @@ impl Island {
                 if r.clicked() {
                     cx.go(Route::Settings);
                 }
-                if round(ui, icon::KEYBOARD, tr("Keyboard shortcuts"), 40.0, false).clicked() {
+                // Phones have no keyboard to have shortcuts on.
+                if !cfg!(target_os = "android")
+                    && round(ui, icon::KEYBOARD, tr("Keyboard shortcuts"), 40.0, false).clicked()
+                {
                     cx.act(Action::Dialog(Dialog::Shortcuts));
                 }
             });
@@ -240,10 +243,13 @@ impl Island {
                     cx.cfg.tor.enabled = true;
                     self.host(Dialog::Tor, true);
                 }
+                // Android's Discord takes no status from other apps.
                 let d = &cx.cfg.discord;
                 let on = d.enabled && !d.hush;
                 let status = super::discord::short(d);
-                if tile(ui, half, icon::DISCORD_LOGO, "Discord", status, on) {
+                if !cfg!(target_os = "android")
+                    && tile(ui, half, icon::DISCORD_LOGO, "Discord", status, on)
+                {
                     self.host(Dialog::Discord, true);
                 }
             });
