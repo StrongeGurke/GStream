@@ -34,6 +34,8 @@ done
 rm -rf android/app/src/main/jniLibs
 # 16 KiB pages, as Android 15 devices may have them.
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384"
+# Keeps the paths of this machine out of the library, as reproducible builds need.
+export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$PWD=/gstream --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 cargo ndk "${targets[@]}" -P 26 -o android/app/src/main/jniLibs \
     rustc -p gstream --lib --crate-type cdylib --locked "${profile[@]}"
 

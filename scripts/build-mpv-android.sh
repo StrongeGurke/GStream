@@ -182,6 +182,27 @@ EOF
     ls -l "$OUT/$abi"
 }
 
+# Their licences go into the APK along with them, under assets/native-licenses/.
+notices=$OUT/licenses/native-licenses
+mkdir -p "$notices"
+notice() {
+    local name=$1
+    shift
+    local file
+    for file in "$@"; do
+        cp "$WORK/src/$name/$file" "$notices/$name-$(basename "$file").txt"
+    done
+}
+notice mpv Copyright LICENSE.LGPL
+notice ffmpeg LICENSE.md COPYING.LGPLv2.1 COPYING.LGPLv3 COPYING.GPLv3
+notice mbedtls LICENSE
+notice dav1d COPYING
+notice freetype LICENSE.TXT docs/FTL.TXT
+notice fribidi COPYING
+notice harfbuzz COPYING
+notice libass COPYING
+notice placebo LICENSE
+
 if [ $# -eq 0 ]; then
     set -- arm64-v8a x86_64
 fi

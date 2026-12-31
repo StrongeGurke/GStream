@@ -35,6 +35,8 @@ android {
         main {
             // The app from Cargo, and libmpv from scripts/build-mpv-android.sh.
             jniLibs.srcDirs = ['src/main/jniLibs', '../../vendor/android']
+            // The licences of those libraries and of GStream.
+            assets.srcDirs = ['../../vendor/android/licenses', layout.buildDirectory.dir('notices')]
         }
     }
 
@@ -57,3 +59,9 @@ android {
         includeInBundle = false
     }
 }
+
+def notices = tasks.register('notices', Copy) {
+    from('../../LICENSE', '../../THIRD_PARTY.md')
+    into(layout.buildDirectory.dir('notices'))
+}
+tasks.named('preBuild') { dependsOn(notices) }
