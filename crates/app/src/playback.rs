@@ -1486,6 +1486,7 @@ fn keep_awake(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gstream_api::models::User;
 
     #[test]
     fn shuffle_keeps_all_items() {
@@ -1496,21 +1497,28 @@ mod tests {
         assert_eq!(v, (0..100).collect::<Vec<_>>());
     }
 
+    /// A signed-in account of `scripts/test_server.py` as this PC's only one. `tag` keeps the tests
+    /// apart, as signing in again on the same device would end the other session.
+    fn signed_in(rt: &Rt, cfg: &mut Config, tag: &str, name: &str) -> (Client, User) {
+        let device = gstream_api::DeviceInfo {
+            id: format!("gstream-{tag}-{}", std::process::id()),
+            ..cfg.device()
+        };
+        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
+        let auth = rt.finish(guest.login(name, "test")).unwrap().unwrap();
+        cfg.accounts.push(Default::default());
+        cfg.active = Some(0);
+        let client = guest.with_session(&auth.access_token, &auth.user.id);
+        (client, auth.user)
+    }
+
     /// Autoplay without any input: three episodes follow by themselves, the next one waits.
     #[test]
     #[ignore = "needs scripts/test_server.py and libmpv-2.dll"]
     fn the_fourth_episode_by_itself_waits() {
         let rt = Rt::new(eframe::egui::Context::default()).unwrap();
         let mut cfg = Config::default();
-        let device = gstream_api::DeviceInfo {
-            id: format!("gstream-still-{}", std::process::id()),
-            ..cfg.device()
-        };
-        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
-        let auth = rt.finish(guest.login("full", "test")).unwrap().unwrap();
-        let client = guest.with_session(&auth.access_token, &auth.user.id);
-        cfg.accounts.push(Default::default());
-        cfg.active = Some(0);
+        let (client, _) = signed_in(&rt, &mut cfg, "still", "full");
         let query = gstream_api::ItemQuery {
             kinds: "Episode",
             recursive: true,
@@ -1569,19 +1577,10 @@ mod tests {
             .try_init();
         let rt = Rt::new(eframe::egui::Context::default()).unwrap();
         let mut cfg = Config::default();
-        let device = gstream_api::DeviceInfo {
-            // Signing in again on the same device would end the other session.
-            id: format!("gstream-test-{}", std::process::id()),
-            ..cfg.device()
-        };
-        let guest = Client::new("http://127.0.0.1:8098", device).unwrap();
-        let auth = rt.finish(guest.login("direct", "test")).unwrap().unwrap();
-        let client = guest.with_session(&auth.access_token, &auth.user.id);
-        let policy = auth.user.policy;
+        let (client, user) = signed_in(&rt, &mut cfg, "test", "direct");
+        let policy = user.policy;
         assert!(!policy.is_administrator && !policy.enable_video_playback_transcoding);
         assert!(!policy.enable_playback_remuxing && !policy.enable_audio_playback_transcoding);
-        cfg.accounts.push(Default::default());
-        cfg.active = Some(0);
         let query = gstream_api::ItemQuery {
             kinds: "Movie",
             ..Default::default()
