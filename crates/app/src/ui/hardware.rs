@@ -198,7 +198,7 @@ fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
             ),
         ));
     }
-    if !cfg!(target_os = "android") {
+    if cfg!(windows) {
         facts.push((
             tr("Renderer"),
             tr("Direct3D 12 interface, Direct3D 11 video").into(),

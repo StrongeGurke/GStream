@@ -127,8 +127,9 @@ impl VideoOutput {
             h: height,
             internal_format: 0,
         };
-        // Row 0 of the framebuffer is the bottom in OpenGL.
-        let mut flip: c_int = 0;
+        // Row 0 of a framebuffer is the bottom in OpenGL, and the app copies it to the screen
+        // as it is.
+        let mut flip: c_int = 1;
         // Never wait on the interface thread for the right moment.
         let mut block: c_int = 0;
         let mut params = [

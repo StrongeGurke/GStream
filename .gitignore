@@ -11,3 +11,10 @@
 # The downloads the packs are made from
 /poring
 /PACK.zip
+
+# Android: build outputs, and the native libraries built by the scripts
+/android/.gradle
+/android/build
+/android/app/build
+/android/app/src/main/jniLibs
+/android/local.properties

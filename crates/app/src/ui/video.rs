@@ -79,6 +79,9 @@ pub struct Outcome {
     pub close: bool,
 }
 
+/// Narrower than this is a phone.
+const NARROW: f32 = 600.0;
+
 const ASPECTS: [(&str, &str, &str); 5] = [
     (mark("Fit"), "no", "0"),
     (mark("Fill (crop)"), "no", "1"),
@@ -445,7 +448,11 @@ impl VideoUi {
     ) {
         let rect = ui.max_rect();
         let p = ui.painter().clone();
-        let shade = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 230.0), rect.max);
+        // A phone held upright takes the buttons in two rows, and has volume keys of its own.
+        let narrow = rect.width() < NARROW;
+        let second = if narrow { 50.0 } else { 0.0 };
+        let margin = if narrow { 20.0 } else { MARGIN };
+        let shade = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 230.0 - second), rect.max);
         p.add(Shape::gradient_rect(
             shade,
             Direction::TopDown,
@@ -474,8 +481,8 @@ impl VideoUi {
         }
 
         let area = Rect::from_min_max(
-            pos2(rect.left() + MARGIN, rect.bottom() - 132.0 + slide),
-            pos2(rect.right() - MARGIN, rect.bottom() - 18.0 + slide),
+            pos2(rect.left() + margin, rect.bottom() - 132.0 - second + slide),
+            pos2(rect.right() - margin, rect.bottom() - 18.0 + slide),
         );
         let (title, sub) = labels(item);
         let title = w::layout(
@@ -564,43 +571,45 @@ impl VideoUi {
                     pb.next(cx.client, cx.cfg);
                 }
             }
-            let quiet = pb.state.muted || pb.state.volume < 1.0;
-            let glyph = if quiet {
-                icon::SPEAKER_X
-            } else {
-                icon::SPEAKER_HIGH
-            };
-            if round(
-                ui,
-                glyph,
-                if quiet {
-                    tr("Unmute (M)")
+            if !narrow {
+                let quiet = pb.state.muted || pb.state.volume < 1.0;
+                let glyph = if quiet {
+                    icon::SPEAKER_X
                 } else {
-                    tr("Mute (M)")
-                },
-                40.0,
-                true,
-            )
-            .clicked()
-            {
-                pb.set_muted(!pb.state.muted);
-            }
-            let shown = if pb.state.muted {
-                0.0
-            } else {
-                pb.state.volume as f32 / 100.0
-            };
-            let v = bar(ui, 92.0, shown, 0.0, tr("Volume"));
-            if (v.response.dragged() || v.response.clicked())
-                && let Some(f) = v.pointer
-            {
-                pb.set_volume(cx.cfg, f64::from(f) * 100.0);
+                    icon::SPEAKER_HIGH
+                };
+                if round(
+                    ui,
+                    glyph,
+                    if quiet {
+                        tr("Unmute (M)")
+                    } else {
+                        tr("Mute (M)")
+                    },
+                    40.0,
+                    true,
+                )
+                .clicked()
+                {
+                    pb.set_muted(!pb.state.muted);
+                }
+                let shown = if pb.state.muted {
+                    0.0
+                } else {
+                    pb.state.volume as f32 / 100.0
+                };
+                let v = bar(ui, 92.0, shown, 0.0, tr("Volume"));
+                if (v.response.dragged() || v.response.clicked())
+                    && let Some(f) = v.pointer
+                {
+                    pb.set_volume(cx.cfg, f64::from(f) * 100.0);
+                }
             }
             if pb.can_seek() {
                 ui.add_space(12.0);
                 let mut time = format!("{} / {}", clock(pb.state.position), clock(pb.duration()));
                 let live = pb.duration() <= 0.0;
-                if !live && !pb.state.paused {
+                if !live && !pb.state.paused && !narrow {
                     let left = (pb.duration() - pb.state.position).max(0.0) / pb.speed.max(0.1);
                     let at = ends_at(crate::system::time_of_day(), left);
                     time = format!("{time}  ·  {}", tr_with("Ends at {time}", &[("time", &at)]));
@@ -611,82 +620,99 @@ impl VideoUi {
                         .color(Color32::from_gray(215)),
                 );
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (glyph, tip) = if fullscreen {
-                    (icon::CORNERS_IN, tr("Exit full screen (F)"))
-                } else {
-                    (icon::CORNERS_OUT, tr("Full screen (F)"))
-                };
-                if round(ui, glyph, tip, 40.0, true).clicked() {
-                    out.fullscreen = Some(!fullscreen);
-                }
-                if round(
-                    ui,
-                    icon::PICTURE_IN_PICTURE,
-                    tr("Picture in picture (P)"),
-                    40.0,
-                    true,
-                )
-                .clicked()
-                {
-                    out.pip = true;
-                }
-                if round(
-                    ui,
-                    icon::USERS_THREE,
-                    tr("Watch together"),
-                    40.0,
-                    pb.group.is_some(),
-                )
-                .clicked()
-                {
-                    cx.act(Action::Dialog(Dialog::SyncPlay));
-                }
-                if pb.queue.len() > 1 {
-                    let r = round(ui, icon::QUEUE, tr("Queue"), 40.0, true);
-                    let opened = r.clicked();
-                    self.menu_open |= super::motion::menu(&r)
-                        .width(420.0)
-                        .show(|ui| {
-                            let entries = pb.queue.len() as f32 * 50.0 + 34.0;
-                            let most = QUEUE_HEIGHT.min(ui.ctx().content_rect().height() * 0.5);
-                            ui.set_height(entries.min(most));
-                            queue(ui, cx, pb, opened);
-                        })
-                        .is_some();
-                }
-                let r = round(
-                    ui,
-                    icon::SLIDERS_HORIZONTAL,
-                    tr("Playback settings"),
-                    40.0,
-                    true,
-                );
+            if !narrow {
+                self.tools(ui, cx, pb, fullscreen, out);
+            }
+        });
+        if narrow {
+            body.horizontal(|ui| self.tools(ui, cx, pb, fullscreen, out));
+        }
+    }
+
+    /// Full screen, picture in picture, the queue and the menus, from the right.
+    fn tools(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        pb: &mut Playback,
+        fullscreen: bool,
+        out: &mut Outcome,
+    ) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (glyph, tip) = if fullscreen {
+                (icon::CORNERS_IN, tr("Exit full screen (F)"))
+            } else {
+                (icon::CORNERS_OUT, tr("Full screen (F)"))
+            };
+            if round(ui, glyph, tip, 40.0, true).clicked() {
+                out.fullscreen = Some(!fullscreen);
+            }
+            if round(
+                ui,
+                icon::PICTURE_IN_PICTURE,
+                tr("Picture in picture (P)"),
+                40.0,
+                true,
+            )
+            .clicked()
+            {
+                out.pip = true;
+            }
+            if round(
+                ui,
+                icon::USERS_THREE,
+                tr("Watch together"),
+                40.0,
+                pb.group.is_some(),
+            )
+            .clicked()
+            {
+                cx.act(Action::Dialog(Dialog::SyncPlay));
+            }
+            if pb.queue.len() > 1 {
+                let r = round(ui, icon::QUEUE, tr("Queue"), 40.0, true);
+                let opened = r.clicked();
                 self.menu_open |= super::motion::menu(&r)
-                    .width(280.0)
-                    .show(|ui| self.settings_menu(ui, cx, pb))
+                    .width(420.0)
+                    .show(|ui| {
+                        let entries = pb.queue.len() as f32 * 50.0 + 34.0;
+                        let most = QUEUE_HEIGHT.min(ui.ctx().content_rect().height() * 0.5);
+                        ui.set_height(entries.min(most));
+                        queue(ui, cx, pb, opened);
+                    })
                     .is_some();
-                let r = round(ui, icon::WAVEFORM, tr("Audio (A)"), 40.0, true);
-                self.menu_open |= super::motion::menu(&r)
-                    .width(280.0)
-                    .show(|ui| self.audio_menu(ui, cx, pb))
-                    .is_some();
-                let on = pb.current.as_ref().is_some_and(|c| c.sub.is_some());
-                let r = round(ui, icon::SUBTITLES, tr("Subtitles (C)"), 40.0, on);
-                // Stays open while searching.
-                let many = pb
-                    .current
-                    .as_ref()
-                    .is_some_and(|c| c.stream.source.streams("Subtitle").count() > w::LONG_LIST);
-                if r.clicked() {
-                    w::new_search(ui.ctx(), "subtitle-tracks");
-                }
-                let mut menu = super::motion::menu(&r).width(280.0);
-                if many {
-                    menu = menu.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                }
-                self.menu_open |= menu.show(|ui| self.sub_menu(ui, cx, pb)).is_some();
-            });
+            }
+            let r = round(
+                ui,
+                icon::SLIDERS_HORIZONTAL,
+                tr("Playback settings"),
+                40.0,
+                true,
+            );
+            self.menu_open |= super::motion::menu(&r)
+                .width(280.0)
+                .show(|ui| self.settings_menu(ui, cx, pb))
+                .is_some();
+            let r = round(ui, icon::WAVEFORM, tr("Audio (A)"), 40.0, true);
+            self.menu_open |= super::motion::menu(&r)
+                .width(280.0)
+                .show(|ui| self.audio_menu(ui, cx, pb))
+                .is_some();
+            let on = pb.current.as_ref().is_some_and(|c| c.sub.is_some());
+            let r = round(ui, icon::SUBTITLES, tr("Subtitles (C)"), 40.0, on);
+            // Stays open while searching.
+            let many = pb
+                .current
+                .as_ref()
+                .is_some_and(|c| c.stream.source.streams("Subtitle").count() > w::LONG_LIST);
+            if r.clicked() {
+                w::new_search(ui.ctx(), "subtitle-tracks");
+            }
+            let mut menu = super::motion::menu(&r).width(280.0);
+            if many {
+                menu = menu.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            }
+            self.menu_open |= menu.show(|ui| self.sub_menu(ui, cx, pb)).is_some();
         });
     }
 

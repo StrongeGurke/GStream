@@ -85,7 +85,8 @@ impl Login {
                         ui.spacing_mut().item_spacing.y = 10.0;
                         done = self.form(ui, rt, cfg, width);
                     });
-                    ui.add_space(40.0);
+                    // Room below the Tor switch, which floats at the bottom of a phone.
+                    ui.add_space(if rect.width() < 600.0 { 90.0 } else { 40.0 });
                 });
             });
         done

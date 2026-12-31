@@ -167,7 +167,10 @@ impl Setup {
                 col.set_width(width);
                 col.spacing_mut().item_spacing.y = 10.0;
                 self.page(&mut col, rt, cfg, logo, step, t, &mut go);
-                ui.allocate_space(vec2(1.0, col.min_rect().height() + 24.0));
+                // On a phone the Tor switch floats above the buttons; the last row must be able
+                // to scroll past it.
+                let under = if full.width() < 600.0 { 84.0 } else { 24.0 };
+                ui.allocate_space(vec2(1.0, col.min_rect().height() + under));
             });
 
         // --- Buttons ---

@@ -1200,7 +1200,11 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
     let p = ui.painter().clone();
     let t = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
     p.rect_filled(rect, 18.0, alpha(theme::raised(), t * 0.8));
-    let still = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(185.0, 104.0));
+    // A phone's width belongs to the title, so the picture gets smaller there.
+    let narrow = rect.width() < 440.0;
+    let side = if narrow { rect.width() * 0.34 } else { 185.0 };
+    let size = vec2(side, (side * 104.0 / 185.0).round());
+    let still = Rect::from_min_size(rect.min + vec2(10.0, 10.0), size);
     cx.images
         .paint(&p, cx.client, still, e.wide().as_ref(), 12.0);
     let data = cx.data_of(e);
@@ -1236,8 +1240,8 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
             alpha(Color32::BLACK, t),
         );
     }
-    let x = still.right() + 20.0;
-    let width = rect.right() - x - 60.0;
+    let x = still.right() + if narrow { 12.0 } else { 20.0 };
+    let width = rect.right() - x - if narrow { 44.0 } else { 60.0 };
     let title = match e.index_number {
         Some(n) => format!("{n}. {}", e.name),
         None => e.name.clone(),
