@@ -14,6 +14,8 @@
 - `pins.rs` filtered library views kept as rows of Home (`config.pins`, `RowKind::Pinned`). `unlisted.rs` titles taken off the resume rows (`config.unlisted`).
 - Who asked: `Seerr::asked_by` (api `discover.rs`), `ui/asked.rs` on the title page and the Find page. `people.rs` the server's accounts (`/Users`) for pictures, loaded when something shows one (`w::avatar`, `w::members`, `w::faces`). Why: `docs/decisions/0016-who-asked.md`.
 - `ui/motion.rs`: `spring` for anything that travels, `layers` for texts that replace each other. Numbers and titles go through them, so changes can interrupt each other.
+- `ui/cover.rs`: the cover from a card to the title page and back. A card calls `take_off` on a click and `card` to stay empty while it returns; the page calls `page` with where the picture belongs; `session` draws it after the page.
+- What belongs to the user (favorite, watched, thumb) changes through `Session::mark`: shown at once, sent in order, taken back on failure.
 - `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the recommendation of Seerr.
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
 - Sound: `crates/player/src/equalizer.rs` bands → FFmpeg filters, `ui/equalizer.rs` its dialog. `taskbar.rs` progress on the taskbar button. `ui/collection.rs` editing collections.
