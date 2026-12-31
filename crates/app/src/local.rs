@@ -188,7 +188,7 @@ pub fn report(cfg: &Config, decoder: Option<&str>) -> String {
         pet.remove("name");
     }
     let mut out = format!(
-        "GStream {}\nWindows: {}\nCopy: {}\nAccounts: {}\nLast decoder: {}\n\nHardware\n{hw:#?}\n\nSettings\n{settings:#}\n\nLog\n",
+        "GStream {}\nSystem: {}\nCopy: {}\nAccounts: {}\nLast decoder: {}\n\nHardware\n{hw:#?}\n\nSettings\n{settings:#}\n\nLog\n",
         env!("CARGO_PKG_VERSION"),
         crate::system::os_version(),
         match Copy::detect() {

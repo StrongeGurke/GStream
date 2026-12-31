@@ -49,7 +49,8 @@ GSTREAM_PROFILE=/tmp/p GSTREAM_DRIVE=/tmp/p.cmds GSTREAM_SIZE=393x852 cargo run 
 
 `GSTREAM_DRIVE` takes scripted input, see `drive.rs`. The layout is the one of a phone of that size; video,
 keyboard and the Android parts are not. Without KVM the emulator takes many minutes to boot and needs
-`ANDROID_I_WANT_MY_TCG=yes`. The `aosp_atd` images draw nothing that a screenshot would show.
+`ANDROID_I_WANT_MY_TCG=yes`; `setprop ro.hw_timeout_multiplier 50` as root,
+then `stop; start`, keeps Android from restarting itself over its own slowness. The `aosp_atd` images draw nothing that a screenshot would show.
 
 ## Parity
 
@@ -57,12 +58,13 @@ keyboard and the Android parts are not. Without KVM the emulator takes many minu
 | --- | --- | --- |
 | Home, library, search, details, Discover, Seerr, Trakt | yes | same code |
 | Themes, settings, languages, Stupid Mode, pets | yes | the cats only in builds that have their pictures; F-Droid builds don't |
-| Direct play, tracks, subtitles, chapters, next episode, reporting | built, needs a device | see "Tested" |
-| Hardware decoding | built, needs a device | MediaCodec |
-| Picture-in-picture | built, needs a device | Android's own |
-| App lock, hiding from screenshots | built, needs a device | `FLAG_SECURE` |
-| Books: EPUB, CBZ, CBR; PDF | built, needs a device | PDF through `PdfRenderer` |
-| Tor mode | built, needs a device | Arti inside the app |
+| Direct play, full screen, mini player | yes, seen on the emulator | real devices open |
+| Tracks, subtitles, chapters, next episode, reporting | built, not tried | see "To try on real hardware" |
+| Hardware decoding | MediaCodec, H.264 seen on the emulator's decoder | other formats and real chips open |
+| Picture-in-picture | built, not tried | Android's own |
+| App lock, hiding from screenshots | built, not tried | `FLAG_SECURE` |
+| Books: EPUB, CBZ, CBR; PDF | built, not tried | PDF through `PdfRenderer` |
+| Tor mode | built, not tried | Arti inside the app |
 | HDR output | unknown | depends on device and mpv's `gpu` output |
 | Music in the background, lock screen controls, headset buttons | **no** | playback pauses when the app leaves the screen; needs a `MediaSession` and a foreground service |
 | Notifications | **no** | the app does nothing while not visible |
@@ -75,13 +77,31 @@ keyboard and the Android parts are not. Without KVM the emulator takes many minu
 
 - Text fields get the keyboard's text, but there is no cursor handling by the keyboard, no autofill and no
   paste button of the system. Passwords can be typed or pasted through the keyboard's clipboard.
+- After coming back to a paused video the picture stays black until it goes on.
 - A self-signed certificate works if it is installed as a CA on the device.
 - The back gesture is delivered as a key (`enableOnBackInvokedCallback="false"`), so there is no preview of
   the predictive back gesture.
 
 ## Tested
 
-Fill this in with what was really run, with date and device. See the table in `TESTING.md`.
+2026-12-31, debug build for x86_64, Android 14 (API 34, AOSP image) in the emulator without KVM, drawing with
+Vulkan (SwiftShader). **No real device yet, and no speed can be read from this.** The server was
+`scripts/mock_server.py`, in front of the public Jellyfin demo.
+
+| | Result |
+| --- | --- |
+| Start, start again, start after the activity was destroyed | works, nobody is signed out |
+| Setup, sign-in, home, search, title page, settings, theme change | works |
+| Scrolling by touch, back through pages, back from the first page leaves the app | works |
+| Home button and return, also during a video | works, the video waits paused |
+| Portrait and landscape; night mode, text size, density changed while running | works, same process |
+| Soft keyboard: typing, deleting, dismissing, opening again | works |
+| Copying to the system clipboard (diagnostic report) | works; pasting only through the keyboard |
+| HTTPS with an unknown authority | refused (`unknown ca`) |
+| HTTPS with an authority added to the device: sign-in and video | works |
+| Video as the original file through MediaCodec, full screen, mini player | works |
+
+Not tried: OpenGL ES drawing, everything marked so above, ARM64 (only built).
 
 ## To try on real hardware
 

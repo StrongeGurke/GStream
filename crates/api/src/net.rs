@@ -127,6 +127,8 @@ pub fn route() -> Route {
 
 /// One request on a route that isn't in use yet, to try it out.
 pub async fn ask(route: Route, url: &str) -> Result<Vec<u8>> {
+    #[cfg(target_os = "android")]
+    android::ready().await;
     let res = Http::new(&route)?.get.get(url).send().await?;
     if !res.status().is_success() {
         return Err(Error::Server(res.status().as_u16()));
@@ -294,6 +296,14 @@ mod android {
         let _ = ROOTS.set(certificates);
     }
 
+    /// Until the authorities are there. Before a request starts, so that this doesn't count as a
+    /// server that takes too long.
+    pub async fn ready() {
+        if ROOTS.get().is_none() {
+            let _ = tokio::task::spawn_blocking(|| ROOTS.wait().len()).await;
+        }
+    }
+
     type Inner =
         LazyLock<Arc<WebPkiServerVerifier>, Box<dyn FnOnce() -> Arc<WebPkiServerVerifier> + Send>>;
 
@@ -454,6 +464,10 @@ impl Request {
                 }
                 _ => {}
             }
+            #[cfg(target_os = "android")]
+            if request.url().scheme() == "https" {
+                android::ready().await;
+            }
             let inner = client.execute(request).await?;
             Ok(Answer { inner, epoch })
         })
@@ -509,6 +523,8 @@ pub(crate) async fn connect(
     if insecure(url) {
         return Err(Error::Insecure);
     }
+    #[cfg(target_os = "android")]
+    android::ready().await;
     let host = url.host_str().ok_or(Error::Unreachable)?;
     let port = url.port_or_known_default().ok_or(Error::Unreachable)?;
     let wait = |s| Duration::from_secs(s);

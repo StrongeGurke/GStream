@@ -329,6 +329,10 @@ impl Data {
                 tr("GStream and everything it has stored on this PC."),
             ),
         ] {
+            // Android removes apps itself.
+            if cfg!(target_os = "android") && kind != Erase::Data {
+                continue;
+            }
             row(ui, title(kind), hint, |ui| {
                 let possible = kind == Erase::Data || copy != Copy::Unknown;
                 ui.add_enabled_ui(possible, |ui| {

@@ -356,7 +356,7 @@ fn why(pb: &Playback) -> Vec<String> {
 /// shows, and that has none.
 pub fn report(pb: &Playback) -> String {
     let mut out = format!(
-        "GStream {} playback report\nWindows: {}\n",
+        "GStream {} playback report\nSystem: {}\n",
         env!("CARGO_PKG_VERSION"),
         crate::system::os_version()
     );

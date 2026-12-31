@@ -64,6 +64,9 @@
 - `test_server.py` also uses port 8097, so `mock_server.py` and `perf.sh` can't run at the same time. `scripts/taskbar.ps1` and `scripts/pick.ps1` look at the taskbar and fill file dialogs.
 
 ## Rules learned the hard way
+- `GStreamActivity` must not have methods named like those of `SurfaceHolder.Callback`: `NativeActivity` hands over its window
+  through them, and without a window nothing is ever drawn. Never `exit` from the library's thread, and do nothing slow before
+  `run`: Android's main thread waits for the event loop.
 - Gelato has entries with the right numbers for films that aren't out, and Seerr calls those available. Ask `Title::release` and `discover::not_yet` before anything else.
 - Playing needs `Ident::surely`. `Ident::same` guesses and is only for suggestions.
 - Whether the pet looks alive is seen on the screen, not in frame times: perfect timing of a picture that doesn't change is still a standstill.
