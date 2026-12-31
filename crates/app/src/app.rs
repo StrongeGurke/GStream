@@ -983,6 +983,7 @@ impl App {
                     -1.0
                 }
             };
+            self.pb.attended();
             match e {
                 MediaControlEvent::Play => self.pb.set_paused(false),
                 MediaControlEvent::Pause => self.pb.set_paused(true),

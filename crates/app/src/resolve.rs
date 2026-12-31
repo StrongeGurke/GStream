@@ -123,9 +123,16 @@ pub async fn queue(client: Client, item: Item, from_start: bool) -> Result<Queue
         return Err(Error::Playback("There is nothing to play here.".into()));
     };
     if !from_start && (!current.is_audio() || current.kind == Kind::AudioBook) {
-        q.start = current.resume();
+        q.start = a_little_back(current.resume());
     }
     Ok(q)
+}
+
+/// Going on where something was left starts a few seconds earlier, so that nobody has to look for
+/// where they were.
+fn a_little_back(resume: f64) -> f64 {
+    const BACK: f64 = 5.0;
+    (resume - BACK).max(0.0)
 }
 
 fn first_unplayed(items: &[Item], from_start: bool) -> usize {
@@ -142,4 +149,15 @@ fn first_regular(items: &[Item]) -> usize {
         .iter()
         .position(|i| i.parent_index_number != Some(0))
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn going_on_starts_a_little_earlier() {
+        assert_eq!(a_little_back(600.0), 595.0);
+        assert_eq!(a_little_back(3.0), 0.0);
+    }
 }

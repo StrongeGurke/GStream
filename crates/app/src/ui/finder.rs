@@ -59,7 +59,7 @@ impl Entry {
 }
 
 #[rustfmt::skip]
-const ENTRIES: [Entry; 203] = [
+const ENTRIES: [Entry; 204] = [
     at(Section::Playback, "", "", "play wiedergabe lecture reproducción"),
     at(Section::Playback, mark("Streaming quality"), mark("“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert."), "bitrate bandbreite bandwidth mbit débit velocidad auflösung resolution transcode transkodieren"),
     at(Section::Playback, mark("Choose the best version"), mark("When a title has several files, GStream compares them with your screen, graphics card, languages and connection. The menu of the player says why, and you can always pick another one."), "auto version datei file fichier archivo 4k remux quelle source").under("Streaming quality"),
@@ -67,6 +67,7 @@ const ENTRIES: [Entry; 203] = [
     at(Section::Playback, mark("Prefer small files"), mark("Among versions that suit equally well. For slow or metered connections."), "data saver datensparen datenvolumen mobile hotspot économie ahorro").under("Choose the best version"),
     at(Section::Playback, mark("Allow HEVC when converting"), mark("Better picture at the same bitrate, if the server can encode it."), "h265 x265 codec hevc").under("Streaming quality"),
     at(Section::Playback, mark("Play next episode automatically"), "", "autoplay binge nächste folge épisode suivante siguiente episodio"),
+    at(Section::Playback, mark("Ask whether you are still watching"), mark("After three episodes without any input, the next one starts paused."), "still watching schläfst du noch da autoplay").under("Play next episode automatically"),
     at(Section::Playback, mark("Intros, recaps and ads"), mark("Needs media segments on the server."), "skip intro überspringen vorspann werbung passer générique saltar anuncios"),
     at(Section::Playback, mark("Credits and previews"), "", "skip outro abspann credits générique de fin créditos"),
     at(Section::Playback, mark("Skip back"), "", "seek zurückspulen rewind spulen reculer retroceder"),
