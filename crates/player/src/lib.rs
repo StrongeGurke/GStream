@@ -5,6 +5,8 @@
 
 pub mod equalizer;
 mod ffi;
+#[cfg_attr(target_os = "android", path = "host_android.rs")]
+#[cfg_attr(not(any(windows, target_os = "android")), path = "host_none.rs")]
 pub mod host;
 mod options;
 mod player;
@@ -14,3 +16,5 @@ pub use options::{HwDecoder, PlayerOptions, Quality, Upscaler};
 pub use player::{
     EndReason, Event, Fault, LoadRequest, Player, PlayerError, State, Support, Track, TrackKind,
 };
+#[cfg(target_os = "android")]
+pub use player::{set_ca_file, set_java_vm, set_surface};

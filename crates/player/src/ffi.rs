@@ -49,15 +49,15 @@ pub struct RawEndFile {
 pub type Ctx = *mut c_void;
 
 macro_rules! api {
-    ($($name:ident: fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
+    ($($(#[$only:meta])? $name:ident: fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
         /// Function table. The library stays loaded for as long as the table lives.
         pub struct Api {
-            $(pub $name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)*
+            $($(#[$only])? pub $name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)*
             _lib: libloading::Library,
         }
         impl Api {
             pub fn load() -> Result<Self, String> {
-                let mut last = String::from("libmpv-2.dll not found");
+                let mut last = String::from("libmpv not found");
                 for path in candidates() {
                     // SAFETY: loading libmpv runs no code with preconditions, and the signatures
                     // below match mpv/client.h (client API 2.x).
@@ -65,7 +65,7 @@ macro_rules! api {
                         match libloading::Library::new(&path) {
                             Ok(lib) => {
                                 return Ok(Self {
-                                    $($name: *lib
+                                    $($(#[$only])? $name: *lib
                                         .get(concat!(stringify!($name), "\0").as_bytes())
                                         .map_err(|e| e.to_string())?,)*
                                     _lib: lib,
@@ -90,6 +90,8 @@ api! {
     mpv_free: fn(*mut c_void);
     mpv_set_option_string: fn(Ctx, *const c_char, *const c_char) -> c_int;
     mpv_set_property_async: fn(Ctx, u64, *const c_char, c_int, *mut c_void) -> c_int;
+    #[cfg(target_os = "android")]
+    mpv_set_property_string: fn(Ctx, *const c_char, *const c_char) -> c_int;
     mpv_get_property_string: fn(Ctx, *const c_char) -> *mut c_char;
     mpv_get_property: fn(Ctx, *const c_char, c_int, *mut c_double) -> c_int;
     mpv_command_async: fn(Ctx, u64, *mut *const c_char) -> c_int;
@@ -99,8 +101,15 @@ api! {
     mpv_wakeup: fn(Ctx);
 }
 
+#[cfg(target_os = "android")]
+fn candidates() -> Vec<PathBuf> {
+    // By name: the linker of Android only looks among the app's own libraries for it.
+    vec![PathBuf::from("libmpv.so")]
+}
+
 /// Next to the executable, or `vendor/` of a source checkout in debug builds. Absolute paths only,
 /// so that the Windows DLL search order can't pick up a planted library.
+#[cfg(not(target_os = "android"))]
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(exe) = std::env::current_exe()

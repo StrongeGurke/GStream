@@ -405,9 +405,6 @@ impl Player {
             // One song after the other on the same output, as long as their formats are alike.
             ("gapless-audio", "weak"),
             ("prefetch-playlist", "yes"),
-            ("vo", "gpu-next,gpu,"),
-            ("gpu-context", "d3d11,auto"),
-            ("d3d11-exclusive-fs", "no"),
             ("hwdec-codecs", "all"),
             ("cache", "yes"),
             ("network-timeout", "30"),
@@ -421,7 +418,6 @@ impl Player {
             ("cover-art-auto", "no"),
             // Track selection is driven by Jellyfin's stream indices.
             ("subs-with-matching-audio", "yes"),
-            ("sub-font", "Segoe UI Semibold"),
             ("sub-border-size", "2.2"),
             ("sub-shadow-offset", "1"),
             ("sub-back-color", "#A0000000"),
@@ -431,13 +427,17 @@ impl Player {
         ] {
             set(k, v);
         }
+        for (k, v) in platform_options() {
+            set(k, &v);
+        }
         set("user-agent", user_agent);
         if !opts.adapter.is_empty() {
             set("d3d11-adapter", &opts.adapter);
         }
         match wid {
+            // 0 where the surface for the video isn't there yet, see `set_surface`.
+            Some(0) | None => set("vo", "null"),
             Some(wid) => set("wid", &wid.to_string()),
-            None => set("vo", "null"),
         }
         let applied = opts.properties();
         for (k, v) in &applied {
@@ -475,6 +475,11 @@ impl Player {
             ] {
                 (shared.api.mpv_observe_property)(ctx, 0, cstr(name).as_ptr(), format);
             }
+        }
+
+        #[cfg(target_os = "android")]
+        if wid.is_some() {
+            android::follow_surface(&shared);
         }
 
         let (tx, events) = channel();
@@ -1028,6 +1033,138 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
         _ => return false,
     }
     matches!(name, "duration" | "volume" | "speed")
+}
+
+#[cfg(windows)]
+fn platform_options() -> Vec<(&'static str, String)> {
+    [
+        ("vo", "gpu-next,gpu,"),
+        ("gpu-context", "d3d11,auto"),
+        ("d3d11-exclusive-fs", "no"),
+        ("sub-font", "Segoe UI Semibold"),
+    ]
+    .map(|(k, v)| (k, v.to_owned()))
+    .into()
+}
+
+#[cfg(target_os = "android")]
+use android::platform_options;
+#[cfg(target_os = "android")]
+pub(crate) use android::surface;
+#[cfg(target_os = "android")]
+pub use android::{set_ca_file, set_java_vm, set_surface};
+
+/// Only tests run here, with whatever the system's libmpv picks.
+#[cfg(not(any(windows, target_os = "android")))]
+fn platform_options() -> Vec<(&'static str, String)> {
+    Vec::new()
+}
+
+#[cfg(target_os = "android")]
+mod android {
+    use std::ffi::{c_int, c_void};
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+
+    use super::{Shared, cstr};
+
+    static SURFACE: AtomicIsize = AtomicIsize::new(0);
+    /// Players that show video, to tell them when the surface comes and goes.
+    static VIDEO: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+    static CA_FILE: OnceLock<String> = OnceLock::new();
+
+    fn video() -> MutexGuard<'static, Vec<Weak<Shared>>> {
+        VIDEO.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn surface() -> isize {
+        SURFACE.load(Ordering::Acquire)
+    }
+
+    pub(super) fn follow_surface(shared: &Arc<Shared>) {
+        let mut all = video();
+        all.retain(|p| p.strong_count() > 0);
+        all.push(Arc::downgrade(shared));
+    }
+
+    /// `surface` is a global JNI reference to an `android.view.Surface`, or 0 when it goes away.
+    /// Returns only after the engine let go of the old one.
+    pub fn set_surface(surface: isize) {
+        SURFACE.store(surface, Ordering::Release);
+        for p in video().iter().filter_map(Weak::upgrade) {
+            if p.quit.load(Ordering::Acquire) {
+                continue;
+            }
+            if surface == 0 {
+                p.set_now("vo", "null");
+                p.set_now("wid", "0");
+            } else {
+                p.set_now("wid", &surface.to_string());
+                p.set_now("vo", "gpu");
+            }
+        }
+    }
+
+    /// The certificate authorities the engine accepts, as one PEM file.
+    pub fn set_ca_file(path: &std::path::Path) {
+        let _ = CA_FILE.set(path.display().to_string());
+    }
+
+    /// MediaCodec is reached through Java, which FFmpeg has to be told about once.
+    ///
+    /// # Safety
+    /// `vm` must be the `JavaVM` of this process.
+    pub unsafe fn set_java_vm(vm: *mut c_void) -> bool {
+        type Set = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+        // SAFETY: loading has no preconditions, the signature is the one of libavcodec/jni.h, and
+        // the library stays loaded.
+        unsafe {
+            let Ok(lib) = libloading::Library::new("libavcodec.so") else {
+                return false;
+            };
+            let ok = lib
+                .get::<Set>(b"av_jni_set_java_vm\0")
+                .is_ok_and(|set| set(vm, std::ptr::null_mut()) == 0);
+            std::mem::forget(lib);
+            ok
+        }
+    }
+
+    pub(super) fn platform_options() -> Vec<(&'static str, String)> {
+        let mut out: Vec<(&'static str, String)> = [
+            ("vo", "gpu"),
+            ("gpu-context", "android"),
+            ("opengl-es", "yes"),
+            ("ao", "audiotrack"),
+            // Unlike Windows, Android has no TLS of its own for mpv to use.
+            ("tls-verify", "yes"),
+            // libass finds the system's fonts itself nowhere on Android.
+            ("sub-fonts-dir", "/system/fonts"),
+            ("sub-font", "Roboto"),
+        ]
+        .map(|(k, v)| (k, v.to_owned()))
+        .into();
+        if let Some(path) = CA_FILE.get() {
+            out.push(("tls-ca-file", path.clone()));
+        }
+        out
+    }
+
+    impl Shared {
+        fn set_now(&self, name: &str, value: &str) {
+            // SAFETY: valid handle and NUL-terminated strings, which mpv copies.
+            let rc = unsafe {
+                (self.api.mpv_set_property_string)(
+                    self.ctx,
+                    cstr(name).as_ptr(),
+                    cstr(value).as_ptr(),
+                )
+            };
+            if rc < 0 {
+                log::warn!("mpv rejected {name}: {}", self.error(rc));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
