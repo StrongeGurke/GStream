@@ -3,7 +3,7 @@
 
 use eframe::egui::{Frame, Margin, RichText, Sense, Ui, Vec2, vec2};
 use egui_phosphor::regular as icon;
-use gstream_api::discover::{Approval, Asking, Progress, Requester};
+use gstream_api::discover::{Approval, Asking, Progress, Release, Requester, Title};
 use gstream_api::models::{Item, Kind};
 
 use super::widgets as w;
@@ -17,24 +17,75 @@ use crate::theme::{self, regular, semibold};
 const MOST: usize = 3;
 const FACE: f32 = 36.0;
 
+/// What the card is about.
+struct About {
+    /// Another title comes in anew.
+    key: String,
+    title: Option<Title>,
+    streamed: bool,
+    /// Not released yet.
+    coming: bool,
+}
+
 #[derive(Default)]
 pub struct Who {
-    list: Load<Vec<Asking>>,
+    /// `None` if Seerr couldn't tell which title this is, so nothing is known about requests.
+    list: Load<Option<Vec<Asking>>>,
     /// What this session had asked for the title when the list was loaded: asking from the page
     /// loads it again.
     stage: Option<Option<crate::asking::Stage>>,
 }
 
 impl Who {
+    /// On the page of a film or series of the library.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
         if !matches!(item.kind, Kind::Movie | Kind::Series) {
             return;
         }
-        let session = self.load(cx, item);
-        self.list.poll();
+        let title = crate::discover::title_of(item);
         let streamed = gstream_api::is_streamed(item);
+        let coming = crate::discover::not_yet(item).is_some();
+        let about = About {
+            key: item.id.clone(),
+            title,
+            streamed,
+            coming,
+        };
+        self.draw(ui, cx, about, |ui, add| {
+            super::detail::margin(ui, add);
+        });
+    }
+
+    /// On the page of a title without anything to play, such as one that isn't out yet.
+    pub fn of_title(&mut self, ui: &mut Ui, cx: &mut Cx, title: &Title) {
+        let release = title.release(crate::discover::today());
+        let about = About {
+            key: title.name.clone(),
+            title: Some(title.clone()),
+            streamed: false,
+            coming: matches!(release, Release::Coming(_)),
+        };
+        self.draw(ui, cx, about, |ui, add| add(ui));
+    }
+
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        about: About,
+        place: impl FnOnce(&mut Ui, Box<dyn FnOnce(&mut Ui) + '_>),
+    ) {
+        let About {
+            key,
+            title,
+            streamed,
+            coming,
+        } = about;
+        let session = title.is_some_and(|t| self.load(cx, t));
+        self.list.poll();
         let list = session.then(|| self.list.ready()).flatten();
-        let shown = list.map(Vec::as_slice).unwrap_or_default();
+        let known = list.is_some_and(Option::is_some);
+        let shown = list.and_then(Option::as_deref).unwrap_or_default();
         if shown.is_empty() && !streamed {
             return;
         }
@@ -43,11 +94,10 @@ impl Who {
             return;
         }
         let shown = shown.to_vec();
-        let key = (item.id.clone(), shown.len());
-        motion::fresh(ui, "asked", key, vec2(0.0, 8.0), |ui| {
-            super::detail::margin(ui, |ui| {
+        motion::fresh(ui, "asked", (key, shown.len()), vec2(0.0, 8.0), |ui| {
+            let add = move |ui: &mut Ui| {
                 for a in shown.iter().take(MOST) {
-                    card(ui, |ui| request(ui, cx, a, streamed));
+                    card(ui, |ui| request(ui, cx, a, streamed, coming));
                 }
                 if shown.len() > MOST {
                     let more = tr_with("and {n} more", &[("n", &(shown.len() - MOST))]);
@@ -56,7 +106,7 @@ impl Who {
                 if shown.is_empty() {
                     card(ui, |ui| {
                         note(ui, icon::LIGHTNING, tr("Added through Gelato"));
-                        if session {
+                        if known {
                             let text = tr("Not assigned to anyone");
                             ui.label(
                                 RichText::new(text)
@@ -67,14 +117,14 @@ impl Who {
                     });
                 }
                 ui.add_space(8.0);
-            });
+            };
+            place(ui, Box::new(add));
         });
     }
 
-    /// Starts loading once there is a session of Seerr and a number to ask about. Returns whether
-    /// there is a session.
-    fn load(&mut self, cx: &Cx, item: &Item) -> bool {
-        // Nothing to ask about without an entry that carries the number of the film database.
+    /// Starts loading once there is a session of Seerr and something to tell the title by.
+    /// Returns whether there is a session.
+    fn load(&mut self, cx: &Cx, title: Title) -> bool {
         let signed_in = cx
             .services
             .status()
@@ -85,17 +135,23 @@ impl Who {
         let Some(seerr) = cx.cfg.requests.session(&cx.me.id) else {
             return false;
         };
-        let Some(tmdb) = gstream_api::taste::provider(item, "Tmdb").and_then(|id| id.parse().ok())
-        else {
+        if title.tmdb.is_none() && title.imdb.is_none() {
             return false;
-        };
-        let stage = crate::discover::title_of(item).and_then(|t| cx.asked.about(&t).cloned());
+        }
+        let stage = cx.asked.about(&title).cloned();
         if self.stage.as_ref() != Some(&stage) {
-            self.stage = Some(stage.clone());
-            let series = item.kind == Kind::Series;
-            self.list = cx
-                .rt
-                .fetch(async move { seerr.asked_by(tmdb, series).await });
+            self.stage = Some(stage);
+            self.list = cx.rt.fetch(async move {
+                // Entries of Gelato often only have the number of IMDb.
+                let tmdb = match title.tmdb {
+                    Some(n) => Some(n),
+                    None => seerr.lookup(&title).await?.and_then(|t| t.tmdb),
+                };
+                match tmdb {
+                    Some(n) => seerr.asked_by(n, title.series).await.map(Some),
+                    None => Ok(None),
+                }
+            });
         }
         true
     }
@@ -115,7 +171,7 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.add_space(6.0);
 }
 
-fn request(ui: &mut Ui, cx: &mut Cx, a: &Asking, streamed: bool) {
+fn request(ui: &mut Ui, cx: &mut Cx, a: &Asking, streamed: bool, coming: bool) {
     person(ui, cx, tr("Requested by"), &a.by);
     match &a.approval {
         Approval::By(who) => person(ui, cx, tr("Approved by"), who),
@@ -126,8 +182,10 @@ fn request(ui: &mut Ui, cx: &mut Cx, a: &Asking, streamed: bool) {
         Approval::Unknown => {}
     }
     let state = match a.progress {
+        // Seerr takes Gelato's entries for files; what isn't out yet can't be there.
+        Progress::Approved | Progress::Available if coming => None,
         Progress::Waiting | Progress::Declined => None,
-        Progress::Approved => Some((icon::DOWNLOAD_SIMPLE, tr("Approved"))),
+        Progress::Approved => Some((icon::DOWNLOAD_SIMPLE, tr("On its way"))),
         Progress::Failed => Some((icon::WARNING_CIRCLE, tr("Failed"))),
         Progress::Available => Some((icon::CHECK, tr("Available"))),
     };

@@ -340,6 +340,8 @@ pub struct Find {
     /// The same again after a while, as its state changes on the server.
     news: Load<Option<Title>>,
     asked_at: f64,
+    /// Who asked for it.
+    who: super::asked::Who,
 }
 
 /// Seerr's answer decides whether to look for sources at all, but it isn't waited for longer.
@@ -357,6 +359,7 @@ impl Find {
             seerr: Load::Idle,
             news: Load::Idle,
             asked_at: 0.0,
+            who: Default::default(),
         }
     }
 
@@ -495,6 +498,7 @@ impl Find {
                 let color = alpha(theme::text(), 0.85);
                 wrapped_plain(ui, &self.title.overview, regular(14.0), color);
                 ui.add_space(18.0);
+                self.who.of_title(ui, cx, &self.title);
                 self.asking(ui, cx, release);
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {

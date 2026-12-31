@@ -8,14 +8,17 @@ has a stream, "Gelato Ghost" has none. Seerr listens on http://127.0.0.1:8102 an
 admin with the password test; what is requested is printed. Run test_server.py once before, it makes
 the media.
 """
+import base64
 import hashlib
 import io
 import json
+import struct
 import threading
 import time
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import test_server as t
@@ -82,6 +85,25 @@ class Addon(Handler):
         self.data({"error": "not found"}, 404)
 
 
+# Accounts of the server, filled in by `setup`, for the requests below.
+PEOPLE = {}
+
+
+def person(number, name, rights):
+    return {"id": number, "displayName": name, "permissions": rights, "jellyfinUserId": PEOPLE.get(name, "")}
+
+
+def requests(tmdb):
+    """Who asked: one request an administrator approved, one that was approved as it was made."""
+    full, admin = person(5, "full", 32), person(1, "admin", 2)
+    made = {"status": 2, "createdAt": "2026-01-02T10:00:00.000Z", "seasons": []}
+    if tmdb == 9000001:
+        return [{**made, "requestedBy": full, "modifiedBy": admin}]
+    if tmdb == 9000004:
+        return [{**made, "requestedBy": admin, "modifiedBy": admin}]
+    return []
+
+
 def listed(ident, title, status=None):
     entry = {"id": title["tmdb"], "mediaType": "movie", "title": title["name"], "releaseDate": title.get("day", f"{title['year']}-03-01"),
              "overview": "From the stand-in for Seerr.", "voteAverage": 7.4, "genreIds": title.get("genres", [18])}
@@ -110,9 +132,15 @@ class Seerr(Handler):
             return self.data({"results": asked + [{"type": "movie", "status": 3, "media": {"tmdbId": 9000001}}]})
         if path.startswith("/movie/"):
             found = [e for e in everything if str(e["id"]) == path.split("/")[-1]]
-            return self.data(found[0]) if found else self.data({"message": "not found"}, 404)
+            if not found:
+                return self.data({"message": "not found"}, 404)
+            info = {**found[0].get("mediaInfo", {}), "requests": requests(found[0]["id"])}
+            return self.data({**found[0], "mediaInfo": info})
         if path == "/search":
             term = urllib.parse.unquote(dict(p.split("=", 1) for p in url.query.split("&"))["query"]).lower()
+            # The real one finds a title by its number of IMDb.
+            if term.startswith("imdb:"):
+                return self.data({"results": [listed(i, x) for i, x in TITLES.items() if i == term[5:]]})
             extra = listed("", {"tmdb": 9000003, "name": "Gelato Unknown", "year": 2020}, 2)
             return self.data({"results": [e for e in everything + [extra] if term in e["title"].lower()]})
         if path.startswith("/discover/tv"):
@@ -183,7 +211,26 @@ def setup(tok):
     t.call("POST", path, config, tok)
     t.call("POST", "/Library/Refresh", None, tok)
     taste(tok)
+    accounts(tok)
     print("Gelato is set up", flush=True)
+
+
+def picture(color):
+    """A plain square, as the picture of an account."""
+    raw = b"".join(b"\x00" + bytes(color) * 64 for _ in range(64))
+    chunk = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    head = struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+def accounts(tok):
+    colors = {"admin": (196, 72, 56), "full": (52, 120, 190)}
+    for user in t.call("GET", "/Users", token=tok):
+        PEOPLE[user["Name"]] = user["Id"]
+        if user["Name"] in colors:
+            send = urllib.request.Request(f"{t.BASE}/UserImage?userId={user['Id']}", base64.b64encode(picture(colors[user["Name"]])),
+                                          {"Authorization": f'MediaBrowser Token="{tok}"', "Content-Type": "image/png"}, method="POST")
+            urllib.request.urlopen(send, timeout=30)
 
 
 def taste(tok):
