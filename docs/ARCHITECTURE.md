@@ -66,7 +66,9 @@
 - A player that took over in a fade has no window: `Playback::load` makes a new one for videos.
 - mpv's own screenshots don't show picture subtitles. Look at the window (`screenshot-to-file … window`).
 - Debug builds don't touch the taskbar menu unless `GSTREAM_JUMP_LIST` is set.
-- Filter what the user hid once per change (`Home::sift`), not per frame.
+- Filter what the user hid once per change (`Home::sift`), not per frame. Rows taken off by hand are the exception: they
+  come back when the playback position moves, which happens without a reload, so `still_listed` tells them apart as drawn.
+- Nothing in a frame reads the credential store (`secrets`, `Requests::session`): ask only when something is loaded.
 - Never create a `reqwest::Client`, socket or mpv URL outside of `net` and `relay`, it would go past Tor. mpv gets only loopback addresses in Tor mode.
 - Draw icons with `symbol::paint`, `label` or `alone`, never as text. Fonts center by line height, not by shape.
 - What goes to Discord passes `presence::compose`, which checks it for private data. Don't send anything else.
