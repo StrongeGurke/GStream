@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use gstream_api::ItemQuery;
 use gstream_api::models::{Item, Kind, Lyrics, Segment};
 use gstream_api::models::{MediaSource, UserPolicy};
+use gstream_api::net::USER_AGENT;
 use gstream_api::{
     Client, Conversion, Error, PlayMethod, PlaybackReport, PlaybackRequest, Stream, from_ticks,
 };
@@ -522,11 +523,10 @@ impl Playback {
         if self.player.is_none() {
             self.host = HostWindow::new(self.hwnd);
             let ctx = self.rt.ctx.clone();
-            let agent = "GStream".to_owned();
             match Player::new(
                 self.host.as_ref().map(HostWindow::wid),
                 &options,
-                &agent,
+                USER_AGENT,
                 move || ctx.request_repaint(),
             ) {
                 Ok(p) => {

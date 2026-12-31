@@ -57,9 +57,7 @@ impl Who {
             streamed,
             coming,
         };
-        self.draw(ui, cx, about, |ui, add| {
-            super::detail::margin(ui, add);
-        });
+        self.draw(ui, cx, about, true);
     }
 
     /// On the page of a title without anything to play, such as one that isn't out yet.
@@ -71,16 +69,11 @@ impl Who {
             streamed: false,
             coming: matches!(release, Release::Coming(_)),
         };
-        self.draw(ui, cx, about, |ui, add| add(ui));
+        self.draw(ui, cx, about, false);
     }
 
-    fn draw(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut Cx,
-        about: About,
-        place: impl FnOnce(&mut Ui, Box<dyn FnOnce(&mut Ui) + '_>),
-    ) {
+    /// `inset` where the page leaves the margin to its parts.
+    fn draw(&mut self, ui: &mut Ui, cx: &mut Cx, about: About, inset: bool) {
         let About {
             key,
             title,
@@ -103,9 +96,8 @@ impl Who {
         if session && list.is_none() {
             return;
         }
-        let shown = shown.to_vec();
         motion::fresh(ui, "asked", (key, shown.len()), vec2(0.0, 8.0), |ui| {
-            let add = move |ui: &mut Ui| {
+            let mut add = |ui: &mut Ui| {
                 for a in shown.iter().take(MOST) {
                     card(ui, |ui| request(ui, cx, a, streamed, coming));
                 }
@@ -128,12 +120,16 @@ impl Who {
                 }
                 ui.add_space(8.0);
             };
-            place(ui, Box::new(add));
+            if inset {
+                super::detail::margin(ui, add);
+            } else {
+                add(ui);
+            }
         });
     }
 
-    /// Starts loading once there is a session of Seerr and something to tell the title by.
-    /// Returns whether there is a session.
+    /// Loads once there is a session of Seerr and something to tell the title by, and again when
+    /// what was asked changed. Returns whether an answer of Seerr is to be shown or waited for.
     fn load(&mut self, cx: &Cx, title: Title) -> bool {
         let signed_in = cx
             .services
@@ -142,9 +138,6 @@ impl Who {
         if !signed_in {
             return false;
         }
-        let Some(seerr) = cx.cfg.requests.session(&cx.me.id) else {
-            return false;
-        };
         if title.tmdb.is_none() && title.imdb.is_none() {
             return false;
         }
@@ -154,10 +147,14 @@ impl Who {
         // Asked again when somebody is still on the page a while later, without a clock of its
         // own: an idle app stays idle.
         let again = self.failed.is_some_and(|t| t.elapsed() > RETRY);
-        let stage = cx.asked.about(&title).cloned();
-        if again || self.stage.as_ref() != Some(&stage) {
+        let stage = cx.asked.about(&title);
+        if again || self.stage.as_ref().map(Option::as_ref) != Some(stage) {
             self.failed = None;
-            self.stage = Some(stage);
+            self.stage = Some(stage.cloned());
+            // Reading the sign-in is a call into Windows: only when something is loaded.
+            let Some(seerr) = cx.cfg.requests.session(&cx.me.id) else {
+                return false;
+            };
             self.list = cx.rt.fetch(async move {
                 // Entries of Gelato often only have the number of IMDb.
                 let tmdb = match title.tmdb {
@@ -170,7 +167,7 @@ impl Who {
                 }
             });
         }
-        true
+        !matches!(self.list, Load::Idle)
     }
 }
 
@@ -236,16 +233,11 @@ fn person(ui: &mut Ui, cx: &mut Cx, did: &str, who: &Requester) {
     } else {
         &who.name
     };
-    let account = (cx.people.with_id(&who.jellyfin_id))
-        .map(|a| (a.id.clone(), a.primary_image_tag.clone()))
-        .or_else(|| (!who.jellyfin_id.is_empty()).then(|| (who.jellyfin_id.clone(), None)));
+    let path = cx.people.picture_of(&who.jellyfin_id);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let (rect, r) = ui.allocate_exact_size(Vec2::splat(FACE), Sense::hover());
-        let account = account
-            .as_ref()
-            .map(|(id, tag)| (id.as_str(), tag.as_deref()));
-        w::avatar(ui.painter(), cx, rect, account, name);
+        w::avatar(ui.painter(), cx, rect, path, name);
         r.widget_info(|| {
             eframe::egui::WidgetInfo::labeled(
                 eframe::egui::Role::Label,

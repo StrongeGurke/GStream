@@ -49,14 +49,14 @@ struct Page {
     id: u64,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(PartialEq)]
 enum How {
     Now,
     Shuffled,
     Next,
     Last,
-    /// "Shuffle all": the queue goes on by itself.
-    Endless,
+    /// "Shuffle all": the queue goes on by itself, drawn from this.
+    Endless(Box<ItemQuery>),
 }
 
 pub struct Session {
@@ -79,8 +79,6 @@ pub struct Session {
     refreshed: f64,
     events: Receiver<ServerEvent>,
     resolving: Load<(Queue, How)>,
-    /// What the next "Shuffle all" draws from.
-    drawing: Option<ItemQuery>,
     edits: Vec<Load<()>>,
     pub services: crate::services::Services,
     pub link: crate::services::Link,
@@ -134,7 +132,6 @@ impl Session {
             resolving: Load::Idle,
             edits: Vec::new(),
             services: Default::default(),
-            drawing: None,
             people: Default::default(),
             link: Default::default(),
             asked: Default::default(),
@@ -617,9 +614,8 @@ impl Session {
     }
 
     /// Every song of `from` in random order, without an end.
-    pub fn shuffle_all(&mut self, rt: &Rt, from: ItemQuery) {
+    pub fn shuffle_all(&mut self, rt: &Rt, from: Box<ItemQuery>) {
         let client = self.client.clone();
-        self.drawing = Some(from.clone());
         self.resolving = rt.load(async move {
             let items = client.items(&from).await?.items;
             Ok((
@@ -628,7 +624,7 @@ impl Session {
                     index: 0,
                     start: 0.0,
                 },
-                How::Endless,
+                How::Endless(from),
             ))
         });
     }
@@ -761,10 +757,9 @@ impl Session {
                     island.toast(text, icon::QUEUE);
                     pb.enqueue(q.items, how == How::Next);
                 }
-                How::Endless if !self.sync.active() => match self.drawing.take() {
-                    Some(from) => pb.play_endless(&self.client, cfg, q, from),
-                    None => pb.play(&self.client, cfg, q),
-                },
+                How::Endless(from) if !self.sync.active() => {
+                    pb.play_endless(&self.client, cfg, q, *from);
+                }
                 _ => self.play_queue(cfg, rt, pb, q, how == How::Shuffled),
             },
             Some(Err(e)) => island.toast(crate::i18n::error(&e), icon::WARNING_CIRCLE),

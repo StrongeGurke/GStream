@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::client::Client;
 use crate::error::{Error, Result};
+use crate::models::same_id;
 
 const PLUGIN: &str = "4fe3201ed6ae4f2e8917e12bda571281";
 /// 03:30, in the ticks of .NET.
@@ -180,7 +181,7 @@ impl Client {
         // After an update, the old version stays in the list until the server starts again.
         let mut ours: Vec<_> = plugins
             .into_iter()
-            .filter(|p| plain(&p.id) == PLUGIN)
+            .filter(|p| same_id(&p.id, PLUGIN))
             .collect();
         ours.sort_by_key(|p| p.status != "Active");
         let Some(plugin) = ours.into_iter().next() else {
@@ -317,21 +318,15 @@ impl Client {
     }
 }
 
-/// IDs come with and without dashes.
-fn plain(id: &str) -> String {
-    id.replace('-', "").to_lowercase()
-}
-
 fn own<'a>(config: &'a mut Value, user: &str) -> Result<Option<&'a mut Map<String, Value>>> {
     let users = config
         .get_mut("TraktUsers")
         .and_then(Value::as_array_mut)
         .ok_or_else(|| Error::Decode("Trakt".into()))?;
-    let user = plain(user);
     Ok(users.iter_mut().filter_map(Value::as_object_mut).find(|u| {
         u.get("LinkedMbUserId")
             .and_then(Value::as_str)
-            .is_some_and(|id| plain(id) == user)
+            .is_some_and(|id| same_id(id, user))
     }))
 }
 

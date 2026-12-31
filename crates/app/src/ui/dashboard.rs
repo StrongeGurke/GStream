@@ -36,17 +36,8 @@ pub fn rise<R>(ui: &mut Ui, t: f32, i: usize, add: impl FnOnce(&mut Ui) -> R) ->
 
 /// Round picture of the signed-in user.
 pub fn face(p: &egui::Painter, cx: &mut Cx, rect: Rect) {
-    let picture = cx.me.primary_image_tag.clone().and_then(|tag| {
-        let path = format!("/UserImage?userId={id}&tag={tag}", id = cx.me.id);
-        cx.images.get(cx.client, path)
-    });
-    if let Some((tex, _)) = picture {
-        let uv = crate::images::cover(tex.resolution(), rect);
-        let radius = egui::CornerRadius::same((rect.width() / 2.0) as u8);
-        p.add(crate::images::textured(rect, radius, &tex, uv, p.opacity()));
-    } else {
-        w::initial(p, rect, &cx.me.name);
-    }
+    let me = cx.me;
+    w::avatar(p, cx, rect, crate::people::picture(me), &me.name);
 }
 
 /// Full-width row that acts as a button.

@@ -58,9 +58,6 @@ pub struct Home {
     recommended: Load<Vec<Recommendation>>,
     // Shown until the refreshed lists arrive, so rows don't flicker.
     shown: (Vec<Item>, Vec<Item>, Vec<Item>),
-    /// "Continue watching" and "Next up" as they are shown, and what was taken off them then.
-    listed: (Vec<Item>, Vec<Item>),
-    listed_from: Option<(usize, Option<crate::unlisted::Unlisted>)>,
     epoch: Option<u64>,
     hero: usize,
     hero_since: f64,
@@ -102,26 +99,6 @@ impl Home {
         let said = cx.cfg.discovery.personal.then(|| cx.cfg.feedback());
         self.for_you = cx.rt.fetch(async move { c.for_you(said).await });
         self.suggested = Some(cx.epoch);
-    }
-
-    /// "Continue watching" and "Next up" without what was taken off them. Once per change.
-    fn relist(&mut self, cx: &Cx) {
-        let mark = (cx.cfg.unlisted.len(), cx.cfg.unlisted.last().cloned());
-        if self.listed_from.as_ref() == Some(&mark) {
-            return;
-        }
-        self.listed_from = Some(mark);
-        let account = cx.cfg.account_key();
-        let kept = |list: &[Item]| -> Vec<Item> {
-            (list.iter())
-                .filter(|i| {
-                    let at = cx.data_of(i).playback_position_ticks;
-                    !crate::unlisted::hides(&cx.cfg.unlisted, &account, &i.id, at)
-                })
-                .cloned()
-                .collect()
-        };
-        self.listed = (kept(&self.shown.0), kept(&self.shown.1));
     }
 
     /// Takes away what the user doesn't want to see. Once per change, not per frame.
@@ -243,11 +220,9 @@ impl Home {
         self.spotlight.poll();
         if let Some(Ok(v)) = self.resume.take() {
             self.shown.0 = v;
-            self.listed_from = None;
         }
         if let Some(Ok(v)) = self.next_up.take() {
             self.shown.1 = v;
-            self.listed_from = None;
         }
         if let Some(Ok(v)) = self.reading.take() {
             self.shown.2 = v;
@@ -266,7 +241,6 @@ impl Home {
             }
             return;
         }
-        self.relist(cx);
         // What arrives after waiting floats in like a new page.
         let waiting = self.spotlight.is_pending();
         motion::fresh(ui, "home", waiting, vec2(0.0, 16.0), |ui| {
@@ -336,13 +310,14 @@ impl Home {
         };
         match row {
             RowKind::Continue | RowKind::NextUp => {
-                let items = if row == RowKind::Continue {
-                    &self.listed.0
+                let all = if row == RowKind::Continue {
+                    &self.shown.0
                 } else {
-                    &self.listed.1
+                    &self.shown.1
                 };
+                let items = still_listed(cx, all);
                 cx.unlisting = true;
-                carousel(ui, cx, title, items, Art::Wide);
+                carousel(ui, cx, title, &items, Art::Wide);
                 cx.unlisting = false;
             }
             RowKind::Reading => own(ui, cx, &self.shown.2),
@@ -646,6 +621,21 @@ fn worthwhile(mut rows: Vec<Recommendation>) -> Vec<Recommendation> {
         keep
     });
     rows
+}
+
+/// A row without what was taken off it. Told apart in every frame, as watching on anywhere brings a
+/// title back; nothing is compared while nothing was taken off.
+fn still_listed<'a>(cx: &Cx, row: &'a [Item]) -> Vec<&'a Item> {
+    if cx.cfg.unlisted.is_empty() {
+        return row.iter().collect();
+    }
+    let account = cx.cfg.account_key();
+    row.iter()
+        .filter(|i| {
+            let at = cx.data_of(i).playback_position_ticks;
+            !crate::unlisted::hides(&cx.cfg.unlisted, &account, &i.id, at)
+        })
+        .collect()
 }
 
 #[cfg(test)]

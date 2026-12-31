@@ -19,8 +19,5 @@ rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", 
 arti-client = { version = "0.49", default-features = false, features = ["tokio", "rustls", "compression", "onion-service-client", "static-sqlite"] }
 tor-rtcompat = { version = "0.49", default-features = false, features = ["tokio", "rustls"] }
 
-[dev-dependencies]
-gstream-player.workspace = true
-
 [lints]
 workspace = true

@@ -40,6 +40,19 @@ impl Account {
     }
 }
 
+/// Leaves out what this version can't read, instead of refusing all settings because of it.
+pub fn readable<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(all
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
 /// Longer device names say nothing more.
 pub const DEVICE_NAME_LEN: usize = 40;
 
@@ -97,7 +110,7 @@ pub struct Config {
     pub reader: Reader,
     pub home: Home,
     /// Filtered views on the home page, see `pins`.
-    #[serde(deserialize_with = "crate::pins::read")]
+    #[serde(deserialize_with = "readable")]
     pub pins: Vec<crate::pins::Pin>,
     /// Taken off "Continue watching" and "Next up", see `unlisted`.
     pub unlisted: Vec<crate::unlisted::Unlisted>,

@@ -17,6 +17,10 @@ use tokio::sync::watch;
 
 use crate::error::{Error, Result};
 
+/// What other servers see of this program. Without the version: they have no use for it, and yours
+/// gets it with the sign-in anyway.
+pub const USER_AGENT: &str = "GStream";
+
 /// A SOCKS5 proxy on this PC that only GStream has the password for. It gets names, never
 /// addresses, so nothing is looked up outside of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,8 +159,7 @@ impl Http {
         let slow = matches!(route, Route::Proxy(_));
         let base = || {
             let b = reqwest::Client::builder()
-                // Without the version: other servers have no use for it, and yours gets it anyway.
-                .user_agent("GStream")
+                .user_agent(USER_AGENT)
                 .connect_timeout(Duration::from_secs(if slow { 45 } else { 8 }))
                 .timeout(Duration::from_secs(if slow { 90 } else { 30 }))
                 .pool_idle_timeout(Duration::from_secs(90))
@@ -482,6 +485,22 @@ pub fn is_public(link: &str, server: &str) -> bool {
         && !host.ends_with(".onion")
         && !url.query_pairs().any(|(name, _)| secret(&name))
         && home != Some(owner(host))
+}
+
+/// The address of another service as the user typed it, without a slash at the end, or why it
+/// can't be used. Secrets go there, so it is only sent unencrypted inside of the own network.
+pub fn service_address(base: &str) -> std::result::Result<String, &'static str> {
+    let url = Url::parse(base.trim()).map_err(|_| "That isn't a web address.")?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("That isn't a web address.");
+    }
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return Err("The address must not contain credentials or a question mark.");
+    }
+    if url.scheme() == "http" && !is_local(url.as_str()) {
+        return Err("Outside of your own network the address has to start with https://.");
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
 /// Whether an address only means something inside the user's own network. Tor can't reach those.

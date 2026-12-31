@@ -920,24 +920,9 @@ fn badges(p: &Painter, rect: Rect, item: &Item, data: &UserData) {
     }
 }
 
-/// The round picture of an account of the server, or its initial.
-pub fn avatar(
-    p: &Painter,
-    cx: &mut Cx,
-    rect: Rect,
-    account: Option<(&str, Option<&str>)>,
-    name: &str,
-) {
-    let picture = account.and_then(|(id, tag)| {
-        // An account known to have none isn't asked for one.
-        let path = match tag {
-            Some(tag) => format!("/UserImage?userId={id}&tag={tag}"),
-            None if cx.people.with_id(id).is_some() => return None,
-            None => format!("/UserImage?userId={id}"),
-        };
-        cx.images.get(cx.client, path)
-    });
-    if let Some((tex, _)) = picture {
+/// The round picture at `path` on the server, or the initial until it is there and if there is none.
+pub fn avatar(p: &Painter, cx: &mut Cx, rect: Rect, path: Option<String>, name: &str) {
+    if let Some((tex, _)) = path.and_then(|path| cx.images.get(cx.client, path)) {
         let uv = crate::images::cover(tex.resolution(), rect);
         let radius = egui::CornerRadius::same((rect.width() / 2.0) as u8);
         p.add(crate::images::textured(rect, radius, &tex, uv, p.opacity()));
@@ -958,12 +943,6 @@ pub fn initial(p: &Painter, rect: Rect, name: &str) {
     );
 }
 
-/// The account of the server with this name, as `avatar` wants it.
-fn account_named(cx: &Cx, name: &str) -> Option<(String, Option<String>)> {
-    let found = cx.people.named(name)?;
-    Some((found.id.clone(), found.primary_image_tag.clone()))
-}
-
 /// Everybody of a group as pictures with names. Whoever joins while it is shown comes in softly.
 pub fn members(ui: &mut Ui, cx: &mut Cx, names: &[String]) {
     ui.horizontal_wrapped(|ui| {
@@ -982,11 +961,8 @@ pub fn members(ui: &mut Ui, cx: &mut Cx, names: &[String]) {
                 pos2(rect.left() + 18.0, rect.center().y),
                 Vec2::splat(26.0),
             );
-            let account = account_named(cx, name);
-            let account = account
-                .as_ref()
-                .map(|(id, tag)| (id.as_str(), tag.as_deref()));
-            avatar(&p, cx, face, account, name);
+            let path = cx.people.picture_named(name);
+            avatar(&p, cx, face, path, name);
             let at = pos2(rect.left() + 38.0, rect.center().y - text.size().y / 2.0);
             p.galley(at, text, theme::text());
             r.widget_info(|| WidgetInfo::labeled(Role::Label, true, name.as_str()));
@@ -1011,11 +987,8 @@ pub fn faces(ui: &mut Ui, cx: &mut Cx, names: &[String]) {
         let face = Rect::from_min_size(rect.min + vec2(n as f32 * STEP, 0.0), Vec2::splat(SIZE));
         // A rim in the color behind it keeps neighbors apart.
         (ui.painter()).circle_filled(face.center(), SIZE / 2.0 + 2.0, theme::raised());
-        let account = account_named(cx, name);
-        let account = account
-            .as_ref()
-            .map(|(id, tag)| (id.as_str(), tag.as_deref()));
-        avatar(&ui.painter().clone(), cx, face, account, name);
+        let path = cx.people.picture_named(name);
+        avatar(&ui.painter().clone(), cx, face, path, name);
     }
     if more > 0 {
         let at = rect.min + vec2(shown as f32 * STEP + SIZE / 2.0, SIZE / 2.0);
@@ -1241,7 +1214,13 @@ pub fn menu_of(ui: &mut Ui, cx: &mut Cx, item: &Item, thumbs: bool) {
 // --- Collections of cards ---
 
 /// Horizontally scrolling row with a title and arrow buttons.
-pub fn carousel(ui: &mut Ui, cx: &mut Cx, title: &str, items: &[Item], art: Art) {
+pub fn carousel(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    title: &str,
+    items: &[impl std::borrow::Borrow<Item>],
+    art: Art,
+) {
     if items.is_empty() {
         return;
     }
@@ -1254,7 +1233,7 @@ pub fn carousel(ui: &mut Ui, cx: &mut Cx, title: &str, items: &[Item], art: Art)
         items.len(),
         |ui, i| {
             // Items may appear in several rows and even twice in one.
-            ui.push_id(i, |ui| card(ui, cx, &items[i], width, art));
+            ui.push_id(i, |ui| card(ui, cx, items[i].borrow(), width, art));
         },
     );
 }

@@ -2,7 +2,7 @@
 //! and Seerr, where the user can also ask for them. Everything goes through `net`.
 
 use chrono::{Datelike, NaiveDate};
-use reqwest::{Method, Url, header};
+use reqwest::{Method, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -200,22 +200,6 @@ pub async fn search(base: &str, term: &str, series: bool) -> Result<Vec<Title>> 
 }
 
 // --- Seerr ---
-
-/// The address requests go to, or why it can't be used. The password goes there, so it is only
-/// sent unencrypted inside of the own network.
-pub fn seerr_address(base: &str) -> std::result::Result<String, &'static str> {
-    let url = Url::parse(base.trim()).map_err(|_| "That isn't a web address.")?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err("That isn't a web address.");
-    }
-    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
-        return Err("The address must not contain credentials or a question mark.");
-    }
-    if url.scheme() == "http" && !is_local(url.as_str()) {
-        return Err("Outside of your own network the address has to start with https://.");
-    }
-    Ok(url.as_str().trim_end_matches('/').to_owned())
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seerr {
@@ -539,7 +523,7 @@ impl Seerr {
 
     /// Nobody is signed in yet.
     async fn meet(base: &str) -> Result<Self> {
-        let base = seerr_address(base).map_err(|e| Error::Playback(e.into()))?;
+        let base = net::service_address(base).map_err(|e| Error::Playback(e.into()))?;
         let mut seerr = Self {
             base,
             cookies: String::new(),
@@ -915,11 +899,11 @@ mod tests {
         let jar = merge("XSRF-TOKEN=0", &set);
         assert_eq!(jar, "connect.sid=1; XSRF-TOKEN=2");
         assert_eq!(
-            seerr_address("http://127.0.0.1:5055/").as_deref(),
+            net::service_address("http://127.0.0.1:5055/").as_deref(),
             Ok("http://127.0.0.1:5055")
         );
-        assert!(seerr_address("http://seerr.example.com").is_err());
-        assert!(seerr_address("https://user:pw@example.com").is_err());
+        assert!(net::service_address("http://seerr.example.com").is_err());
+        assert!(net::service_address("https://user:pw@example.com").is_err());
     }
 
     #[tokio::test]

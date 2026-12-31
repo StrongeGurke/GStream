@@ -9,28 +9,15 @@ use serde::Deserialize;
 
 use crate::client::decode;
 use crate::error::{Error, Result};
-use crate::net::{self, is_local};
+use crate::net;
 
 /// Answers are a few sentences. Whatever is longer isn't read.
 const MAX_ANSWER: usize = 1 << 20;
 
 /// The address requests go to, or why it can't be used.
 pub fn endpoint(base: &str) -> std::result::Result<Url, &'static str> {
-    let url = Url::parse(base.trim()).map_err(|_| "That isn't a web address.")?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err("That isn't a web address.");
-    }
-    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
-        return Err("The address must not contain credentials or a question mark.");
-    }
-    if url.scheme() == "http" && !is_local(url.as_str()) {
-        return Err("Outside of your own network the address has to start with https://.");
-    }
-    Url::parse(&format!(
-        "{}/chat/completions",
-        url.as_str().trim_end_matches('/')
-    ))
-    .map_err(|_| "That isn't a web address.")
+    let base = net::service_address(base)?;
+    Url::parse(&format!("{base}/chat/completions")).map_err(|_| "That isn't a web address.")
 }
 
 #[derive(Deserialize)]

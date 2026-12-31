@@ -175,16 +175,9 @@ fn look_up(language: usize, shown: &str) -> Option<Silly> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
 
     use super::*;
-
-    fn names(text: &str) -> BTreeSet<&str> {
-        text.split('{')
-            .skip(1)
-            .filter_map(|p| p.split_once('}').map(|(name, _)| name))
-            .collect()
-    }
+    use crate::i18n::placeholders;
 
     #[test]
     fn every_entry_belongs_to_a_text_and_speaks_all_languages() {
@@ -199,7 +192,7 @@ mod tests {
             );
             for (language, text) in texts.iter().enumerate() {
                 assert!(!text.trim().is_empty(), "{key}");
-                assert_eq!(names(text), names(key), "{language}: {key}");
+                assert_eq!(placeholders(text), placeholders(key), "{language}: {key}");
                 let plain = i18n::in_language(language, key);
                 let shown = plain.replace('{', "<").replace('}', ">");
                 let found = look_up(language, &shown).map(|s| s.text);
