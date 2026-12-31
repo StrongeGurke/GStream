@@ -725,7 +725,7 @@ impl Reading {
         } = cx.cfg.reader;
         let spread = spread && !fit_width;
         // The cover stands alone, so that double pages match.
-        if spread && self.at > 0 && self.at % 2 == 0 {
+        if spread && self.at > 0 && self.at.is_multiple_of(2) {
             self.at -= 1;
         }
         let shown = if spread && self.at > 0 && self.at + 1 < c.len() {

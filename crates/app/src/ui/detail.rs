@@ -493,15 +493,18 @@ impl Detail {
         let width = (rect.right() - MARGIN - left).min(720.0);
         let mut y = rect.bottom() - 30.0;
 
+        // On a phone they take two lines.
+        let lines = if rect.width() < 600.0 { 2.0 } else { 1.0 };
+        y -= (lines - 1.0) * 50.0;
         let mut buttons = ui.new_child(UiBuilder::new().id_salt("actions").max_rect(
             Rect::from_min_size(
                 pos2(left, y - 44.0),
-                vec2(rect.right() - MARGIN - left, 44.0),
+                vec2(rect.right() - MARGIN - left, lines * 50.0),
             ),
         ));
         let (_, _, shown) = rise(ui, 4);
         buttons.multiply_opacity(shown);
-        buttons.horizontal(|ui| self.actions(ui, cx, item));
+        buttons.horizontal_wrapped(|ui| self.actions(ui, cx, item));
         y -= 60.0;
 
         if let Some(s) = item.media_sources.get(self.version.unwrap_or(0)) {

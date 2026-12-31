@@ -16,6 +16,18 @@ pub enum HwDecoder {
 }
 
 impl HwDecoder {
+    /// MediaCodec is Android's one way to the GPU's decoder. `mediacodec` hands frames on without
+    /// a copy, the other one gets along with more devices.
+    #[cfg(target_os = "android")]
+    pub fn mpv(self) -> &'static str {
+        match self {
+            Self::Copy => "mediacodec-copy",
+            Self::Software => "no",
+            _ => "mediacodec,mediacodec-copy",
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
     pub fn mpv(self) -> &'static str {
         match self {
             // D3D11VA is zero-copy with our D3D11 renderer on NVIDIA, AMD and Intel alike.
@@ -224,7 +236,10 @@ impl PlayerOptions {
                 .to_owned(),
             ),
             ("audio-device", self.audio_device.clone()),
-            ("audio-exclusive", yes_no(self.exclusive)),
+            (
+                "audio-exclusive",
+                yes_no(self.exclusive && !cfg!(target_os = "android")),
+            ),
             (
                 "audio-channels",
                 if self.stereo { "stereo" } else { "auto-safe" }.to_owned(),
@@ -243,7 +258,11 @@ impl PlayerOptions {
             (
                 "sub-font",
                 if self.sub_font.is_empty() {
-                    "sans-serif".into()
+                    if cfg!(target_os = "android") {
+                        "Roboto".into()
+                    } else {
+                        "sans-serif".into()
+                    }
                 } else {
                     self.sub_font.clone()
                 },
@@ -266,6 +285,8 @@ impl PlayerOptions {
             (
                 "vf",
                 match self.upscaler {
+                    // The drivers' upscalers are a part of Direct3D.
+                    _ if cfg!(not(windows)) => String::new(),
                     Upscaler::Off => String::new(),
                     Upscaler::Nvidia => "d3d11vpp=scale=2:scaling-mode=nvidia".into(),
                     Upscaler::Intel => "d3d11vpp=scale=2:scaling-mode=intel".into(),

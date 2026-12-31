@@ -202,6 +202,9 @@ pub struct Player {
     applied: Vec<(&'static str, String)>,
     /// The equalizer that is running.
     equalizer: Option<Equalizer>,
+    /// Where the app draws the picture from, see `video.rs`.
+    #[cfg(not(windows))]
+    video: Option<crate::VideoOutput>,
 }
 
 fn cstr(s: &str) -> CString {
@@ -357,8 +360,9 @@ impl Player {
         wid: Option<isize>,
         opts: &PlayerOptions,
         user_agent: &str,
-        wake: impl Fn() + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, PlayerError> {
+        let wake = Arc::new(wake);
         let api = Api::load().map_err(PlayerError)?;
         // SAFETY: no preconditions.
         if unsafe { (api.mpv_client_api_version)() } >> 16 != 2 {
@@ -405,9 +409,6 @@ impl Player {
             // One song after the other on the same output, as long as their formats are alike.
             ("gapless-audio", "weak"),
             ("prefetch-playlist", "yes"),
-            ("vo", "gpu-next,gpu,"),
-            ("gpu-context", "d3d11,auto"),
-            ("d3d11-exclusive-fs", "no"),
             ("hwdec-codecs", "all"),
             ("cache", "yes"),
             ("network-timeout", "30"),
@@ -421,7 +422,6 @@ impl Player {
             ("cover-art-auto", "no"),
             // Track selection is driven by Jellyfin's stream indices.
             ("subs-with-matching-audio", "yes"),
-            ("sub-font", "Segoe UI Semibold"),
             ("sub-border-size", "2.2"),
             ("sub-shadow-offset", "1"),
             ("sub-back-color", "#A0000000"),
@@ -431,12 +431,19 @@ impl Player {
         ] {
             set(k, v);
         }
+        for (k, v) in platform_options() {
+            set(k, &v);
+        }
         set("user-agent", user_agent);
         if !opts.adapter.is_empty() {
             set("d3d11-adapter", &opts.adapter);
         }
         match wid {
+            #[cfg(windows)]
             Some(wid) => set("wid", &wid.to_string()),
+            // The app draws the picture itself, see below.
+            #[cfg(not(windows))]
+            Some(_) => set("vo", "libmpv"),
             None => set("vo", "null"),
         }
         let applied = opts.properties();
@@ -477,12 +484,34 @@ impl Player {
             }
         }
 
+        // Before anything is loaded: without it mpv gives the video up.
+        #[cfg(not(windows))]
+        let video = match wid {
+            Some(_) => {
+                let wake = wake.clone();
+                let api = shared.api.render_api().map_err(PlayerError)?;
+                // SAFETY: an initialised handle with vo=libmpv, freed in `drop` before the
+                // handle is.
+                match unsafe { crate::VideoOutput::new(api, ctx, move || wake()) } {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        // SAFETY: the handle isn't used afterwards.
+                        unsafe { (shared.api.mpv_terminate_destroy)(ctx) };
+                        return Err(PlayerError(e));
+                    }
+                }
+            }
+            None => None,
+        };
+        #[cfg(not(windows))]
+        platform::register(&shared);
+
         let (tx, events) = channel();
         std::thread::Builder::new()
             .name("mpv-events".into())
             .spawn({
                 let shared = shared.clone();
-                move || event_loop(&shared, &tx, &wake)
+                move || event_loop(&shared, &tx, &*wake)
             })
             .map_err(|e| PlayerError(e.to_string()))?;
         Ok(Self {
@@ -490,7 +519,15 @@ impl Player {
             events,
             applied,
             equalizer: opts.equalizes().then_some(opts.equalizer),
+            #[cfg(not(windows))]
+            video,
         })
+    }
+
+    /// Where to draw the picture from, if this player shows one.
+    #[cfg(not(windows))]
+    pub fn video_output(&self) -> Option<crate::VideoOutput> {
+        self.video.clone()
     }
 
     pub fn state(&self) -> State {
@@ -715,6 +752,10 @@ impl Player {
 
 impl Drop for Player {
     fn drop(&mut self) {
+        #[cfg(not(windows))]
+        if let Some(video) = &self.video {
+            video.free();
+        }
         self.shared.quit.store(true, Ordering::Release);
         // SAFETY: the event thread destroys the handle only after seeing `quit` and holding the
         // last word on it; waking up is the last thing we do with it.
@@ -1028,6 +1069,104 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
         _ => return false,
     }
     matches!(name, "duration" | "volume" | "speed")
+}
+
+/// What only one system needs to tell the engine.
+#[cfg(windows)]
+fn platform_options() -> Vec<(&'static str, String)> {
+    [
+        ("vo", "gpu-next,gpu,"),
+        ("gpu-context", "d3d11,auto"),
+        ("d3d11-exclusive-fs", "no"),
+        ("sub-font", "Segoe UI Semibold"),
+    ]
+    .map(|(k, v)| (k, v.to_owned()))
+    .into()
+}
+
+#[cfg(not(windows))]
+use platform::platform_options;
+#[cfg(target_os = "android")]
+pub use platform::set_java_vm;
+#[cfg(not(windows))]
+pub use platform::{pause_all, set_ca_file};
+
+#[cfg(not(windows))]
+mod platform {
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+
+    use super::Shared;
+
+    static PLAYERS: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+    static CA_FILE: OnceLock<String> = OnceLock::new();
+
+    fn players() -> MutexGuard<'static, Vec<Weak<Shared>>> {
+        PLAYERS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn register(shared: &Arc<Shared>) {
+        let mut all = players();
+        all.retain(|p| p.strong_count() > 0);
+        all.push(Arc::downgrade(shared));
+    }
+
+    /// Stops every running player, for when the app leaves the screen. From any thread.
+    pub fn pause_all() {
+        for p in players().iter().filter_map(Weak::upgrade) {
+            if !p.quit.load(std::sync::atomic::Ordering::Acquire) {
+                p.state().paused = true;
+                p.set("pause", "yes");
+            }
+        }
+    }
+
+    /// The certificate authorities the engine accepts, as one PEM file. Android has no TLS of its
+    /// own for mpv to use.
+    pub fn set_ca_file(path: &std::path::Path) {
+        let _ = CA_FILE.set(path.display().to_string());
+    }
+
+    /// MediaCodec is reached through Java, which FFmpeg has to be told about once.
+    ///
+    /// # Safety
+    /// `vm` must be the `JavaVM` of this process.
+    #[cfg(target_os = "android")]
+    pub unsafe fn set_java_vm(vm: *mut std::ffi::c_void) -> bool {
+        type Set = unsafe extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void) -> i32;
+        // SAFETY: loading has no preconditions, the signature is the one of libavcodec/jni.h, and
+        // the library stays loaded.
+        unsafe {
+            let Ok(lib) = libloading::Library::new("libavcodec.so") else {
+                return false;
+            };
+            let ok = lib
+                .get::<Set>(b"av_jni_set_java_vm\0")
+                .is_ok_and(|set| set(vm, std::ptr::null_mut()) == 0);
+            std::mem::forget(lib);
+            ok
+        }
+    }
+
+    pub(super) fn platform_options() -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        if cfg!(target_os = "android") {
+            out.extend(
+                [
+                    ("ao", "audiotrack"),
+                    // libass finds no fonts by itself on Android.
+                    ("sub-fonts-dir", "/system/fonts"),
+                    ("osd-fonts-dir", "/system/fonts"),
+                    ("sub-font", "Roboto"),
+                    ("tls-verify", "yes"),
+                ]
+                .map(|(k, v)| (k, v.to_owned())),
+            );
+        }
+        if let Some(path) = CA_FILE.get() {
+            out.push(("tls-ca-file", path.clone()));
+        }
+        out
+    }
 }
 
 #[cfg(test)]

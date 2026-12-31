@@ -5,6 +5,8 @@ use std::ffi::c_void;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+#[cfg(not(windows))]
+use crate::souvlaki;
 use eframe::egui::{
     self, Area, Color32, Id, Key, Modifiers, Order, PointerButton, Rect, Shape, Ui,
     ViewportCommand, WindowLevel, pos2, vec2,
@@ -142,6 +144,8 @@ impl App {
         call: Option<Call>,
     ) -> std::io::Result<Self> {
         let ctx = cc.egui_ctx.clone();
+        #[cfg(target_os = "android")]
+        crate::android::attach(&ctx);
         theme::install(&ctx);
         theme::apply(&ctx, cfg.theme);
         system::set_window(hwnd);
@@ -151,11 +155,14 @@ impl App {
         // Before anything else could use the network.
         gstream_api::net::set_encrypted_only(cfg.security.https_only);
         crate::tor::apply(&rt, &cfg.tor);
+        #[cfg(windows)]
         let gpus = cc
             .wgpu_render_state
             .as_ref()
-            .map(system::gpus)
+            .map(crate::cx::gpus)
             .unwrap_or_default();
+        #[cfg(not(windows))]
+        let gpus: Vec<crate::cx::Gpu> = Vec::new();
         for g in &gpus {
             log::info!(
                 "GPU: {} (vendor {:04x}, active {})",
@@ -491,6 +498,8 @@ impl App {
             self.leave_pip(ctx);
         }
         self.auto_fullscreen &= on;
+        #[cfg(target_os = "android")]
+        crate::droid::set_fullscreen(on);
         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(on));
     }
 
@@ -542,6 +551,8 @@ impl App {
             .as_ref()
             .is_some_and(|c| c.loaded && !c.is_audio());
         let scale = ui.ctx().pixels_per_point();
+        #[cfg(not(windows))]
+        let video = self.pb.video_output();
         let Some(h) = &mut self.pb.host else { return };
         if visible {
             let r = rect * scale;
@@ -553,8 +564,13 @@ impl App {
             );
         }
         h.set_visible(visible);
+        #[cfg(windows)]
         if visible {
             ui.painter().add(Shape::Clear(rect));
+        }
+        #[cfg(not(windows))]
+        if visible && let Some(video) = video {
+            ui.painter().add(crate::video_layer::shape(rect, video));
         }
     }
 
@@ -952,6 +968,10 @@ impl App {
             || (escape && session.can_go_back())
         {
             self.actions.push(Action::Back);
+        } else if escape {
+            // Back on the first page leaves the app, as Android expects.
+            #[cfg(target_os = "android")]
+            crate::droid::leave();
         }
         if pressed(Modifiers::COMMAND, Key::H) {
             self.actions.push(Action::Go(Route::Home));
@@ -1565,12 +1585,19 @@ fn connect(rt: &Rt, client: &Client) -> Load<(User, Vec<Item>)> {
 }
 
 impl eframe::App for App {
-    /// Transparent: wherever nothing is painted, the video surface below shows.
+    /// Transparent on Windows: wherever nothing is painted, the video surface below shows.
+    /// Elsewhere the video is drawn into the frame itself.
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        [0.0; 4]
+        if cfg!(windows) {
+            [0.0; 4]
+        } else {
+            [0.0, 0.0, 0.0, 1.0]
+        }
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        #[cfg(target_os = "android")]
+        crate::android::input(ctx, input);
         self.pads
             .set_active(self.cfg.desktop.controller && input.focused, ctx);
         let acts = self.pads.take();
@@ -1609,6 +1636,23 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.draw(ui);
+        #[cfg(target_os = "android")]
+        crate::android::output(ui.ctx());
+    }
+    #[cfg(not(windows))]
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.close();
+    }
+
+    #[cfg(windows)]
+    fn on_exit(&mut self) {
+        self.close();
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut Ui) {
         if self.asleep {
             ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
             return;
@@ -1690,7 +1734,7 @@ impl eframe::App for App {
         }
     }
 
-    fn on_exit(&mut self) {
+    fn close(&mut self) {
         // The window goes first, the last requests may take a moment.
         system::animate_window(self.hwnd, !self.cfg.reduce_motion);
         system::hide_window(self.hwnd);

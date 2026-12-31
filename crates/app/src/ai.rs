@@ -187,17 +187,17 @@ pub async fn ask(cfg: AiConfig, system: String, question: String) -> gstream_api
 }
 
 fn run(cfg: &AiConfig, input: String) -> gstream_api::Result<String> {
-    use std::os::windows::process::CommandExt;
-    const NO_WINDOW: u32 = 0x0800_0000;
     let failed = || Error::Playback(tr("The program couldn't be run.").into());
-    let mut child = Command::new(cfg.program.trim())
+    let mut command = Command::new(cfg.program.trim());
+    command
         .args(cfg.arguments.lines().filter(|a| !a.is_empty()))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
-        .spawn()
-        .map_err(|_| failed())?;
+        .stderr(Stdio::null());
+    // A console program would open a window of its own.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command.spawn().map_err(|_| failed())?;
     let (mut stdin, stdout) = (child.stdin.take(), child.stdout.take());
     let writer = std::thread::spawn(move || {
         if let Some(mut pipe) = stdin.take() {
@@ -249,6 +249,7 @@ fn run(cfg: &AiConfig, input: String) -> gstream_api::Result<String> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     fn system(name: &str) -> String {
         format!(
             r"{}\System32\{name}",
@@ -256,6 +257,7 @@ mod tests {
         )
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_real_local_programs_are_accepted() {
         for bad in [
@@ -272,6 +274,7 @@ mod tests {
         assert_eq!(program_problem(&system("findstr.exe")), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_question_is_input_and_never_an_argument() {
         let cfg = AiConfig {

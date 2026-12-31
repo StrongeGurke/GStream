@@ -173,7 +173,10 @@ impl Http {
             };
             Ok::<_, Error>(match route {
                 // The system's TLS, named because both are built in.
+                #[cfg(not(target_os = "android"))]
                 Route::Direct => b.tls_backend_native(),
+                #[cfg(target_os = "android")]
+                Route::Direct => b.tls_backend_preconfigured(web()),
                 // Requests are refused before they get here. If one was forgotten, it ends in a
                 // proxy that can't exist.
                 Route::Closed => b.proxy(reqwest::Proxy::all("socks5h://127.0.0.1:0")?),
@@ -242,14 +245,37 @@ fn exposed(url: &Url) -> bool {
             .is_some_and(|h| h.trim_end_matches('.').ends_with(".onion"))
 }
 
+/// Certificate authorities of the system, for where Rust can't ask it by itself (Android). Call
+/// before the first connection.
+#[cfg(target_os = "android")]
+pub fn set_system_roots(certificates: Vec<Vec<u8>>) {
+    let _ = SYSTEM_ROOTS.set(certificates);
+}
+
+#[cfg(target_os = "android")]
+static SYSTEM_ROOTS: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
+
 /// TLS for the proxy route. Windows' own would fetch missing certificates and revocation lists by
 /// itself, past the proxy. It still decides which authorities count.
 fn tls() -> rustls::ClientConfig {
     static CONFIG: LazyLock<rustls::ClientConfig> = LazyLock::new(|| {
         let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        // Private authorities are only known to Windows.
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        #[cfg(not(target_os = "android"))]
+        {
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            // Private authorities are only known to Windows.
+            roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        }
+        // Android's store has the public authorities, the ones the user added, and leaves out the
+        // ones the user switched off. The built-in list only if it couldn't be read.
+        #[cfg(target_os = "android")]
+        {
+            let system = SYSTEM_ROOTS.get().into_iter().flatten().cloned();
+            roots.add_parsable_certificates(system.map(Into::into));
+            if roots.is_empty() {
+                roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            }
+        }
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -399,7 +425,9 @@ pub(crate) async fn connect(
             let host = host.trim_matches(['[', ']']);
             let s = tokio::time::timeout(wait(8), TcpStream::connect((host, port)));
             let s = s.await.map_err(|_| Error::Timeout)?;
-            Ok((s.map_err(|_| Error::Unreachable)?, None))
+            let tls = cfg!(target_os = "android")
+                .then(|| tokio_tungstenite::Connector::Rustls(Arc::new(tls())));
+            Ok((s.map_err(|_| Error::Unreachable)?, tls))
         }
         Route::Proxy(p) => {
             if !p.plain && exposed(url) {

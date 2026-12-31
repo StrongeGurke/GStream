@@ -5,25 +5,37 @@
 //! reads the state, and only while a controller is there and GStream is in front. Otherwise it
 //! sleeps until one of that changes, and costs nothing.
 
+#[cfg(windows)]
 use std::sync::mpsc::{Receiver, channel};
+#[cfg(windows)]
 use std::sync::{Arc, Condvar, Mutex};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows::Foundation::EventHandler;
+#[cfg(windows)]
 use windows::Gaming::Input::{
     GameControllerSwitchPosition as Switch, Gamepad, GamepadButtons, RawGameController,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 use eframe::egui::{Event, Key, Modifiers, MouseWheelUnit, TouchPhase, vec2};
 
+#[cfg(windows)]
 const TICK: Duration = Duration::from_millis(16);
+#[cfg(windows)]
 /// Holding a direction repeats it like a key.
 const FIRST: Duration = Duration::from_millis(380);
+#[cfg(windows)]
 const AGAIN: Duration = Duration::from_millis(110);
+#[cfg(windows)]
 /// Sticks rarely rest at exactly zero.
 const DEAD: f64 = 0.45;
 
+// Only Windows reads controllers yet, the rest of the app still says what each button does.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Button {
     Up,
@@ -48,6 +60,7 @@ pub enum Button {
     Home,
 }
 
+#[cfg(windows)]
 impl Button {
     const ALL: [Self; 14] = [
         Self::Up,
@@ -74,6 +87,7 @@ impl Button {
     }
 }
 
+#[cfg(windows)]
 /// What a controller does right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Reading {
@@ -83,6 +97,7 @@ struct Reading {
     scroll: f64,
 }
 
+#[cfg(windows)]
 impl Reading {
     fn set(&mut self, b: Button, on: bool) {
         if on {
@@ -113,6 +128,7 @@ impl Reading {
     }
 }
 
+#[cfg(windows)]
 fn read_gamepad(pad: &Gamepad) -> Option<Reading> {
     let r = pad.GetCurrentReading().ok()?;
     let mut out = Reading::default();
@@ -139,12 +155,15 @@ fn read_gamepad(pad: &Gamepad) -> Option<Reading> {
     Some(out)
 }
 
+#[cfg(windows)]
 fn dead(v: f64) -> f64 {
     if v.abs() < 0.2 { 0.0 } else { v }
 }
 
+#[cfg(windows)]
 const SONY: u16 = 0x054C;
 
+#[cfg(windows)]
 /// DualShock 4 and DualSense, which Windows only offers as buttons with numbers. Their order is
 /// that of their USB reports: square, cross, circle, triangle, L1, R1, L2, R2, create, options.
 fn sony(buttons: &[bool], hat: Switch, axes: &[f64]) -> Reading {
@@ -177,6 +196,7 @@ fn sony(buttons: &[bool], hat: Switch, axes: &[f64]) -> Reading {
     out
 }
 
+#[cfg(windows)]
 fn read_sony(pad: &RawGameController) -> Option<Reading> {
     let count = |n: windows::core::Result<i32>| n.unwrap_or(0).clamp(0, 64) as usize;
     let mut buttons = vec![false; count(pad.ButtonCount())];
@@ -188,6 +208,7 @@ fn read_sony(pad: &RawGameController) -> Option<Reading> {
     Some(sony(&buttons, hat, &axes))
 }
 
+#[cfg(windows)]
 /// Everything that is pressed on any controller.
 fn read_all() -> (usize, Reading) {
     let (mut pads, mut out) = (0, Reading::default());
@@ -213,6 +234,7 @@ fn read_all() -> (usize, Reading) {
     (pads, out)
 }
 
+#[cfg(windows)]
 /// Turns readings into presses, with repeats.
 #[derive(Default)]
 struct Holder {
@@ -220,6 +242,7 @@ struct Holder {
     since: Option<(Button, Instant, bool)>,
 }
 
+#[cfg(windows)]
 impl Holder {
     fn step(&mut self, now: Instant, r: Reading) -> Vec<Button> {
         let mut out = Vec::new();
@@ -244,6 +267,8 @@ impl Holder {
     }
 }
 
+// Only Windows reads controllers yet, the rest of the app still says what each button does.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     Press(Button),
@@ -251,6 +276,7 @@ pub enum Act {
     Scroll(f32),
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 struct Shared {
     /// Wanted, and GStream is in front.
@@ -260,18 +286,22 @@ struct Shared {
     quit: bool,
 }
 
+#[cfg(windows)]
 type Signal = Arc<(Mutex<Shared>, Condvar)>;
 
+#[cfg(windows)]
 fn lock(s: &Signal) -> std::sync::MutexGuard<'_, Shared> {
     s.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 pub struct Pads {
     signal: Signal,
     acts: Option<Receiver<Act>>,
 }
 
+#[cfg(windows)]
 impl Pads {
     /// Call once per frame. Starts nothing before the first time it is wanted.
     pub fn set_active(&mut self, on: bool, ctx: &eframe::egui::Context) {
@@ -302,6 +332,7 @@ impl Pads {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Pads {
     fn drop(&mut self) {
         lock(&self.signal).quit = true;
@@ -309,6 +340,7 @@ impl Drop for Pads {
     }
 }
 
+#[cfg(windows)]
 fn run(signal: &Signal, send: &dyn Fn(Act) -> bool) {
     // SAFETY: balanced with the call at the end, on this thread.
     unsafe {
@@ -432,7 +464,22 @@ pub fn events(act: Act, at: Place) -> Vec<Event> {
     }
 }
 
-#[cfg(test)]
+/// Controllers are read through Windows. Android hands their buttons to the app as keys, which
+/// covers the directions and confirming.
+#[cfg(not(windows))]
+#[derive(Default)]
+pub struct Pads;
+
+#[cfg(not(windows))]
+impl Pads {
+    pub fn set_active(&mut self, _on: bool, _ctx: &eframe::egui::Context) {}
+
+    pub fn take(&self) -> Vec<Act> {
+        Vec::new()
+    }
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

@@ -1,20 +1,28 @@
 //! The menu of the taskbar button ("Jump List"): titles to go on with, and a few commands. Entries
 //! start GStream with the id of a title. No address, name of a user or token is ever part of them.
 
+#[cfg(windows)]
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use gstream_api::models::Item;
+#[cfg(windows)]
 use windows::Win32::Foundation::PROPERTYKEY;
+#[cfg(windows)]
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+#[cfg(windows)]
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, ShellLink,
 };
+#[cfg(windows)]
 use windows::core::{GUID, HSTRING, Interface, Result};
 
 use super::calls::Call;
@@ -101,6 +109,7 @@ pub fn menu(titles: bool, resume: &[Item], recent: &[Item], favorites: &[Item]) 
     Menu { groups, commands }
 }
 
+#[cfg(windows)]
 /// Writes the menu on a thread of its own: the shell reads and writes files for it.
 #[derive(Default)]
 pub struct Writer {
@@ -108,6 +117,7 @@ pub struct Writer {
     shown: Option<Menu>,
 }
 
+#[cfg(windows)]
 impl Writer {
     /// Nothing was written since GStream started.
     pub fn is_new(&self) -> bool {
@@ -134,6 +144,7 @@ impl Writer {
     }
 }
 
+#[cfg(windows)]
 fn work(rx: &Receiver<Menu>) {
     // SAFETY: balanced with the call below, on this thread.
     unsafe {
@@ -152,6 +163,7 @@ fn work(rx: &Receiver<Menu>) {
     unsafe { CoUninitialize() };
 }
 
+#[cfg(windows)]
 /// The shell reads the same file, and then nobody else may write it for a moment.
 fn patiently(work: impl Fn() -> Result<()>) -> Result<()> {
     let mut left = 5;
@@ -166,6 +178,7 @@ fn patiently(work: impl Fn() -> Result<()>) -> Result<()> {
     }
 }
 
+#[cfg(windows)]
 /// Removes the menu right away, for the uninstaller and when everything is erased.
 pub fn forget() {
     let clean = std::thread::spawn(|| {
@@ -179,6 +192,7 @@ pub fn forget() {
     let _ = clean.join();
 }
 
+#[cfg(windows)]
 fn delete() -> Result<()> {
     // SAFETY: a COM object of the shell; no name means the one of this program.
     unsafe {
@@ -188,12 +202,14 @@ fn delete() -> Result<()> {
     }
 }
 
+#[cfg(windows)]
 /// `System.Title` of the property system.
 const TITLE: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9),
     pid: 2,
 };
 
+#[cfg(windows)]
 fn link(exe: &HSTRING, e: &Entry) -> Result<IShellLinkW> {
     // SAFETY: COM objects of the shell; all strings live through the calls.
     unsafe {
@@ -208,6 +224,7 @@ fn link(exe: &HSTRING, e: &Entry) -> Result<IShellLinkW> {
     }
 }
 
+#[cfg(windows)]
 fn write(menu: &Menu) -> Result<()> {
     let exe = std::env::current_exe().map_err(|_| windows::core::Error::empty())?;
     let exe = HSTRING::from(exe.as_path());
@@ -253,6 +270,27 @@ fn write(menu: &Menu) -> Result<()> {
         list.CommitList()
     }
 }
+
+/// There is no menu to write without a taskbar.
+#[cfg(not(windows))]
+#[derive(Default)]
+pub struct Writer {
+    shown: Option<Menu>,
+}
+
+#[cfg(not(windows))]
+impl Writer {
+    pub fn is_new(&self) -> bool {
+        self.shown.is_none()
+    }
+
+    pub fn show(&mut self, menu: Menu) {
+        self.shown = Some(menu);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn forget() {}
 
 #[cfg(test)]
 mod tests {
@@ -308,6 +346,7 @@ mod tests {
     }
 
     /// Writes the menu of the test program and removes it again.
+    #[cfg(windows)]
     #[test]
     fn windows_takes_the_menu() {
         // SAFETY: this thread belongs to the test.

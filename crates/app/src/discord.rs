@@ -12,7 +12,11 @@ use eframe::egui::Context;
 use gstream_api::Client;
 use gstream_api::models::{Item, MediaSource};
 use serde_json::{Value, json};
+/// Discord is reached through a named pipe of Windows. Elsewhere the type only has to fit.
+#[cfg(not(windows))]
+use tokio::io::DuplexStream as NamedPipeClient;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
+#[cfg(windows)]
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
@@ -209,9 +213,20 @@ impl Drop for Io {
     }
 }
 
+/// Several Discords can run at once, each with its own number.
+#[cfg(windows)]
+fn open(pipe: &str) -> Option<NamedPipeClient> {
+    (0..10).find_map(|i| ClientOptions::new().open(format!("{pipe}{i}")).ok())
+}
+
+/// Android's Discord has no way in for other apps.
+#[cfg(not(windows))]
+fn open(_pipe: &str) -> Option<NamedPipeClient> {
+    None
+}
+
 async fn connect(pipe: &str, app: &str) -> Result<Io, Fail> {
-    // Several Discords can run at once, each with its own number.
-    let open = (0..10).find_map(|i| ClientOptions::new().open(format!("{pipe}{i}")).ok());
+    let open = open(pipe);
     let (rd, mut out) = tokio::io::split(open.ok_or(Fail::Missing)?);
     let (tx, mut frames) = mpsc::channel(8);
     let reader = tokio::spawn(read(rd, tx));
@@ -517,7 +532,7 @@ impl Asked {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};

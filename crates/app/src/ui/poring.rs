@@ -147,7 +147,7 @@ fn bubbles(p: &Painter, from: Pos2, scale: f32, t: f32, opacity: f32) {
         let age = (t * 0.42 + n as f32 / 3.0).fract();
         // Not in every round.
         let round = (t * 0.42 + n as f32 / 3.0) as u32;
-        if (round + n) % 3 == 0 {
+        if (round + n).is_multiple_of(3) {
             continue;
         }
         let sway = (age * 7.0 + n as f32 * 2.0).sin() * 3.0;

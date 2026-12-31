@@ -367,6 +367,7 @@ fn search(typed: &str, current: usize) -> Vec<(Section, Vec<usize>)> {
         return Vec::new();
     }
     let mut found: Vec<(u32, usize)> = (ENTRIES.iter().enumerate())
+        .filter(|(_, e)| e.section.available())
         .filter_map(|(i, e)| {
             let texts = texts(e, current);
             // Whoever types a subject is served best with everything about it.

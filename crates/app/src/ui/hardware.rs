@@ -46,24 +46,33 @@ impl Optimizer {
             .inner_margin(egui::Margin::same(20))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.set_min_height(42.0);
-                    let busy = self.check.is_pending();
-                    let label = if busy { tr("Checking…") } else { tr("Detect & Optimize") };
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if busy_pill(ui, icon::MAGIC_WAND, label, true, busy).clicked() {
-                            self.start(rt);
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 3.0;
-                                w::wrapped(ui, tr("Performance profile"), semibold(16.0), theme::text());
-                                let text = tr("Checks your graphics card, decoders and screen, then picks the settings that fit.");
-                                w::wrapped(ui, text, regular(12.5), theme::muted());
-                            });
+                let busy = self.check.is_pending();
+                let label = if busy { tr("Checking…") } else { tr("Detect & Optimize") };
+                let about = |ui: &mut Ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        w::wrapped(ui, tr("Performance profile"), semibold(16.0), theme::text());
+                        let text = tr("Checks your graphics card, decoders and screen, then picks the settings that fit.");
+                        w::wrapped(ui, text, regular(12.5), theme::muted());
+                    });
+                };
+                // Side by side where there is room, the button below on a phone.
+                if ui.available_width() < 440.0 {
+                    about(ui);
+                    if busy_pill(ui, icon::MAGIC_WAND, label, true, busy).clicked() {
+                        self.start(rt);
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(42.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if busy_pill(ui, icon::MAGIC_WAND, label, true, busy).clicked() {
+                                self.start(rt);
+                            }
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), about);
                         });
                     });
-                });
+                }
                 ui.add_space(6.0);
                 profiles(ui, cfg);
                 if let Some((hw, plan)) = &self.found {
@@ -189,10 +198,12 @@ fn report(ui: &mut Ui, hw: &Hardware, plan: &Plan) {
             ),
         ));
     }
-    facts.push((
-        tr("Renderer"),
-        tr("Direct3D 12 interface, Direct3D 11 video").into(),
-    ));
+    if !cfg!(target_os = "android") {
+        facts.push((
+            tr("Renderer"),
+            tr("Direct3D 12 interface, Direct3D 11 video").into(),
+        ));
+    }
     ui.spacing_mut().item_spacing.y = 6.0;
     for (name, value) in facts {
         ui.horizontal_top(|ui| {

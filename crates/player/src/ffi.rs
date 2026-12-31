@@ -53,11 +53,13 @@ macro_rules! api {
         /// Function table. The library stays loaded for as long as the table lives.
         pub struct Api {
             $(pub $name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)*
-            _lib: libloading::Library,
+            /// Where the render API is looked up too.
+            #[cfg_attr(windows, allow(dead_code))]
+            lib: libloading::Library,
         }
         impl Api {
             pub fn load() -> Result<Self, String> {
-                let mut last = String::from("libmpv-2.dll not found");
+                let mut last = String::from("libmpv not found");
                 for path in candidates() {
                     // SAFETY: loading libmpv runs no code with preconditions, and the signatures
                     // below match mpv/client.h (client API 2.x).
@@ -68,7 +70,7 @@ macro_rules! api {
                                     $($name: *lib
                                         .get(concat!(stringify!($name), "\0").as_bytes())
                                         .map_err(|e| e.to_string())?,)*
-                                    _lib: lib,
+                                    lib,
                                 });
                             }
                             Err(e) => last = format!("{}: {e}", path.display()),
@@ -99,8 +101,21 @@ api! {
     mpv_wakeup: fn(Ctx);
 }
 
+#[cfg(target_os = "android")]
+fn candidates() -> Vec<PathBuf> {
+    // By name: Android's linker only looks among the app's own libraries for it.
+    vec![PathBuf::from("libmpv.so")]
+}
+
+/// The system's own, for the preview and the tests on Linux.
+#[cfg(not(any(windows, target_os = "android")))]
+fn candidates() -> Vec<PathBuf> {
+    vec![PathBuf::from("libmpv.so.2")]
+}
+
 /// Next to the executable, or `vendor/` of a source checkout in debug builds. Absolute paths only,
 /// so that the Windows DLL search order can't pick up a planted library.
+#[cfg(windows)]
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(exe) = std::env::current_exe()
@@ -114,4 +129,36 @@ fn candidates() -> Vec<PathBuf> {
         "/../../vendor/libmpv-2.dll"
     )));
     out
+}
+
+/// The functions of mpv/render.h that draw into a GL context.
+#[cfg(not(windows))]
+#[derive(Clone, Copy)]
+pub struct RenderApi {
+    pub create: unsafe extern "C" fn(*mut *mut c_void, Ctx, *mut c_void) -> c_int,
+    pub set_update_callback:
+        unsafe extern "C" fn(*mut c_void, Option<unsafe extern "C" fn(*mut c_void)>, *mut c_void),
+    pub render: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
+    pub free: unsafe extern "C" fn(*mut c_void),
+}
+
+#[cfg(not(windows))]
+impl Api {
+    pub fn render_api(&self) -> Result<RenderApi, String> {
+        // SAFETY: the signatures match mpv/render.h (client API 2.x); the pointers are used no
+        // longer than `self`, which keeps the library loaded.
+        unsafe {
+            macro_rules! get {
+                ($name:literal) => {
+                    *self.lib.get($name).map_err(|e| e.to_string())?
+                };
+            }
+            Ok(RenderApi {
+                create: get!(b"mpv_render_context_create\0"),
+                set_update_callback: get!(b"mpv_render_context_set_update_callback\0"),
+                render: get!(b"mpv_render_context_render\0"),
+                free: get!(b"mpv_render_context_free\0"),
+            })
+        }
+    }
 }

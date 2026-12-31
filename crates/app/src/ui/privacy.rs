@@ -59,12 +59,14 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         };
         symbol::alone(ui, glyph, regular(24.0), color);
     });
-    switch(
-        ui,
-        tr("GitHub, for updates"),
-        tr("One request per start for the latest version number."),
-        &mut cx.cfg.check_updates,
-    );
+    if !cfg!(target_os = "android") {
+        switch(
+            ui,
+            tr("GitHub, for updates"),
+            tr("One request per start for the latest version number."),
+            &mut cx.cfg.check_updates,
+        );
+    }
     others(ui, cx);
     switch(
         ui,
@@ -93,20 +95,25 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
     );
 
     heading(ui, tr("What others can see"));
-    switch(
-        ui,
-        tr("Discord status"),
-        tr("Hands what is playing to the Discord app on this PC, which shows it on your profile."),
-        &mut cx.cfg.discord.enabled,
-    );
-    switch(
-        ui,
-        tr("Show titles in Windows"),
-        tr(
-            "Media keys work either way. Off hides what is playing from the lock screen and the volume overlay.",
-        ),
-        &mut cx.cfg.show_titles,
-    );
+    // Neither Discord nor a card of what plays is there on Android.
+    if !cfg!(target_os = "android") {
+        switch(
+            ui,
+            tr("Discord status"),
+            tr(
+                "Hands what is playing to the Discord app on this PC, which shows it on your profile.",
+            ),
+            &mut cx.cfg.discord.enabled,
+        );
+        switch(
+            ui,
+            tr("Show titles in Windows"),
+            tr(
+                "Media keys work either way. Off hides what is playing from the lock screen and the volume overlay.",
+            ),
+            &mut cx.cfg.show_titles,
+        );
+    }
     switch(
         ui,
         tr("Tell the server this PC's name"),
@@ -119,7 +126,12 @@ pub fn privacy(ui: &mut Ui, cx: &mut Cx) {
         tr("What your server lists instead, from the next start on. Empty uses the choice above."),
         |ui| {
             let name = &mut cx.cfg.device_name;
-            w::input(ui, "device-name", name, "Windows PC", false, 220.0);
+            let plain = if cfg!(target_os = "android") {
+                "Android"
+            } else {
+                "Windows PC"
+            };
+            w::input(ui, "device-name", name, plain, false, 220.0);
             if name.chars().count() > crate::config::DEVICE_NAME_LEN {
                 *name = name.chars().take(crate::config::DEVICE_NAME_LEN).collect();
             }

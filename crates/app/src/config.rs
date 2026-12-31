@@ -208,7 +208,8 @@ impl Default for Config {
             start_fullscreen: false,
             taskbar_progress: true,
             desktop: Default::default(),
-            check_updates: true,
+            // On Android the store that installed the app updates it.
+            check_updates: cfg!(not(target_os = "android")),
             prepare_updates: false,
             artwork_mb: 400,
             show_titles: true,
@@ -234,9 +235,11 @@ impl Default for Config {
 
 fn dir(var: &str) -> PathBuf {
     // Tests and development can use a separate profile.
-    std::env::var_os("GSTREAM_PROFILE")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os(var)?).join("GStream")))
+    let own = std::env::var_os("GSTREAM_PROFILE").map(PathBuf::from);
+    // Android has no variables for them, only the app's own folders.
+    #[cfg(not(windows))]
+    let own = own.or_else(|| crate::droid::dir(var));
+    own.or_else(|| Some(PathBuf::from(std::env::var_os(var)?).join("GStream")))
         .unwrap_or_else(|| std::env::temp_dir().join("GStream"))
 }
 
@@ -325,10 +328,12 @@ impl Config {
         if !own.is_empty() {
             return own.chars().take(DEVICE_NAME_LEN).collect();
         }
-        std::env::var("COMPUTERNAME")
-            .ok()
-            .filter(|_| self.share_device_name)
-            .unwrap_or_else(|| "Windows PC".into())
+        #[cfg(windows)]
+        let (name, plain) = (std::env::var("COMPUTERNAME").ok(), "Windows PC");
+        #[cfg(not(windows))]
+        let (name, plain) = (Some(crate::droid::device().model), "Android");
+        name.filter(|_| self.share_device_name)
+            .unwrap_or_else(|| plain.into())
     }
 
     pub fn device(&self) -> DeviceInfo {
@@ -459,7 +464,12 @@ mod tests {
     #[test]
     fn a_new_installation_keeps_the_pc_name_to_itself() {
         let mut cfg = Config::default();
-        assert_eq!(cfg.device().name, "Windows PC");
+        let plain = if cfg!(windows) {
+            "Windows PC"
+        } else {
+            "Android"
+        };
+        assert_eq!(cfg.device().name, plain);
         cfg.device_name = "  Living room  ".into();
         assert_eq!(cfg.device().name, "Living room");
         cfg.device_name = "x".repeat(100);

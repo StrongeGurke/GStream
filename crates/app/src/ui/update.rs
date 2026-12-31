@@ -275,11 +275,12 @@ fn card(ui: &mut Ui, cx: &mut Cx) {
                     cx.updates.prepare(cx.rt);
                 }
             }
-            (true, _) if blocked == Some(Obstacle::ReadOnly) => {
-                if pill(ui, icon::GITHUB_LOGO, "GitHub", true).clicked() {
-                    let url = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
-                    cx.act(Action::OpenUrl(url.into()));
-                }
+            (true, _)
+                if blocked == Some(Obstacle::ReadOnly)
+                    && pill(ui, icon::GITHUB_LOGO, "GitHub", true).clicked() =>
+            {
+                let url = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
+                cx.act(Action::OpenUrl(url.into()));
             }
             _ => {}
         }
