@@ -17,4 +17,4 @@ pub use player::{
     EndReason, Event, Fault, LoadRequest, Player, PlayerError, State, Support, Track, TrackKind,
 };
 #[cfg(target_os = "android")]
-pub use player::{set_ca_file, set_java_vm, set_surface};
+pub use player::{pause_all, set_ca_file, set_java_vm, set_surface, set_surface_size};

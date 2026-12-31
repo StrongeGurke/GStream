@@ -3,31 +3,8 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-use eframe::egui_wgpu::RenderState;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-
-use crate::cx::Gpu;
-
-/// Graphics cards, without software renderers and duplicates.
-pub fn gpus(rs: &RenderState) -> Vec<Gpu> {
-    let active = rs.adapter.get_info();
-    let mut out: Vec<Gpu> = Vec::new();
-    for a in std::iter::once(&rs.adapter).chain(&rs.available_adapters) {
-        let i = a.get_info();
-        let kind = format!("{:?}", i.device_type);
-        if kind == "Cpu" || out.iter().any(|g| g.name == i.name) {
-            continue;
-        }
-        out.push(Gpu {
-            active: i.name == active.name,
-            vendor: i.vendor,
-            discrete: kind == "DiscreteGpu",
-            name: i.name,
-        });
-    }
-    out
-}
 
 /// Black title bar and border, so the window reads as one AMOLED surface.
 pub fn black_frame(hwnd: *mut c_void) {
@@ -219,7 +196,7 @@ fn rename_installed(key: &str, home: &std::path::Path, version: &str) {
 }
 
 /// For diagnostics, like `Windows 11 Pro, build 26100`.
-pub fn windows_version() -> String {
+pub fn os_version() -> String {
     const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     let get = |name| registry_string(HKEY_LOCAL_MACHINE, KEY, name).unwrap_or_default();
     let build = get("CurrentBuild");

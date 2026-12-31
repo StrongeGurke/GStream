@@ -5,6 +5,8 @@ use std::ffi::c_void;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+#[cfg(not(windows))]
+use crate::souvlaki;
 use eframe::egui::{
     self, Area, Color32, Id, Key, Modifiers, Order, PointerButton, Rect, Shape, Ui,
     ViewportCommand, WindowLevel, pos2, vec2,
@@ -154,7 +156,7 @@ impl App {
         let gpus = cc
             .wgpu_render_state
             .as_ref()
-            .map(system::gpus)
+            .map(crate::cx::gpus)
             .unwrap_or_default();
         for g in &gpus {
             log::info!(
@@ -491,9 +493,20 @@ impl App {
             self.leave_pip(ctx);
         }
         self.auto_fullscreen &= on;
+        #[cfg(target_os = "android")]
+        crate::android::set_fullscreen(on);
         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(on));
     }
 
+    /// Android has its own picture in picture: the whole app shrinks, showing only the video.
+    #[cfg(target_os = "android")]
+    fn enter_pip(&mut self, _ctx: &egui::Context) {
+        if crate::android::enter_picture_in_picture() {
+            self.place = Place::Pip;
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn enter_pip(&mut self, ctx: &egui::Context) {
         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
         self.auto_fullscreen = false;
@@ -523,6 +536,9 @@ impl App {
 
     fn leave_pip(&mut self, ctx: &egui::Context) {
         self.place = Place::Full;
+        if cfg!(target_os = "android") {
+            return;
+        }
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(crate::MIN_SIZE.into()));
@@ -1571,6 +1587,8 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        #[cfg(target_os = "android")]
+        crate::android::input(ctx, input);
         self.pads
             .set_active(self.cfg.desktop.controller && input.focused, ctx);
         let acts = self.pads.take();
@@ -1606,6 +1624,10 @@ impl eframe::App for App {
         self.taskbar.update(self.cfg.taskbar_progress, &self.pb);
         self.guard(ctx);
         self.housekeeping(ctx);
+        #[cfg(target_os = "android")]
+        if crate::android::left_picture_in_picture() && self.place == Place::Pip {
+            self.place = Place::Full;
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {

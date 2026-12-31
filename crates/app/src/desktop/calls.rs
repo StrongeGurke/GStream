@@ -4,11 +4,18 @@
 //! The way between them is a named pipe that only the same user can write to. It takes a few fixed
 //! words and the id of a title, nothing else, and gives nothing back.
 
+#[cfg(windows)]
 use std::hash::{DefaultHasher, Hash, Hasher};
+#[cfg(windows)]
 use std::io::Write;
+#[cfg(windows)]
 use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(not(windows))]
+use std::sync::mpsc::{Receiver, channel};
 
+#[cfg(windows)]
 use tokio::io::AsyncReadExt;
+#[cfg(windows)]
 use tokio::net::windows::named_pipe::ServerOptions;
 
 use crate::task::Rt;
@@ -25,6 +32,7 @@ pub enum Call {
     Open(String),
 }
 
+#[cfg(windows)]
 /// Longer than any command.
 const LONGEST: usize = 64;
 
@@ -44,6 +52,7 @@ impl Call {
     }
 
     /// The argument for the command line, which is also what goes through the pipe.
+    #[cfg(any(windows, test))]
     pub fn argument(&self) -> String {
         match self {
             Self::Show => "--show".into(),
@@ -55,6 +64,7 @@ impl Call {
     }
 }
 
+#[cfg(windows)]
 /// One pipe per profile, so that test profiles and other users of this PC have their own.
 fn pipe() -> String {
     let mut h = DefaultHasher::new();
@@ -63,6 +73,7 @@ fn pipe() -> String {
     format!(r"\\.\pipe\gstream-{:016x}", h.finish())
 }
 
+#[cfg(windows)]
 /// Gives the command to a GStream that runs already. False if there is none.
 pub fn hand_over(call: &Call) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
@@ -75,6 +86,7 @@ pub fn hand_over(call: &Call) -> bool {
     to.write_all(call.argument().as_bytes()).is_ok()
 }
 
+#[cfg(windows)]
 /// Takes commands of processes started later, for as long as GStream runs.
 pub fn listen(rt: &Rt) -> Receiver<Call> {
     let (tx, rx) = channel();
@@ -88,6 +100,7 @@ pub fn listen(rt: &Rt) -> Receiver<Call> {
     rx
 }
 
+#[cfg(windows)]
 async fn serve(name: String, tx: Sender<Call>, wake: impl Fn()) -> std::io::Result<()> {
     let options = |first| {
         let mut o = ServerOptions::new();
@@ -125,6 +138,17 @@ async fn serve(name: String, tx: Sender<Call>, wake: impl Fn()) -> std::io::Resu
     }
 }
 
+/// There is only ever one window elsewhere.
+#[cfg(not(windows))]
+pub fn hand_over(_call: &Call) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn listen(_rt: &Rt) -> Receiver<Call> {
+    channel().1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +179,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn commands_reach_the_running_one_and_noise_doesnt() {
         let rt = Rt::new(eframe::egui::Context::default()).unwrap();

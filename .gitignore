@@ -11,3 +11,9 @@
 # The downloads the packs are made from
 /poring
 /PACK.zip
+
+# Android: what the builds leave behind
+/android/.gradle
+/android/build
+/android/app/build
+/android/app/src/main/jniLibs

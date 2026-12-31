@@ -1,17 +1,23 @@
 //! Finds out what this PC can really do and derives matching settings. Only runs on request.
 
-use crate::i18n::{tr, tr_with};
+use crate::i18n::{mark, tr, tr_with};
 use gstream_player::{HwDecoder, Quality, Upscaler};
+#[cfg(windows)]
 use windows::Win32::Foundation::HMODULE;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::*;
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_P010,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1, IDXGIDevice,
     IDXGIFactory1, IDXGIOutput6,
 };
+#[cfg(windows)]
 use windows::core::{GUID, Interface};
 
 use crate::config::Config;
@@ -144,10 +150,12 @@ impl Hardware {
         };
         let decoder = match gpu {
             Some(g) if !g.codecs.is_empty() => {
-                reasons.push(tr_with(
-                    "Hardware decoding through D3D11VA for {list}.",
-                    &[("list", &(list(&g.codecs)))],
-                ));
+                let how = if cfg!(target_os = "android") {
+                    mark("Hardware decoding through MediaCodec for {list}.")
+                } else {
+                    mark("Hardware decoding through D3D11VA for {list}.")
+                };
+                reasons.push(tr_with(how, &[("list", &(list(&g.codecs)))]));
                 HwDecoder::Auto
             }
             _ => {
@@ -222,6 +230,7 @@ pub fn recent() -> Hardware {
     }
 }
 
+#[cfg(windows)]
 /// Takes a few hundred milliseconds, never call it on the UI thread.
 pub fn detect() -> Hardware {
     let (cpu, threads, memory_gb, on_battery) = crate::system::machine();
@@ -249,6 +258,7 @@ pub fn detect() -> Hardware {
     hw
 }
 
+#[cfg(windows)]
 fn inspect(adapter: &IDXGIAdapter1) -> Option<(Adapter, Vec<Screen>)> {
     // SAFETY: valid interface, the description is returned by value.
     let desc = unsafe { adapter.GetDesc1() }.ok()?;
@@ -296,6 +306,7 @@ fn inspect(adapter: &IDXGIAdapter1) -> Option<(Adapter, Vec<Screen>)> {
     ))
 }
 
+#[cfg(windows)]
 /// Asks the driver for a decoder per format instead of trusting model names.
 fn codecs(adapter: &IDXGIAdapter1) -> windows::core::Result<Vec<Codec>> {
     let mut device: Option<ID3D11Device> = None;
@@ -363,6 +374,29 @@ fn codecs(adapter: &IDXGIAdapter1) -> windows::core::Result<Vec<Codec>> {
     .collect())
 }
 
+/// Android has one GPU, and `MediaCodecList` says what it decodes.
+#[cfg(not(windows))]
+pub fn detect() -> Hardware {
+    let (cpu, threads, memory_gb, on_battery) = crate::system::machine();
+    let codecs: Vec<Codec> = crate::droid::codecs()
+        .into_iter()
+        .map(|(name, uhd)| Codec { name, uhd })
+        .collect();
+    Hardware {
+        cpu,
+        threads,
+        memory_gb,
+        on_battery,
+        gpus: vec![Adapter {
+            name: crate::droid::device().model,
+            has_screen: true,
+            codecs,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,7 +458,9 @@ mod tests {
             let plan = pc(vec![card]).plan();
             assert_eq!((plan.decoder, plan.profile), (HwDecoder::Auto, profile));
         }
-        assert!(HwDecoder::Auto.mpv().starts_with("d3d11va,"));
+        if cfg!(windows) {
+            assert!(HwDecoder::Auto.mpv().starts_with("d3d11va,"));
+        }
         // A laptop's screen usually hangs on the integrated chip: stay there, no copying.
         amd.has_screen = false;
         assert_eq!(pc(vec![intel, amd]).plan().adapter, "");
@@ -451,6 +487,7 @@ mod tests {
         assert_eq!(Profile::current(&cfg), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn detection_never_fails() {
         // Build machines may have no GPU at all.

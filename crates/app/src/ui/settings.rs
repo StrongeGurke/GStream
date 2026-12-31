@@ -93,6 +93,13 @@ impl Section {
     pub fn name(self) -> &'static str {
         tr(self.label())
     }
+
+    /// Android has no taskbar, controllers are keys there, Discord takes no status from other apps
+    /// and the store that installed GStream updates it.
+    pub fn available(self) -> bool {
+        !(cfg!(target_os = "android")
+            && matches!(self, Self::Desktop | Self::Discord | Self::Updates))
+    }
 }
 
 #[derive(Default)]
@@ -196,7 +203,11 @@ impl Settings {
         w::page(ui, "settings", |ui| {
             self.head(ui);
             let before = self.section;
-            let tabs = Section::ALL.map(|s| (s, s.name()));
+            let tabs: Vec<_> = Section::ALL
+                .into_iter()
+                .filter(|s| s.available())
+                .map(|s| (s, s.name()))
+                .collect();
             motion::tabs(ui, "settings", &mut self.section, &tabs);
             ui.set_max_width(ui.available_width().min(860.0));
             if self.section != before {
@@ -512,6 +523,11 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
     let nvidia = gpus.iter().any(|g| g.vendor == NVIDIA);
     // Offered elsewhere only to those who already have it set, e.g. after changing the card.
     decoders.retain(|(_, d)| nvidia || *d != HwDecoder::Nvdec || cfg.player.decoder == *d);
+    if cfg!(target_os = "android") {
+        // MediaCodec is the only way there, with or without a copy.
+        decoders
+            .retain(|(_, d)| matches!(d, HwDecoder::Auto | HwDecoder::Copy | HwDecoder::Software));
+    }
     select(
         ui,
         tr("Hardware decoding"),
@@ -751,12 +767,16 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
             }
         });
     });
-    switch(
-        ui,
-        tr("Exclusive mode"),
-        tr("Bypasses the Windows mixer for bit-perfect sound. Other apps are silent meanwhile."),
-        &mut p.exclusive,
-    );
+    if !cfg!(target_os = "android") {
+        switch(
+            ui,
+            tr("Exclusive mode"),
+            tr(
+                "Bypasses the Windows mixer for bit-perfect sound. Other apps are silent meanwhile.",
+            ),
+            &mut p.exclusive,
+        );
+    }
     if let Some(c) = preference(
         ui,
         &cx.me.configuration,

@@ -101,9 +101,80 @@ pub fn in_language(n: usize, text: &str) -> &str {
     }
 }
 
+/// Where a text speaks of Windows, and Android needs other words.
+const ON_ANDROID: [(&str, &str); 14] = [
+    (
+        mark(
+            "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.",
+        ),
+        mark(
+            "Automatic uses MediaCodec, the video hardware of the device, and falls back to the CPU for formats it can't decode.",
+        ),
+    ),
+    (mark("Same as Windows"), mark("Same as Android")),
+    (mark("Windows default"), mark("System default")),
+    (
+        mark("Your Jellyfin library, as it should feel on Windows."),
+        mark("Your Jellyfin library, as it should feel on Android."),
+    ),
+    (
+        mark("Show titles in Windows"),
+        mark("Show titles in Android"),
+    ),
+    (
+        mark("Your server lists devices by name. Off shows “Windows PC” from the next start on."),
+        mark("Your server lists devices by name. Off shows “Android” from the next start on."),
+    ),
+    (
+        mark("Windows didn't keep the sign-in."),
+        mark("Android didn't keep the sign-in."),
+    ),
+    (
+        mark("Stored in the Windows Credential Manager for this address."),
+        mark("Stored encrypted with the Android Keystore for this address."),
+    ),
+    (
+        mark("Only if the service needs one. Stored in the Windows Credential Manager."),
+        mark("Only if the service needs one. Stored encrypted with the Android Keystore."),
+    ),
+    (
+        mark("Windows offers no working audio output."),
+        mark("Android offers no working audio output."),
+    ),
+    (
+        mark("Sound now goes through the standard Windows output."),
+        mark("Sound now goes through the standard Android output."),
+    ),
+    (
+        mark(
+            "Uses HDR on displays that have it switched on in Windows. Otherwise HDR is tone mapped.",
+        ),
+        mark("Uses HDR on displays that can show it. Otherwise HDR is tone mapped."),
+    ),
+    (
+        mark("Tell the server this PC's name"),
+        mark("Tell the server this device's name"),
+    ),
+    (
+        mark("GStream closes and Windows finishes the removal."),
+        mark("GStream closes and Android finishes the removal."),
+    ),
+];
+
+fn worded(text: &str) -> &str {
+    if cfg!(target_os = "android") {
+        ON_ANDROID
+            .iter()
+            .find(|(windows, _)| *windows == text)
+            .map_or(text, |(_, android)| android)
+    } else {
+        text
+    }
+}
+
 /// The text in the current language, or unchanged when it isn't one of ours.
 pub fn tr(text: &str) -> &str {
-    in_language(current(), text)
+    in_language(current(), worded(text))
 }
 
 /// Like `tr`, with every `{name}` replaced.

@@ -235,3 +235,23 @@ impl Cx<'_> {
         self.data.get(&item.id).unwrap_or(&item.user_data).clone()
     }
 }
+
+/// Graphics cards, without software renderers and duplicates.
+pub fn gpus(rs: &eframe::egui_wgpu::RenderState) -> Vec<Gpu> {
+    let active = rs.adapter.get_info();
+    let mut out: Vec<Gpu> = Vec::new();
+    for a in std::iter::once(&rs.adapter).chain(&rs.available_adapters) {
+        let i = a.get_info();
+        let kind = format!("{:?}", i.device_type);
+        if kind == "Cpu" || out.iter().any(|g| g.name == i.name) {
+            continue;
+        }
+        out.push(Gpu {
+            active: i.name == active.name,
+            vendor: i.vendor,
+            discrete: kind == "DiscreteGpu",
+            name: i.name,
+        });
+    }
+    out
+}

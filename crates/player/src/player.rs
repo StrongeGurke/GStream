@@ -478,9 +478,7 @@ impl Player {
         }
 
         #[cfg(target_os = "android")]
-        if wid.is_some() {
-            android::follow_surface(&shared);
-        }
+        android::register(&shared, wid.is_some());
 
         let (tx, events) = channel();
         std::thread::Builder::new()
@@ -1052,7 +1050,7 @@ use android::platform_options;
 #[cfg(target_os = "android")]
 pub(crate) use android::surface;
 #[cfg(target_os = "android")]
-pub use android::{set_ca_file, set_java_vm, set_surface};
+pub use android::{pause_all, set_ca_file, set_java_vm, set_surface, set_surface_size};
 
 /// Only tests run here, with whatever the system's libmpv picks.
 #[cfg(not(any(windows, target_os = "android")))]
@@ -1063,38 +1061,45 @@ fn platform_options() -> Vec<(&'static str, String)> {
 #[cfg(target_os = "android")]
 mod android {
     use std::ffi::{c_int, c_void};
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
     use super::{Shared, cstr};
 
     static SURFACE: AtomicIsize = AtomicIsize::new(0);
-    /// Players that show video, to tell them when the surface comes and goes.
-    static VIDEO: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+    static SIZE: AtomicU64 = AtomicU64::new(0);
+    /// All players, with whether they show video: those are told when the surface comes and goes.
+    static PLAYERS: Mutex<Vec<(Weak<Shared>, bool)>> = Mutex::new(Vec::new());
     static CA_FILE: OnceLock<String> = OnceLock::new();
 
-    fn video() -> MutexGuard<'static, Vec<Weak<Shared>>> {
-        VIDEO.lock().unwrap_or_else(|e| e.into_inner())
+    fn players() -> MutexGuard<'static, Vec<(Weak<Shared>, bool)>> {
+        PLAYERS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn running(video_only: bool) -> Vec<Arc<Shared>> {
+        players()
+            .iter()
+            .filter(|(_, video)| *video || !video_only)
+            .filter_map(|(p, _)| p.upgrade())
+            .filter(|p| !p.quit.load(Ordering::Acquire))
+            .collect()
     }
 
     pub(crate) fn surface() -> isize {
         SURFACE.load(Ordering::Acquire)
     }
 
-    pub(super) fn follow_surface(shared: &Arc<Shared>) {
-        let mut all = video();
-        all.retain(|p| p.strong_count() > 0);
-        all.push(Arc::downgrade(shared));
+    pub(super) fn register(shared: &Arc<Shared>, video: bool) {
+        let mut all = players();
+        all.retain(|(p, _)| p.strong_count() > 0);
+        all.push((Arc::downgrade(shared), video));
     }
 
     /// `surface` is a global JNI reference to an `android.view.Surface`, or 0 when it goes away.
     /// Returns only after the engine let go of the old one.
     pub fn set_surface(surface: isize) {
         SURFACE.store(surface, Ordering::Release);
-        for p in video().iter().filter_map(Weak::upgrade) {
-            if p.quit.load(Ordering::Acquire) {
-                continue;
-            }
+        for p in running(true) {
             if surface == 0 {
                 p.set_now("vo", "null");
                 p.set_now("wid", "0");
@@ -1102,6 +1107,24 @@ mod android {
                 p.set_now("wid", &surface.to_string());
                 p.set_now("vo", "gpu");
             }
+        }
+    }
+
+    /// The engine can't ask the surface for its size by itself.
+    pub fn set_surface_size(width: i32, height: i32) {
+        SIZE.store(
+            (u64::from(width.max(0) as u32) << 32) | u64::from(height.max(0) as u32),
+            Ordering::Release,
+        );
+        for p in running(true) {
+            p.set_now("android-surface-size", &format!("{width}x{height}"));
+        }
+    }
+
+    /// When the app leaves the screen.
+    pub fn pause_all() {
+        for p in running(false) {
+            p.set_now("pause", "yes");
         }
     }
 
@@ -1144,6 +1167,13 @@ mod android {
         ]
         .map(|(k, v)| (k, v.to_owned()))
         .into();
+        let size = SIZE.load(Ordering::Acquire);
+        if size != 0 {
+            out.push((
+                "android-surface-size",
+                format!("{}x{}", size >> 32, size & 0xFFFF_FFFF),
+            ));
+        }
         if let Some(path) = CA_FILE.get() {
             out.push(("tls-ca-file", path.clone()));
         }

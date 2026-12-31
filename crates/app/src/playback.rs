@@ -1470,6 +1470,13 @@ pub fn shuffle<T>(items: &mut [T]) {
 }
 
 /// Stops the display from turning off during video.
+#[cfg(not(windows))]
+fn keep_awake(on: bool) {
+    crate::droid::keep_screen_on(on);
+}
+
+/// Stops the display from turning off during video.
+#[cfg(windows)]
 fn keep_awake(on: bool) {
     use windows_sys::Win32::System::Power::{
         ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,

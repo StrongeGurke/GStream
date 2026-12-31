@@ -8,9 +8,13 @@ use std::time::{Duration, Instant};
 use gstream_api::Client;
 use gstream_api::discover::{Availability, Title};
 use gstream_api::models::Item;
+#[cfg(windows)]
 use windows::Data::Xml::Dom::XmlDocument;
+#[cfg(windows)]
 use windows::Foundation::TypedEventHandler;
+#[cfg(windows)]
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+#[cfg(windows)]
 use windows::core::HSTRING;
 
 use super::calls::Call;
@@ -18,8 +22,10 @@ use crate::config::Config;
 use crate::i18n::{tr, tr_count, tr_with};
 use crate::task::{Load, Rt};
 
+#[cfg(windows)]
 /// The name Windows files the notifications under.
 const APP: &str = "StrongeGurke.GStream";
+#[cfg(windows)]
 const KEY: &str = r"Software\Classes\AppUserModelId\StrongeGurke.GStream";
 
 /// Seerr is asked this often while something is on its way. Requests take hours, not minutes.
@@ -28,6 +34,7 @@ const REQUESTS: Duration = Duration::from_secs(15 * 60);
 const SCAN: Duration = Duration::from_secs(120);
 const LIBRARY: Duration = Duration::from_secs(30 * 60);
 
+#[cfg(windows)]
 fn escape(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars().filter(|c| !c.is_control()).take(200) {
@@ -43,6 +50,7 @@ fn escape(text: &str) -> String {
     out
 }
 
+#[cfg(windows)]
 fn xml(title: &str, body: &str) -> String {
     format!(
         "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><audio silent=\"true\"/></toast>",
@@ -51,6 +59,7 @@ fn xml(title: &str, body: &str) -> String {
     )
 }
 
+#[cfg(windows)]
 /// Tells Windows the name and symbol, which it needs before it shows anything. Written when
 /// somebody switches notifications on.
 fn register() -> bool {
@@ -83,6 +92,7 @@ fn register() -> bool {
     })
 }
 
+#[cfg(windows)]
 /// Takes the entry in the registry and everything in the notification center away.
 pub fn forget() {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
@@ -264,6 +274,15 @@ impl Toasts {
         )
     }
 
+    /// Android stops the app's loop as soon as it isn't in front, so there is nothing to tell
+    /// from here. See docs/ANDROID.md.
+    #[cfg(not(windows))]
+    fn show(&mut self, _rt: &Rt, _title: &str, _body: &str, _click: Call) -> bool {
+        let _ = (&self.tx, self.registered);
+        false
+    }
+
+    #[cfg(windows)]
     fn show(&mut self, rt: &Rt, title: &str, body: &str, click: Call) -> bool {
         if !self.registered {
             self.registered = register();
@@ -290,10 +309,14 @@ impl Toasts {
     }
 }
 
+#[cfg(not(windows))]
+pub fn forget() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn titles_cant_change_the_notification() {
         let x = xml("<b>\"A\" & 'B'</b>", "line\nbreak\u{0}</text><action/>");

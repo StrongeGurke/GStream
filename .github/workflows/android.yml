@@ -1,0 +1,61 @@
+name: Android
+# Beside ci.yml, which stays the check of the Windows build and of the formatting.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # For branches without a pull request.
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  NDK_VERSION: "28.2.13676358"
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update \
+            --target aarch64-linux-android --target x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq meson ninja-build nasm python3-jinja2
+          cargo install cargo-ndk --version 4.1.2 --locked
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      # Takes a quarter of an hour and only changes with the script, which pins the sources.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: mpv
+        with:
+          path: vendor/android
+          key: mpv-android-${{ env.NDK_VERSION }}-${{ hashFiles('scripts/build-mpv-android.sh') }}
+      - if: steps.mpv.outputs.cache-hit != 'true'
+        run: ./scripts/build-mpv-android.sh arm64-v8a x86_64
+      - name: Clippy for Android
+        run: cargo ndk -t arm64-v8a -P 26 clippy -p gstream --lib -p gstream-player --locked -- -D warnings
+      # The app's own tests run on the machine itself: the logic is the same everywhere.
+      - name: Tests
+        run: |
+          sudo apt-get install -y -qq libssl-dev libxkbcommon-x11-0
+          cargo test --workspace --locked
+      - name: Build the APK
+        run: ./scripts/build-android.sh debug arm64-v8a x86_64
+      # Signed with a debug key: for testing, not for passing on.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gstream-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

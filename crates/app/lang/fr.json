@@ -1758,5 +1758,20 @@
  "This episode isn't released yet.": "Cet épisode n'est pas encore sorti.",
  "Still watching? Press play to go on.": "Toujours là ? Appuyez sur lecture pour continuer.",
  "Ask whether you are still watching": "Demander si vous regardez toujours",
- "After three episodes without any input, the next one starts paused.": "Après trois épisodes sans aucune action, le suivant démarre en pause."
+ "After three episodes without any input, the next one starts paused.": "Après trois épisodes sans aucune action, le suivant démarre en pause.",
+ "Same as Android": "Comme Android",
+ "Your Jellyfin library, as it should feel on Android.": "Votre bibliothèque Jellyfin, comme elle devrait être sur Android.",
+ "Show titles in Android": "Afficher les titres dans Android",
+ "Your server lists devices by name. Off shows “Android” from the next start on.": "Votre serveur liste les appareils par leur nom. Désactivé, « Android » s’affiche dès le prochain démarrage.",
+ "Android didn't keep the sign-in.": "Android n’a pas conservé la connexion.",
+ "Stored encrypted with the Android Keystore for this address.": "Enregistré pour cette adresse, chiffré avec l’Android Keystore.",
+ "Only if the service needs one. Stored encrypted with the Android Keystore.": "Seulement si le service en exige une. Enregistrée chiffrée avec l’Android Keystore.",
+ "Android offers no working audio output.": "Android n’offre aucune sortie audio fonctionnelle.",
+ "Sound now goes through the standard Android output.": "Le son passe maintenant par la sortie standard d’Android.",
+ "Uses HDR on displays that can show it. Otherwise HDR is tone mapped.": "Utilise le HDR sur les écrans capables de l’afficher. Sinon, le HDR est converti (tone mapping).",
+ "Tell the server this device's name": "Indiquer au serveur le nom de cet appareil",
+ "GStream closes and Android finishes the removal.": "GStream se ferme et Android termine la suppression.",
+ "Hardware decoding through MediaCodec for {list}.": "Décodage matériel via MediaCodec pour {list}.",
+ "Automatic uses MediaCodec, the video hardware of the device, and falls back to the CPU for formats it can't decode.": "Automatique utilise MediaCodec, le matériel vidéo de l’appareil, et passe au processeur pour les formats qu’il ne sait pas décoder.",
+ "This PDF is damaged or protected by a password.": "Ce PDF est endommagé ou protégé par un mot de passe."
 }

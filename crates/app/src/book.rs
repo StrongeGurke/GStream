@@ -6,7 +6,11 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[cfg(not(windows))]
+use crate::droid::PdfDocument;
+#[cfg(windows)]
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+#[cfg(windows)]
 use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
 use zip::ZipArchive;
 
@@ -152,7 +156,7 @@ impl Paged {
                 let doc = doc.clone();
                 Box::new(move || {
                     draw(&doc, n as u32, width)
-                        .inspect_err(|e| log::warn!("a page couldn't be drawn: {}", e.code()))
+                        .inspect_err(|e| log::warn!("a page couldn't be drawn: {}", why(e)))
                         .ok()
                 })
             }
@@ -193,6 +197,37 @@ fn rar(data: Vec<u8>) -> Result<Paged, String> {
     })
 }
 
+#[cfg(not(windows))]
+fn pdf(data: &[u8]) -> Result<Paged, String> {
+    let (doc, len, shape) = PdfDocument::open(data)
+        .ok_or_else(|| tr("This PDF is damaged or protected by a password.").to_owned())?;
+    if len == 0 {
+        return Err(tr("There are no pages in this file.").into());
+    }
+    Ok(Paged {
+        len,
+        shape: Some(shape),
+        source: Source::Pdf(doc),
+    })
+}
+
+#[cfg(windows)]
+fn why(e: &windows::core::Error) -> windows::core::HRESULT {
+    e.code()
+}
+
+#[cfg(not(windows))]
+fn why(e: &str) -> &str {
+    e
+}
+
+/// A page as PNG, in the given width.
+#[cfg(not(windows))]
+fn draw(doc: &PdfDocument, n: u32, width: u32) -> Result<Vec<u8>, String> {
+    doc.draw(n, width).ok_or_else(|| "page not drawn".into())
+}
+
+#[cfg(windows)]
 fn pdf(data: &[u8]) -> Result<Paged, String> {
     /// `ERROR_WRONG_PASSWORD`
     const LOCKED: i32 = 0x8007_052B_u32 as i32;
@@ -227,6 +262,7 @@ fn pdf(data: &[u8]) -> Result<Paged, String> {
 }
 
 /// A page as PNG, in the given width.
+#[cfg(windows)]
 fn draw(doc: &PdfDocument, n: u32, width: u32) -> windows::core::Result<Vec<u8>> {
     let page = doc.GetPage(n)?;
     let size = page.Size()?;
@@ -769,6 +805,7 @@ mod tests {
         assert!(Book::open(stored(&[("a.txt", b"-")])).is_err());
     }
 
+    #[cfg(windows)]
     fn document(pages: usize) -> Vec<u8> {
         let mut out = b"%PDF-1.4\n".to_vec();
         let mut at = Vec::new();
@@ -803,6 +840,7 @@ mod tests {
         out
     }
 
+    #[cfg(windows)]
     #[test]
     fn pdf_pages_are_drawn_in_the_wanted_size() {
         let Ok(Book::Paged(p)) = Book::open(document(3)) else {

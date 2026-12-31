@@ -1,0 +1,62 @@
+// Packs the native libraries, which scripts/build-android.sh builds before, and the activity.
+plugins {
+    id 'com.android.application'
+}
+
+// One version for both platforms: the one of the Cargo workspace.
+def cargo = file('../../Cargo.toml').text
+def versionText = (cargo =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)[0]
+def (major, minor, patch) = versionText[1..3].collect { it as int }
+
+android {
+    namespace 'app.gstream.android'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'app.gstream.android'
+        minSdk 26
+        targetSdk 36
+        versionCode major * 10000 + minor * 100 + patch
+        versionName "${major}.${minor}.${patch}"
+        if (project.hasProperty('abis')) {
+            ndk.abiFilters.addAll(project.property('abis').split(','))
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            // The app from Cargo, and libmpv from scripts/build-mpv-android.sh.
+            jniLibs.srcDirs = ['src/main/jniLibs', '../../vendor/android']
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Cargo and the mpv script strip them already.
+            keepDebugSymbols += '**/*.so'
+        }
+    }
+
+    // Keeps the APK free of blobs that only Google's tools read, which F-Droid asks for.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+}

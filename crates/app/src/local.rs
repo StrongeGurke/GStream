@@ -1,6 +1,7 @@
 //! What GStream keeps on this PC: measuring, clearing, reporting and removing it.
 
 use std::io::{self, Write};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -28,9 +29,11 @@ pub enum Copy {
     Unknown,
 }
 
+#[cfg(windows)]
 /// Everything the zip file contains. Nothing else is ever deleted from its folder.
 const FILES: &str = r#""%GS_DIR%\GStream.exe" "%GS_DIR%\libmpv-2.dll" "%GS_DIR%\LICENSE" "%GS_DIR%\THIRD_PARTY.md" "%GS_DIR%\licenses\*.txt""#;
 
+#[cfg(windows)]
 const NO_WINDOW: u32 = 0x0800_0000;
 
 impl Copy {
@@ -66,6 +69,9 @@ impl Copy {
                 }
                 c.current_dir(std::env::temp_dir()).spawn().map(drop)
             }
+            #[cfg(not(windows))]
+            Self::Portable(_) => Err(io::Error::other("only Windows has portable copies")),
+            #[cfg(windows)]
             Self::Portable(dir) => {
                 // A running program can't delete itself, so the command prompt does it. The
                 // folder travels as a variable, which keeps special characters harmless.
@@ -184,7 +190,7 @@ pub fn report(cfg: &Config, decoder: Option<&str>) -> String {
     let mut out = format!(
         "GStream {}\nWindows: {}\nCopy: {}\nAccounts: {}\nLast decoder: {}\n\nHardware\n{hw:#?}\n\nSettings\n{settings:#}\n\nLog\n",
         env!("CARGO_PKG_VERSION"),
-        crate::system::windows_version(),
+        crate::system::os_version(),
         match Copy::detect() {
             Copy::Installed(_) => "installed",
             Copy::Portable(_) => "portable",
@@ -295,6 +301,7 @@ fn save(what: &str, extension: &str, text: &str) -> io::Result<PathBuf> {
     let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
     let path = dir.join(format!("GStream-{what}-{stamp}.{extension}"));
     std::fs::File::create_new(&path)?.write_all(text.as_bytes())?;
+    #[cfg(windows)]
     let _ = Command::new("explorer.exe")
         .raw_arg(format!("/select,\"{}\"", path.display()))
         .spawn();

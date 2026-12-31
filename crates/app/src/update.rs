@@ -161,6 +161,10 @@ fn find_obstacle() -> Option<Obstacle> {
 
 impl Updater {
     pub fn check(&mut self, rt: &Rt, asked: bool) {
+        // On Android the store that installed the app updates it, F-Droid asks for that.
+        if cfg!(target_os = "android") {
+            return;
+        }
         self.asked |= asked;
         self.later &= !asked;
         if !self.list.is_pending() {
@@ -367,6 +371,10 @@ fn unpack(zip: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn hide(_dir: &Path) {}
+
+#[cfg(windows)]
 fn hide(dir: &Path) {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
@@ -478,6 +486,15 @@ fn start_helper(home: &Path) -> io::Result<Child> {
 }
 
 /// Only one at a time, and nobody deletes the files meanwhile. Windows releases it after a crash.
+#[cfg(not(windows))]
+fn hold(dir: &Path, name: &str) -> Option<fs::File> {
+    let mut o = fs::OpenOptions::new();
+    let o = o.write(true).create(true).truncate(false);
+    let file = o.open(dir.join(name)).ok()?;
+    file.try_lock().is_ok().then_some(file)
+}
+
+#[cfg(windows)]
 fn hold(dir: &Path, name: &str) -> Option<fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     let mut o = fs::OpenOptions::new();
