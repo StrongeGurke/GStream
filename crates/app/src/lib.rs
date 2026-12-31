@@ -177,7 +177,12 @@ fn run(
             };
             // Only Windows has windows to talk about.
             #[cfg(not(windows))]
-            let hwnd = std::ptr::null_mut();
+            let hwnd = {
+                if cc.gl.is_some() {
+                    gstream_player::host::enable();
+                }
+                std::ptr::null_mut()
+            };
             system::black_frame(hwnd);
             system::animate_window(hwnd, !cfg.reduce_motion);
             Ok(Box::new(app::App::new(cc, hwnd, cfg, updated, call)?))

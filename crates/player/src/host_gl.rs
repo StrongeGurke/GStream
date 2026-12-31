@@ -2,12 +2,21 @@
 //! [`crate::VideoOutput`]). This keeps the same shape for the code that manages playback.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static DRAWN: AtomicBool = AtomicBool::new(false);
+
+/// Says that the interface is drawn with OpenGL, so video can be drawn into it. Without it, as in
+/// tests, there is nowhere to show video, like a window that couldn't be made on Windows.
+pub fn enable() {
+    DRAWN.store(true, Ordering::Release);
+}
 
 pub struct HostWindow;
 
 impl HostWindow {
     pub fn new(_parent: *mut c_void) -> Option<Self> {
-        Some(Self)
+        DRAWN.load(Ordering::Acquire).then_some(Self)
     }
 
     /// Any value asks the player for a video output.
