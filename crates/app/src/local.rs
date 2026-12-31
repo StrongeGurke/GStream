@@ -1,8 +1,10 @@
 //! What GStream keeps on this PC: measuring, clearing, reporting and removing it.
 
 use std::io::{self, Write};
+#[cfg(not(target_os = "android"))]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 
 use crate::config::{self, Config};
@@ -28,9 +30,11 @@ pub enum Copy {
     Unknown,
 }
 
+#[cfg(not(target_os = "android"))]
 /// Everything the zip file contains. Nothing else is ever deleted from its folder.
 const FILES: &str = r#""%GS_DIR%\GStream.exe" "%GS_DIR%\libmpv-2.dll" "%GS_DIR%\LICENSE" "%GS_DIR%\THIRD_PARTY.md" "%GS_DIR%\licenses\*.txt""#;
 
+#[cfg(not(target_os = "android"))]
 const NO_WINDOW: u32 = 0x0800_0000;
 
 impl Copy {
@@ -52,6 +56,7 @@ impl Copy {
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     /// Starts the removal, which waits until this process has ended. With `purge`, settings,
     /// accounts and caches go too. If this fails, nothing has been touched.
     pub fn remove(&self, purge: bool) -> io::Result<()> {
@@ -85,6 +90,14 @@ impl Copy {
                 "This copy was neither installed nor unpacked from a release.",
             )),
         }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Copy {
+    /// Android removes apps itself; see the system's settings.
+    pub fn remove(&self, _purge: bool) -> io::Result<()> {
+        Err(io::Error::other("Android removes apps itself."))
     }
 }
 
@@ -295,9 +308,12 @@ fn save(what: &str, extension: &str, text: &str) -> io::Result<PathBuf> {
     let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
     let path = dir.join(format!("GStream-{what}-{stamp}.{extension}"));
     std::fs::File::create_new(&path)?.write_all(text.as_bytes())?;
+    #[cfg(not(target_os = "android"))]
     let _ = Command::new("explorer.exe")
         .raw_arg(format!("/select,\"{}\"", path.display()))
         .spawn();
+    #[cfg(target_os = "android")]
+    crate::android::bridge::tell("share", &path.display().to_string());
     Ok(path)
 }
 

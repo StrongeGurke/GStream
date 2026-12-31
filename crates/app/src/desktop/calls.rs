@@ -3,12 +3,20 @@
 //!
 //! The way between them is a named pipe that only the same user can write to. It takes a few fixed
 //! words and the id of a title, nothing else, and gives nothing back.
+// Nothing reaches the app from outside on Android.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
+#[cfg(not(target_os = "android"))]
 use std::hash::{DefaultHasher, Hash, Hasher};
+#[cfg(not(target_os = "android"))]
 use std::io::Write;
-use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(not(target_os = "android"))]
+use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, channel};
 
+#[cfg(not(target_os = "android"))]
 use tokio::io::AsyncReadExt;
+#[cfg(not(target_os = "android"))]
 use tokio::net::windows::named_pipe::ServerOptions;
 
 use crate::task::Rt;
@@ -55,6 +63,7 @@ impl Call {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// One pipe per profile, so that test profiles and other users of this PC have their own.
 fn pipe() -> String {
     let mut h = DefaultHasher::new();
@@ -63,6 +72,7 @@ fn pipe() -> String {
     format!(r"\\.\pipe\gstream-{:016x}", h.finish())
 }
 
+#[cfg(not(target_os = "android"))]
 /// Gives the command to a GStream that runs already. False if there is none.
 pub fn hand_over(call: &Call) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
@@ -75,6 +85,7 @@ pub fn hand_over(call: &Call) -> bool {
     to.write_all(call.argument().as_bytes()).is_ok()
 }
 
+#[cfg(not(target_os = "android"))]
 /// Takes commands of processes started later, for as long as GStream runs.
 pub fn listen(rt: &Rt) -> Receiver<Call> {
     let (tx, rx) = channel();
@@ -88,6 +99,7 @@ pub fn listen(rt: &Rt) -> Receiver<Call> {
     rx
 }
 
+#[cfg(not(target_os = "android"))]
 async fn serve(name: String, tx: Sender<Call>, wake: impl Fn()) -> std::io::Result<()> {
     let options = |first| {
         let mut o = ServerOptions::new();
@@ -125,6 +137,18 @@ async fn serve(name: String, tx: Sender<Call>, wake: impl Fn()) -> std::io::Resu
     }
 }
 
+/// There is only ever one activity, so there is nobody to hand anything to.
+#[cfg(target_os = "android")]
+pub fn hand_over(_call: &Call) -> bool {
+    false
+}
+
+#[cfg(target_os = "android")]
+pub fn listen(_rt: &Rt) -> Receiver<Call> {
+    channel().1
+}
+
+#[cfg(not(target_os = "android"))]
 #[cfg(test)]
 mod tests {
     use super::*;

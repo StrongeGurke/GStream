@@ -431,6 +431,10 @@ impl Player {
         ] {
             set(k, v);
         }
+        #[cfg(target_os = "android")]
+        for (k, v) in crate::android::options() {
+            set(k, &v);
+        }
         set("user-agent", user_agent);
         if !opts.adapter.is_empty() {
             set("d3d11-adapter", &opts.adapter);
@@ -695,7 +699,7 @@ impl Player {
         self.applied = next;
     }
 
-    fn command(&self, args: &[&str]) {
+    pub(crate) fn command(&self, args: &[&str]) {
         self.command_with(0, args);
     }
 

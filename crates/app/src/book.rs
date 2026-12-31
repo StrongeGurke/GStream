@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[cfg(not(target_os = "android"))]
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+#[cfg(not(target_os = "android"))]
 use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
 use zip::ZipArchive;
 
@@ -29,6 +31,12 @@ pub struct Paged {
 }
 
 type Rar = rar_reader::Archive<Cursor<Arc<[u8]>>>;
+
+#[cfg(target_os = "android")]
+#[path = "android/pdf.rs"]
+mod android_pdf;
+#[cfg(target_os = "android")]
+use android_pdf::{PdfDocument, draw, pdf};
 
 enum Source {
     Zip {
@@ -193,6 +201,7 @@ fn rar(data: Vec<u8>) -> Result<Paged, String> {
     })
 }
 
+#[cfg(not(target_os = "android"))]
 fn pdf(data: &[u8]) -> Result<Paged, String> {
     /// `ERROR_WRONG_PASSWORD`
     const LOCKED: i32 = 0x8007_052B_u32 as i32;
@@ -226,6 +235,7 @@ fn pdf(data: &[u8]) -> Result<Paged, String> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// A page as PNG, in the given width.
 fn draw(doc: &PdfDocument, n: u32, width: u32) -> windows::core::Result<Vec<u8>> {
     let page = doc.GetPage(n)?;

@@ -1,20 +1,29 @@
 //! The menu of the taskbar button ("Jump List"): titles to go on with, and a few commands. Entries
 //! start GStream with the id of a title. No address, name of a user or token is ever part of them.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::Sender;
+#[cfg(not(target_os = "android"))]
+use std::sync::mpsc::{Receiver, channel};
 
 use gstream_api::models::Item;
+#[cfg(not(target_os = "android"))]
 use windows::Win32::Foundation::PROPERTYKEY;
+#[cfg(not(target_os = "android"))]
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+#[cfg(not(target_os = "android"))]
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
 };
+#[cfg(not(target_os = "android"))]
 use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+#[cfg(not(target_os = "android"))]
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+#[cfg(not(target_os = "android"))]
 use windows::Win32::UI::Shell::{
     DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, ShellLink,
 };
+#[cfg(not(target_os = "android"))]
 use windows::core::{GUID, HSTRING, Interface, Result};
 
 use super::calls::Call;
@@ -123,6 +132,14 @@ impl Writer {
         if cfg!(debug_assertions) && std::env::var_os("GSTREAM_JUMP_LIST").is_none() {
             return;
         }
+        #[cfg(not(target_os = "android"))]
+        self.send(menu);
+        #[cfg(target_os = "android")]
+        let _ = (menu, &self.to);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn send(&mut self, menu: Menu) {
         let to = self.to.get_or_insert_with(|| {
             let (tx, rx) = channel();
             let _ = std::thread::Builder::new()
@@ -134,6 +151,7 @@ impl Writer {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn work(rx: &Receiver<Menu>) {
     // SAFETY: balanced with the call below, on this thread.
     unsafe {
@@ -152,6 +170,7 @@ fn work(rx: &Receiver<Menu>) {
     unsafe { CoUninitialize() };
 }
 
+#[cfg(not(target_os = "android"))]
 /// The shell reads the same file, and then nobody else may write it for a moment.
 fn patiently(work: impl Fn() -> Result<()>) -> Result<()> {
     let mut left = 5;
@@ -166,6 +185,7 @@ fn patiently(work: impl Fn() -> Result<()>) -> Result<()> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// Removes the menu right away, for the uninstaller and when everything is erased.
 pub fn forget() {
     let clean = std::thread::spawn(|| {
@@ -179,6 +199,7 @@ pub fn forget() {
     let _ = clean.join();
 }
 
+#[cfg(not(target_os = "android"))]
 fn delete() -> Result<()> {
     // SAFETY: a COM object of the shell; no name means the one of this program.
     unsafe {
@@ -188,12 +209,14 @@ fn delete() -> Result<()> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// `System.Title` of the property system.
 const TITLE: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9),
     pid: 2,
 };
 
+#[cfg(not(target_os = "android"))]
 fn link(exe: &HSTRING, e: &Entry) -> Result<IShellLinkW> {
     // SAFETY: COM objects of the shell; all strings live through the calls.
     unsafe {
@@ -208,6 +231,7 @@ fn link(exe: &HSTRING, e: &Entry) -> Result<IShellLinkW> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn write(menu: &Menu) -> Result<()> {
     let exe = std::env::current_exe().map_err(|_| windows::core::Error::empty())?;
     let exe = HSTRING::from(exe.as_path());
@@ -253,6 +277,9 @@ fn write(menu: &Menu) -> Result<()> {
         list.CommitList()
     }
 }
+
+#[cfg(target_os = "android")]
+pub fn forget() {}
 
 #[cfg(test)]
 mod tests {

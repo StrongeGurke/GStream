@@ -57,7 +57,7 @@ macro_rules! api {
         }
         impl Api {
             pub fn load() -> Result<Self, String> {
-                let mut last = String::from("libmpv-2.dll not found");
+                let mut last = String::from("libmpv not found");
                 for path in candidates() {
                     // SAFETY: loading libmpv runs no code with preconditions, and the signatures
                     // below match mpv/client.h (client API 2.x).
@@ -102,6 +102,10 @@ api! {
 /// Next to the executable, or `vendor/` of a source checkout in debug builds. Absolute paths only,
 /// so that the Windows DLL search order can't pick up a planted library.
 fn candidates() -> Vec<PathBuf> {
+    // By name, from the libraries of the APK: nothing else is searched there.
+    if cfg!(target_os = "android") {
+        return vec![PathBuf::from("libmpv.so")];
+    }
     let mut out = Vec::new();
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()

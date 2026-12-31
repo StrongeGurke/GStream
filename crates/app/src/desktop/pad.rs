@@ -4,15 +4,22 @@
 //! Windows tells when a controller comes or goes, but not when a button is pressed. So a thread
 //! reads the state, and only while a controller is there and GStream is in front. Otherwise it
 //! sleeps until one of that changes, and costs nothing.
+// Android forwards controllers as keys, so the reading of them stays unused there.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::Receiver;
+#[cfg(not(target_os = "android"))]
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "android"))]
 use windows::Foundation::EventHandler;
+#[cfg(not(target_os = "android"))]
 use windows::Gaming::Input::{
     GameControllerSwitchPosition as Switch, Gamepad, GamepadButtons, RawGameController,
 };
+#[cfg(not(target_os = "android"))]
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 use eframe::egui::{Event, Key, Modifiers, MouseWheelUnit, TouchPhase, vec2};
@@ -113,6 +120,7 @@ impl Reading {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn read_gamepad(pad: &Gamepad) -> Option<Reading> {
     let r = pad.GetCurrentReading().ok()?;
     let mut out = Reading::default();
@@ -143,8 +151,10 @@ fn dead(v: f64) -> f64 {
     if v.abs() < 0.2 { 0.0 } else { v }
 }
 
+#[cfg(not(target_os = "android"))]
 const SONY: u16 = 0x054C;
 
+#[cfg(not(target_os = "android"))]
 /// DualShock 4 and DualSense, which Windows only offers as buttons with numbers. Their order is
 /// that of their USB reports: square, cross, circle, triangle, L1, R1, L2, R2, create, options.
 fn sony(buttons: &[bool], hat: Switch, axes: &[f64]) -> Reading {
@@ -177,6 +187,7 @@ fn sony(buttons: &[bool], hat: Switch, axes: &[f64]) -> Reading {
     out
 }
 
+#[cfg(not(target_os = "android"))]
 fn read_sony(pad: &RawGameController) -> Option<Reading> {
     let count = |n: windows::core::Result<i32>| n.unwrap_or(0).clamp(0, 64) as usize;
     let mut buttons = vec![false; count(pad.ButtonCount())];
@@ -188,6 +199,7 @@ fn read_sony(pad: &RawGameController) -> Option<Reading> {
     Some(sony(&buttons, hat, &axes))
 }
 
+#[cfg(not(target_os = "android"))]
 /// Everything that is pressed on any controller.
 fn read_all() -> (usize, Reading) {
     let (mut pads, mut out) = (0, Reading::default());
@@ -275,6 +287,7 @@ pub struct Pads {
 impl Pads {
     /// Call once per frame. Starts nothing before the first time it is wanted.
     pub fn set_active(&mut self, on: bool, ctx: &eframe::egui::Context) {
+        #[cfg(not(target_os = "android"))]
         if on && self.acts.is_none() {
             let (tx, rx) = channel();
             self.acts = Some(rx);
@@ -290,6 +303,9 @@ impl Pads {
                     run(&signal, &send);
                 });
         }
+        // The activity forwards the buttons as keys, there is nothing to read here.
+        #[cfg(target_os = "android")]
+        let _ = ctx;
         let mut s = lock(&self.signal);
         if s.active != on {
             s.active = on;
@@ -309,6 +325,7 @@ impl Drop for Pads {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn run(signal: &Signal, send: &dyn Fn(Act) -> bool) {
     // SAFETY: balanced with the call at the end, on this thread.
     unsafe {

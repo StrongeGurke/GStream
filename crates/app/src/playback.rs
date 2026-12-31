@@ -1469,6 +1469,7 @@ pub fn shuffle<T>(items: &mut [T]) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// Stops the display from turning off during video.
 fn keep_awake(on: bool) {
     use windows_sys::Win32::System::Power::{
@@ -1481,6 +1482,11 @@ fn keep_awake(on: bool) {
     };
     // SAFETY: no preconditions. The state belongs to the UI thread, which always calls this.
     unsafe { SetThreadExecutionState(flags) };
+}
+
+#[cfg(target_os = "android")]
+fn keep_awake(on: bool) {
+    crate::android::bridge::tell("keep_awake", if on { "1" } else { "0" });
 }
 
 #[cfg(test)]

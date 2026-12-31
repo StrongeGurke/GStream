@@ -2,16 +2,22 @@
 
 use crate::i18n::{tr, tr_with};
 use gstream_player::{HwDecoder, Quality, Upscaler};
+#[cfg(not(target_os = "android"))]
 use windows::Win32::Foundation::HMODULE;
+#[cfg(not(target_os = "android"))]
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+#[cfg(not(target_os = "android"))]
 use windows::Win32::Graphics::Direct3D11::*;
+#[cfg(not(target_os = "android"))]
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_P010,
 };
+#[cfg(not(target_os = "android"))]
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1, IDXGIDevice,
     IDXGIFactory1, IDXGIOutput6,
 };
+#[cfg(not(target_os = "android"))]
 use windows::core::{GUID, Interface};
 
 use crate::config::Config;
@@ -144,10 +150,12 @@ impl Hardware {
         };
         let decoder = match gpu {
             Some(g) if !g.codecs.is_empty() => {
-                reasons.push(tr_with(
-                    "Hardware decoding through D3D11VA for {list}.",
-                    &[("list", &(list(&g.codecs)))],
-                ));
+                let found = [("list", &(list(&g.codecs)) as &dyn std::fmt::Display)];
+                reasons.push(if cfg!(target_os = "android") {
+                    tr_with("Hardware decoding through MediaCodec for {list}.", &found)
+                } else {
+                    tr_with("Hardware decoding through D3D11VA for {list}.", &found)
+                });
                 HwDecoder::Auto
             }
             _ => {
@@ -222,6 +230,7 @@ pub fn recent() -> Hardware {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 /// Takes a few hundred milliseconds, never call it on the UI thread.
 pub fn detect() -> Hardware {
     let (cpu, threads, memory_gb, on_battery) = crate::system::machine();
@@ -249,6 +258,7 @@ pub fn detect() -> Hardware {
     hw
 }
 
+#[cfg(not(target_os = "android"))]
 fn inspect(adapter: &IDXGIAdapter1) -> Option<(Adapter, Vec<Screen>)> {
     // SAFETY: valid interface, the description is returned by value.
     let desc = unsafe { adapter.GetDesc1() }.ok()?;
@@ -296,6 +306,7 @@ fn inspect(adapter: &IDXGIAdapter1) -> Option<(Adapter, Vec<Screen>)> {
     ))
 }
 
+#[cfg(not(target_os = "android"))]
 /// Asks the driver for a decoder per format instead of trusting model names.
 fn codecs(adapter: &IDXGIAdapter1) -> windows::core::Result<Vec<Codec>> {
     let mut device: Option<ID3D11Device> = None;
@@ -361,6 +372,60 @@ fn codecs(adapter: &IDXGIAdapter1) -> windows::core::Result<Vec<Codec>> {
         uhd: works(profile, *format, (3840, 2160)),
     })
     .collect())
+}
+
+#[cfg(target_os = "android")]
+pub fn detect() -> Hardware {
+    let (cpu, threads, memory_gb, on_battery) = crate::system::machine();
+    // Lines of name and largest height, from the decoders MediaCodec reports.
+    let answer = crate::android::bridge::text("codecs", "").unwrap_or_default();
+    let codecs: Vec<Codec> = [
+        "H.264",
+        "HEVC",
+        "HEVC 10-bit",
+        "VP9",
+        "VP9 10-bit",
+        "AV1",
+        "AV1 10-bit",
+        "MPEG-2",
+    ]
+    .into_iter()
+    .filter_map(|name| {
+        let height: u32 = answer
+            .lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix('=')?.parse().ok())?;
+        Some(Codec {
+            name,
+            uhd: height >= 2160,
+        })
+    })
+    .collect();
+    // Width, height, refresh rate and `1` for HDR.
+    let screen = crate::android::bridge::text("screen", "").unwrap_or_default();
+    let mut n = screen.split(' ').filter_map(|v| v.parse::<u32>().ok());
+    let screens = vec![Screen {
+        width: n.next().unwrap_or(0),
+        height: n.next().unwrap_or(0),
+        hz: n.next().unwrap_or(0),
+        hdr: n.next() == Some(1),
+        bits: 8,
+    }];
+    let gpu = Adapter {
+        name: cpu.clone(),
+        has_screen: true,
+        codecs,
+        // Shared with the processor; counted as modest so that the profile stays careful.
+        video_memory_gb: (memory_gb / 4.0).min(4.0),
+        ..Default::default()
+    };
+    Hardware {
+        cpu,
+        threads,
+        memory_gb,
+        on_battery,
+        gpus: vec![gpu],
+        screens,
+    }
 }
 
 #[cfg(test)]

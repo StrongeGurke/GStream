@@ -11,6 +11,8 @@
 //! .update/helping   held by the helper
 //! .update/loading   held by the window that loads the release
 //! ```
+// The swap of files is how Windows updates itself; a package installer does that on Android.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -367,6 +369,7 @@ fn unpack(zip: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 fn hide(dir: &Path) {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
@@ -374,6 +377,9 @@ fn hide(dir: &Path) {
     // SAFETY: a NUL-terminated string.
     unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN) };
 }
+
+#[cfg(target_os = "android")]
+fn hide(_dir: &Path) {}
 
 // --- Swapping ---
 
@@ -477,12 +483,19 @@ fn start_helper(home: &Path) -> io::Result<Child> {
         .spawn()
 }
 
+#[cfg(not(target_os = "android"))]
 /// Only one at a time, and nobody deletes the files meanwhile. Windows releases it after a crash.
 fn hold(dir: &Path, name: &str) -> Option<fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     let mut o = fs::OpenOptions::new();
     let o = o.write(true).create(true).truncate(false).share_mode(0);
     o.open(dir.join(name)).ok()
+}
+
+/// The store or the package installer updates an app on Android, so this is never used there.
+#[cfg(target_os = "android")]
+fn hold(_dir: &Path, _name: &str) -> Option<fs::File> {
+    None
 }
 
 /// What `.update/new/GStream.exe --swap PID` does: waits for the old version to end, swaps the

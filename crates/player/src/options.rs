@@ -17,6 +17,14 @@ pub enum HwDecoder {
 
 impl HwDecoder {
     pub fn mpv(self) -> &'static str {
+        // Android has one hardware decoder, whatever a settings file from a PC asks for.
+        if cfg!(target_os = "android") {
+            return match self {
+                Self::Copy => "mediacodec-copy",
+                Self::Software => "no",
+                _ => "mediacodec,mediacodec-copy",
+            };
+        }
         match self {
             // D3D11VA is zero-copy with our D3D11 renderer on NVIDIA, AMD and Intel alike.
             Self::Auto => "d3d11va,nvdec,auto-safe",

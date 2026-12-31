@@ -2,11 +2,17 @@
 //! Keys live in the Windows Credential Manager, bound to the address they were entered for, so
 //! changing the address never sends a key somewhere else. A program is started directly, without a
 //! shell, with the arguments from the settings and nothing from the question or an answer in them.
+// Android starts no programs, so the limits for them stay unused there.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
+#[cfg(not(target_os = "android"))]
 use std::io::{Read, Write};
 use std::path::{Component, Path, Prefix};
+#[cfg(not(target_os = "android"))]
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_os = "android"))]
+use std::time::Instant;
 
 use gstream_api::Error;
 use serde::{Deserialize, Serialize};
@@ -186,6 +192,7 @@ pub async fn ask(cfg: AiConfig, system: String, question: String) -> gstream_api
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn run(cfg: &AiConfig, input: String) -> gstream_api::Result<String> {
     use std::os::windows::process::CommandExt;
     const NO_WINDOW: u32 = 0x0800_0000;
@@ -243,6 +250,12 @@ fn run(cfg: &AiConfig, input: String) -> gstream_api::Result<String> {
         return Err(failed());
     }
     Ok(text)
+}
+
+/// Android lets no app start programs of its own choice.
+#[cfg(target_os = "android")]
+fn run(_cfg: &AiConfig, _input: String) -> gstream_api::Result<String> {
+    Err(Error::Playback(tr("The program couldn't be run.").into()))
 }
 
 #[cfg(test)]

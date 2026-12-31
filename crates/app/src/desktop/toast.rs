@@ -1,5 +1,7 @@
 //! Notifications of Windows, for what happens while GStream runs but isn't in front. There is no
 //! service and nothing is scheduled: when GStream ends, so does this.
+// The XML of Windows notifications and its registration have no part on Android.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -8,9 +10,13 @@ use std::time::{Duration, Instant};
 use gstream_api::Client;
 use gstream_api::discover::{Availability, Title};
 use gstream_api::models::Item;
+#[cfg(not(target_os = "android"))]
 use windows::Data::Xml::Dom::XmlDocument;
+#[cfg(not(target_os = "android"))]
 use windows::Foundation::TypedEventHandler;
+#[cfg(not(target_os = "android"))]
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+#[cfg(not(target_os = "android"))]
 use windows::core::HSTRING;
 
 use super::calls::Call;
@@ -18,8 +24,10 @@ use crate::config::Config;
 use crate::i18n::{tr, tr_count, tr_with};
 use crate::task::{Load, Rt};
 
+#[cfg(not(target_os = "android"))]
 /// The name Windows files the notifications under.
 const APP: &str = "StrongeGurke.GStream";
+#[cfg(not(target_os = "android"))]
 const KEY: &str = r"Software\Classes\AppUserModelId\StrongeGurke.GStream";
 
 /// Seerr is asked this often while something is on its way. Requests take hours, not minutes.
@@ -28,6 +36,7 @@ const REQUESTS: Duration = Duration::from_secs(15 * 60);
 const SCAN: Duration = Duration::from_secs(120);
 const LIBRARY: Duration = Duration::from_secs(30 * 60);
 
+#[cfg(not(target_os = "android"))]
 fn escape(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars().filter(|c| !c.is_control()).take(200) {
@@ -43,6 +52,7 @@ fn escape(text: &str) -> String {
     out
 }
 
+#[cfg(not(target_os = "android"))]
 fn xml(title: &str, body: &str) -> String {
     format!(
         "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><audio silent=\"true\"/></toast>",
@@ -51,6 +61,7 @@ fn xml(title: &str, body: &str) -> String {
     )
 }
 
+#[cfg(not(target_os = "android"))]
 /// Tells Windows the name and symbol, which it needs before it shows anything. Written when
 /// somebody switches notifications on.
 fn register() -> bool {
@@ -83,6 +94,7 @@ fn register() -> bool {
     })
 }
 
+#[cfg(not(target_os = "android"))]
 /// Takes the entry in the registry and everything in the notification center away.
 pub fn forget() {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
@@ -90,6 +102,11 @@ pub fn forget() {
     let key: Vec<u16> = KEY.encode_utf16().chain([0]).collect();
     // SAFETY: a NUL-terminated name.
     unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
+}
+
+#[cfg(target_os = "android")]
+pub fn forget() {
+    crate::android::bridge::tell("notify.clear", "");
 }
 
 pub struct Toasts {
@@ -264,6 +281,7 @@ impl Toasts {
         )
     }
 
+    #[cfg(not(target_os = "android"))]
     fn show(&mut self, rt: &Rt, title: &str, body: &str, click: Call) -> bool {
         if !self.registered {
             self.registered = register();
@@ -287,6 +305,15 @@ impl Toasts {
                 false
             }
         }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Toasts {
+    /// A tap opens the app; what it was about is on its first page.
+    fn show(&mut self, _rt: &Rt, title: &str, body: &str, _click: Call) -> bool {
+        let text = format!("{title}\n{body}");
+        crate::android::bridge::call("notify", &text, &[]).is_some()
     }
 }
 

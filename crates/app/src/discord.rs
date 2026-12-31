@@ -13,8 +13,12 @@ use gstream_api::Client;
 use gstream_api::models::{Item, MediaSource};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
+#[cfg(not(target_os = "android"))]
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::sync::{mpsc, watch};
+// The Discord app on Android offers nothing to connect to, so the type is only a stand-in.
+#[cfg(target_os = "android")]
+use tokio::net::UnixStream as NamedPipeClient;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use crate::playback::Playback;
@@ -211,7 +215,13 @@ impl Drop for Io {
 
 async fn connect(pipe: &str, app: &str) -> Result<Io, Fail> {
     // Several Discords can run at once, each with its own number.
+    #[cfg(not(target_os = "android"))]
     let open = (0..10).find_map(|i| ClientOptions::new().open(format!("{pipe}{i}")).ok());
+    #[cfg(target_os = "android")]
+    let open: Option<NamedPipeClient> = {
+        let _ = pipe;
+        None
+    };
     let (rd, mut out) = tokio::io::split(open.ok_or(Fail::Missing)?);
     let (tx, mut frames) = mpsc::channel(8);
     let reader = tokio::spawn(read(rd, tx));

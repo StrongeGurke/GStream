@@ -85,7 +85,7 @@
 - Open menus with `motion::menu`, not `egui::Popup`. Dropped `task::Load`s from `Rt::fetch` cancel their request; `Rt::load` lets changes finish.
 - Never call mpv synchronously on the UI thread, never request repaints while idle.
 - Read scroll input for the island before the page consumes it. Popups with a `ScrollArea` need `min_scrolled_height`.
-- Animate only while something changes: `request_repaint` inside a transition, `request_repaint_after` for clocks. `RUST_LOG=GStream=trace` prints what causes frames.
+- Animate only while something changes: `request_repaint` inside a transition, `request_repaint_after` for clocks. `RUST_LOG=gstream_app=trace` prints what causes frames.
 - After 8 s hidden, `App::save_resources` frees textures; 30 s after playback the player goes. Don't hold textures elsewhere.
 - `Ui::set_max_width` can also widen: pass `available_width().min(…)`. Use `Ui::place`, not `put`, when space is allocated already.
 - Scrolling pages end with `widgets::page_end`, or the mini player hides their last rows.
