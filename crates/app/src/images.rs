@@ -24,6 +24,19 @@ const MEMORY_REST: usize = 48 << 20;
 const STALE: f64 = 30.0;
 const WIDTHS: [u32; 7] = [120, 240, 360, 540, 800, 1280, 1920];
 
+/// The size to ask for to fill this many pixels.
+fn width_for(pixels: f32) -> u32 {
+    let want = pixels as u32;
+    WIDTHS.into_iter().find(|w| *w + 20 >= want).unwrap_or(1920)
+}
+
+/// Where a cover comes from: the server, or a public database.
+#[derive(Clone, PartialEq)]
+pub enum Picture {
+    Server(ImageRef),
+    Web(String),
+}
+
 enum Slot {
     Loading,
     Ready { tex: TextureHandle, since: f64 },
@@ -266,8 +279,7 @@ impl Images {
             p.rect_filled(rect, radius, theme::raised());
             return false;
         };
-        let want = (rect.width() * p.pixels_per_point()) as u32;
-        let width = WIDTHS.into_iter().find(|w| *w + 20 >= want).unwrap_or(1920);
+        let width = width_for(rect.width() * p.pixels_per_point());
         let tex = self.get(client, image.path(width));
         let fade = tex.as_ref().map_or(0.0, |(_, since)| {
             ((self.now - since) / 0.3).clamp(0.0, 1.0) as f32
@@ -301,6 +313,21 @@ impl Images {
             }
         }
         true
+    }
+
+    /// The texture of a cover that fills `pixels` across, once it is loaded. It shares the size
+    /// with `paint` and `paint_url`, so that nothing is loaded twice.
+    pub fn picture(
+        &mut self,
+        client: &Client,
+        picture: &Picture,
+        pixels: f32,
+    ) -> Option<TextureHandle> {
+        let found = match picture {
+            Picture::Server(image) => self.get(client, image.path(width_for(pixels))),
+            Picture::Web(url) => self.get_url(url),
+        };
+        found.map(|(texture, _)| texture)
     }
 
     /// A public cover cropped to fill `rect`. False while there is none to show.

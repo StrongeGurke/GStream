@@ -36,9 +36,40 @@ fn name(o: Opinion) -> &'static str {
     tr(found.map_or("", |(_, _, n)| n))
 }
 
+/// What stands said about a title: the thumb the server keeps for one of the library, else what
+/// this PC noted.
+fn said(cx: &Cx, about: &Ident, item: Option<&Item>) -> Option<Opinion> {
+    match item.and_then(|i| cx.data_of(i).likes) {
+        Some(true) => Some(Opinion::More),
+        Some(false) => Some(Opinion::Less),
+        None => cx.cfg.discovery.about(&cx.cfg.account_key(), about),
+    }
+}
+
+fn say(about: &Ident, genres: &[String], opinion: Option<Opinion>, item: Option<&Item>) -> Action {
+    Action::Say {
+        about: about.clone(),
+        genres: genres.to_vec(),
+        opinion,
+        item: item.cloned().map(Box::new),
+    }
+}
+
+/// Whether the other thumb was chosen: this one steps back then.
+fn passed_over(said: Option<Opinion>, thumb: Opinion) -> bool {
+    matches!(said, Some(Opinion::More | Opinion::Less)) && said != Some(thumb)
+}
+
 /// The part of a title's menu about suggestions.
-fn menu(ui: &mut Ui, cx: &mut Cx, about: &Ident, genres: &[String], offered: &[Opinion]) {
-    let said = cx.cfg.discovery.about(&cx.cfg.account_key(), about);
+fn menu(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    about: &Ident,
+    item: Option<&Item>,
+    genres: &[String],
+    offered: &[Opinion],
+) {
+    let said = said(cx, about, item);
     motion::submenu(ui, icon::SPARKLE, tr("Suggestions"), |ui| {
         ui.set_width(270.0);
         ui.spacing_mut().item_spacing.y = 1.0;
@@ -48,11 +79,7 @@ fn menu(ui: &mut Ui, cx: &mut Cx, about: &Ident, genres: &[String], offered: &[O
             }
             let on = said == Some(opinion);
             if w::choice(ui, glyph, tr(text), on) {
-                cx.act(Action::Say {
-                    about: about.clone(),
-                    genres: genres.to_vec(),
-                    opinion: (!on).then_some(opinion),
-                });
+                cx.act(say(about, genres, (!on).then_some(opinion), item));
             }
         }
         if !genres.is_empty() {
@@ -69,17 +96,29 @@ fn menu(ui: &mut Ui, cx: &mut Cx, about: &Ident, genres: &[String], offered: &[O
 
 /// The two that matter most as buttons of their own. One takes the other back, and the same click
 /// again takes back what was said.
-pub fn thumbs(ui: &mut Ui, cx: &mut Cx, about: &Ident, genres: &[String], size: f32) {
-    let said = cx.cfg.discovery.about(&cx.cfg.account_key(), about);
+pub fn thumbs(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    about: &Ident,
+    item: Option<&Item>,
+    genres: &[String],
+    size: f32,
+) {
+    let said = said(cx, about, item);
     for (opinion, glyph, text) in &OPINIONS[..2] {
         let on = said == Some(*opinion);
+        let id = Id::unique(("passed-over", &about.name, glyph));
+        let back = ui.ctx().animate_bool_with_time(
+            id,
+            passed_over(said, *opinion),
+            motion::secs(motion::SWIFT),
+        );
+        let opacity = ui.opacity();
+        ui.multiply_opacity(1.0 - 0.6 * back);
         if w::round(ui, glyph, tr(text), size, on).clicked() {
-            cx.act(Action::Say {
-                about: about.clone(),
-                genres: genres.to_vec(),
-                opinion: (!on).then_some(*opinion),
-            });
+            cx.act(say(about, genres, (!on).then_some(*opinion), item));
         }
+        ui.set_opacity(opacity);
     }
 }
 
@@ -96,7 +135,7 @@ pub fn hovered(
     show: f32,
     clicked: bool,
 ) -> Option<Action> {
-    let said = cx.cfg.discovery.about(&cx.cfg.account_key(), about);
+    let said = said(cx, about, Some(item));
     let mut out = None;
     for (n, (opinion, glyph, _)) in OPINIONS[..2].iter().enumerate() {
         let on = said == Some(*opinion);
@@ -110,14 +149,21 @@ pub fn hovered(
         };
         p.circle_filled(at, if over { 15.0 } else { 14.0 }, theme::alpha(back, show));
         let color = if on { theme::accent() } else { theme::text() };
-        let font = super::symbol::font(glyph, 15.0, on);
-        super::symbol::paint(p, at, glyph, font, theme::alpha(color, show));
+        let dim = if passed_over(said, *opinion) {
+            0.4
+        } else {
+            1.0
+        };
+        let id = Id::unique(("card-thumb", &item.id, n));
+        let size = 15.0 * motion::pop(ui.ctx(), id, on);
+        motion::fill(p, id, at, glyph, size, on, theme::alpha(color, show * dim));
         if over && clicked {
-            out = Some(Action::Say {
-                about: about.clone(),
-                genres: item.genres.clone(),
-                opinion: (!on).then_some(*opinion),
-            });
+            out = Some(say(
+                about,
+                &item.genres,
+                (!on).then_some(*opinion),
+                Some(item),
+            ));
         }
     }
     out
@@ -136,7 +182,7 @@ pub fn item_menu(ui: &mut Ui, cx: &mut Cx, item: &Item, thumbs: bool) {
     if cx.data_of(item).played || item.kind == Kind::Series {
         offered.push(Opinion::Ignore);
     }
-    menu(ui, cx, &about, &item.genres, &offered);
+    menu(ui, cx, &about, Some(item), &item.genres, &offered);
 }
 
 pub fn title_menu(ui: &mut Ui, cx: &mut Cx, t: &Title) {
@@ -147,7 +193,7 @@ pub fn title_menu(ui: &mut Ui, cx: &mut Cx, t: &Title) {
         Opinion::Hidden,
         Opinion::Seen,
     ];
-    menu(ui, cx, &Ident::from_title(t), &t.genres, &offered);
+    menu(ui, cx, &Ident::from_title(t), None, &t.genres, &offered);
 }
 
 /// Offers to take the last opinion back, for a few seconds. Ctrl+Z does the same.
@@ -288,6 +334,7 @@ impl Page {
                         about: r.about.clone(),
                         genres: Vec::new(),
                         opinion: None,
+                        item: None,
                     });
                 }
             });

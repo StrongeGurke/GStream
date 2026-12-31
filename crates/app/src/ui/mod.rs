@@ -1,6 +1,7 @@
 pub mod analyzer;
 pub mod asked;
 pub mod collection;
+pub mod cover;
 pub mod cute;
 pub mod dashboard;
 pub mod desktop;

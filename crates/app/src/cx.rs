@@ -137,7 +137,11 @@ pub enum Action {
         about: Ident,
         genres: Vec<String>,
         opinion: Option<Opinion>,
+        /// The title in the library, whose thumb the server keeps.
+        item: Option<Box<Item>>,
     },
+    /// The server refused a thumb: nothing was noted, so there is nothing to take back.
+    NotSaid,
     HideGenre(String, bool),
     /// Take the last change of these back.
     Undo,

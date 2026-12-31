@@ -384,6 +384,54 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_thumb_is_sent_as_jellyfin_expects_it() {
+        for (likes, line) in [
+            (Some(true), "POST /UserItems/i/Rating?userId=u&likes=true "),
+            (
+                Some(false),
+                "POST /UserItems/i/Rating?userId=u&likes=false ",
+            ),
+            (None, "DELETE /UserItems/i/Rating?userId=u "),
+        ] {
+            let (base, mut seen) = serve("200 OK", "{}").await;
+            let c = Client::new(&base, device()).unwrap().with_session("t", "u");
+            c.set_likes("i", likes).await.unwrap();
+            let request = seen.recv().await.unwrap();
+            assert!(request.starts_with(line), "{request}");
+        }
+    }
+
+    /// Needs `scripts/test_server.py`. Leaves the film as it found it.
+    #[tokio::test]
+    #[ignore = "asks a real server"]
+    async fn a_thumb_stays_on_a_real_server() {
+        let guest = Client::new("http://127.0.0.1:8098", device()).unwrap();
+        let auth = guest.login("full", "test").await.unwrap();
+        let c = guest.with_session(&auth.access_token, &auth.user.id);
+        let films = crate::library::ItemQuery {
+            kinds: "Movie",
+            recursive: true,
+            limit: 1,
+            ..Default::default()
+        };
+        let film = c.items(&films).await.unwrap().items.remove(0);
+        let before = c.item(&film.id).await.unwrap().user_data;
+        for likes in [Some(true), Some(false), None, before.likes] {
+            c.set_likes(&film.id, likes).await.unwrap();
+            let now = c.item(&film.id).await.unwrap().user_data;
+            assert_eq!(now.likes, likes);
+            assert_eq!(
+                (now.is_favorite, now.played, now.playback_position_ticks),
+                (
+                    before.is_favorite,
+                    before.played,
+                    before.playback_position_ticks
+                )
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn sends_token_in_header_only() {
         let (base, mut seen) = serve("200 OK", r#"{"Id":"u"}"#).await;
         let c = Client::new(&base, device())

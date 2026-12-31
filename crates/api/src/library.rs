@@ -515,6 +515,20 @@ impl Client {
         .await
     }
 
+    /// The thumb on a title: up, down, or none.
+    pub async fn set_likes(&self, id: &str, likes: Option<bool>) -> Result<()> {
+        let mut query = self.user_query();
+        let method = match likes {
+            Some(up) => {
+                query.push(("likes", up.to_string()));
+                Method::POST
+            }
+            None => Method::DELETE,
+        };
+        self.send(method, &format!("/UserItems/{id}/Rating"), &query, None)
+            .await
+    }
+
     // --- Playlists and collections ---
 
     pub async fn playlist_items(&self, id: &str) -> Result<Vec<Item>> {

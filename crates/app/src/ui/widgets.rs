@@ -1,5 +1,6 @@
 //! Shared building blocks. Custom-painted, but focusable and labelled for screen readers.
 
+use crate::images::Picture;
 use crate::stupid;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Layout, Painter, Pos2,
@@ -306,8 +307,12 @@ fn paint_round(ui: &Ui, rect: Rect, r: &Response, glyph: &str, size: f32, on: bo
         theme::muted().lerp_to_gamma(Color32::WHITE, t)
     };
     let scale = (1.0 - 0.12 * motion::press(r)) * motion::pop(ui.ctx(), r.id, on);
-    let font = |g: &str| symbol::font(g, size * scale, on);
-    motion::swap(p, r.id, rect.center(), glyph, font, color);
+    if symbol::TOGGLES.contains(&glyph) {
+        motion::fill(p, r.id, rect.center(), glyph, size * scale, on, color);
+    } else {
+        let font = |g: &str| symbol::font(g, size * scale, on);
+        motion::swap(p, r.id, rect.center(), glyph, font, color);
+    }
     focus_ring(p, r, rect, rect.width() / 2.0);
 }
 
@@ -685,7 +690,13 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
         item.poster()
     };
     let p = ui.painter().clone();
-    if !cx
+    let picture = image.clone().map(Picture::Server);
+    let away = picture
+        .as_ref()
+        .is_some_and(|picture| super::cover::card(ui.ctx(), still, picture));
+    if away {
+        p.rect_filled(image_rect, radius, theme::raised());
+    } else if !cx
         .images
         .paint(&p, cx.client, image_rect, image.as_ref(), radius)
     {
@@ -801,6 +812,16 @@ pub fn card(ui: &mut Ui, cx: &mut Cx, item: &Item, width: f32, art: Art) -> Resp
     } else if let Some(say) = said {
         cx.act(say);
     } else if r.clicked() {
+        if matches!(item.kind, Kind::Movie | Kind::Series | Kind::Episode)
+            && let Some(picture) = picture
+        {
+            let place = super::cover::Place {
+                rect: image_rect,
+                radius,
+                picture,
+            };
+            super::cover::take_off(ui.ctx(), place);
+        }
         activate(cx, item);
     }
     motion::context_menu(&r).show(|ui| item_menu(ui, cx, item));
@@ -949,7 +970,7 @@ pub fn members(ui: &mut Ui, cx: &mut Cx, names: &[String]) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for name in names {
             let id = egui::Id::unique(("member", name));
-            let t = motion::entrance(ui.ctx(), id);
+            let t = motion::entrance(ui.ctx(), id, 0.0);
             let text = layout(ui.painter(), name, semibold(13.0), theme::text(), 200.0, 1);
             let size = vec2(text.size().x + 50.0, 34.0);
             let (rect, r) = ui.allocate_exact_size(size, Sense::hover());

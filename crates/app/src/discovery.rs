@@ -259,6 +259,21 @@ impl Discovery {
         self.version += 1;
     }
 
+    /// Notes again what stood before a thumb the server refused.
+    pub fn restore(
+        &mut self,
+        account: &str,
+        about: Ident,
+        genres: &[String],
+        said: Option<Opinion>,
+    ) {
+        self.change(account, |f| match said {
+            Some(o) => f.say(about, genres, o),
+            None => f.forget(&about),
+        });
+        self.undo = None;
+    }
+
     /// Takes the last change back. Only that one, and only for the account it belongs to.
     pub fn undo(&mut self, account: &str) -> bool {
         let Some((_, before)) = self.undo.take_if(|(who, _)| who == account) else {
