@@ -4,7 +4,8 @@
 #   scripts/build-android.sh [debug|release] [arm64-v8a] [x86_64]
 #
 # Needs the Android SDK and NDK (ANDROID_HOME), cargo-ndk 4, Gradle 8.14 and libmpv from
-# scripts/build-mpv-android.sh. A release APK is unsigned, see docs/ANDROID.md.
+# scripts/build-mpv-android.sh. A release APK is unsigned unless the GSTREAM_KEYSTORE variables
+# name a key, see docs/ANDROID.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

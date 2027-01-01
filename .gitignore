@@ -18,3 +18,7 @@
 /android/app/build
 /android/app/src/main/jniLibs
 /android/local.properties
+# Signing keys never belong in here, see docs/ANDROID.md.
+*.jks
+*.keystore
+*.p12

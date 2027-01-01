@@ -8,6 +8,16 @@ def cargo = file('../../Cargo.toml').text
 def versionText = (cargo =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)[0]
 def (major, minor, patch) = versionText[1..3].collect { it as int }
 
+// A release is signed only with a key from outside of the repository, named by these four
+// environment variables, see docs/ANDROID.md. Without them it stays unsigned, as F-Droid builds it.
+def signingNames = ['GSTREAM_KEYSTORE', 'GSTREAM_KEYSTORE_PASSWORD', 'GSTREAM_KEY_ALIAS', 'GSTREAM_KEY_PASSWORD']
+def signing = signingNames.collectEntries { [it, System.getenv(it) ?: ''] }
+def missing = signing.findAll { !it.value }.keySet()
+if (missing && missing.size() < signingNames.size()) {
+    // Better than an unsigned APK that was meant to be signed. Names only, never values.
+    throw new GradleException("Release signing needs all of ${signingNames}; missing: ${missing}")
+}
+
 android {
     namespace 'app.gstream.android'
     compileSdk 36
@@ -40,9 +50,27 @@ android {
         }
     }
 
+    if (!missing) {
+        def keystore = file(signing.GSTREAM_KEYSTORE)
+        if (keystore.canonicalPath.startsWith(rootProject.projectDir.parentFile.canonicalPath + File.separator)) {
+            throw new GradleException('GSTREAM_KEYSTORE must lie outside of the repository')
+        }
+        signingConfigs {
+            release {
+                storeFile keystore
+                storePassword signing.GSTREAM_KEYSTORE_PASSWORD
+                keyAlias signing.GSTREAM_KEY_ALIAS
+                keyPassword signing.GSTREAM_KEY_PASSWORD
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
+            if (!missing) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
