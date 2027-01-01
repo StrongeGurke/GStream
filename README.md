@@ -19,6 +19,8 @@ the screen. True black for OLED displays, with a navigation island that grows, s
 | --- | --- | --- |
 | ![Search with the top result](docs/images/search.webp) | ![Details of a movie](docs/images/detail.webp) | ![Player with the list of episodes](docs/images/player.webp) |
 
+**Android:** version 1.0 is prepared but not released yet, see [docs/ANDROID.md](docs/ANDROID.md).
+
 ## Install
 
 **[⬇ Download GStream for Windows](https://github.com/StrongeGurke/GStream/releases/latest/download/GStream-setup-x64.exe)**,

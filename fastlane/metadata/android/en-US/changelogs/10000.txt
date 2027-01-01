@@ -1,1 +1,1 @@
-First Android version.
+The first release of GStream for Android: navigation at the bottom, search under the thumb, and direct play of your Jellyfin library.

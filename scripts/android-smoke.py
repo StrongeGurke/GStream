@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drives the real app on a running Android emulator against scripts/test_server.py.
 
-    python3 scripts/android-smoke.py [screenshot folder]
+    python3 scripts/android-smoke.py [screenshot folder [the installed APK]]
 
 Expects the APK to be installed, one device in `adb devices` that allows `adb root` (the AOSP
 images of the emulator do), the Jellyfin test server started with `--art` on this computer, and a
@@ -11,7 +11,8 @@ dock, the sheets and the search with its keyboard. Then plays a film and checks 
 it arrives as direct play, has the server seek, resume and switch tracks, and checks pause on
 leaving, rotation, the way back and the small player on the dock. Then has the server tell the app
 to play one file of each video codec, and looks at Home lying down and on a small phone and a
-tablet. Also checks that the public catalogue starts switched off. Fails on any crash of the app.
+tablet. Also checks that the public catalogue starts switched off. Fails on any crash of the app. With the APK named, also checks that installing it over itself keeps the sign-in,
+and that uninstalling leaves nothing behind.
 
 What was scrolled and opened the app says itself while a file `perf` lies beside its settings.
 """
@@ -495,6 +496,27 @@ def shapes():
     time.sleep(8)
 
 
+def update_and_removal(apk):
+    """An update keeps the sign-in and the settings; uninstalling takes everything with it."""
+    adb("install", "-r", apk)
+    since = len(log("nav"))
+    shell(f"am start -W -n {APP}/app.gstream.android.MainActivity")
+    time.sleep(12)
+    said = log("nav")[since:]
+    shot("40-after-update")
+    check(any("Home" in line for line in said), f"still signed in after installing over it: {said}")
+    adb("uninstall", APP)
+    check(APP not in shell("pm list packages"), "uninstalled")
+    check(shell(f"ls -d /data/data/{APP} 2>/dev/null || true") == "", "and its data with it")
+    adb("install", apk)
+    shell(f"am start -W -n {APP}/app.gstream.android.MainActivity")
+    time.sleep(12)
+    shot("41-installed-afresh")
+    check(running(), "a fresh install starts")
+    saved = shell(f"cat /data/data/{APP}/files/settings/config.json 2>/dev/null || true")
+    check(not saved or not json.loads(saved)["accounts"], "without a sign-in")
+
+
 def defaults():
     """The public catalogue is not a free service: off until somebody switches it on."""
     config = json.loads(shell(f"cat /data/data/{APP}/files/settings/config.json"))
@@ -591,6 +613,8 @@ def main():
     memory("after eight videos, nothing playing")
     shapes()
     defaults()
+    if len(sys.argv) > 2:
+        update_and_removal(sys.argv[2])
 
     everything = adb("logcat", "-d").decode(errors="replace")
     (SHOTS / "logcat.txt").write_text(everything)
