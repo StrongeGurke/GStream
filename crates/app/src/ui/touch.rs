@@ -63,6 +63,9 @@ struct Touch {
     gesture: Gesture,
     /// Where something is still moving by itself.
     coasting: Vec<Rect>,
+    /// Input that waits for the next frame, and in how many frames egui has seen the finger.
+    later: Vec<Event>,
+    seen: u8,
 }
 
 fn memory() -> Id {
@@ -153,6 +156,7 @@ pub fn prepare(ctx: &Context, raw: &mut RawInput) {
             force: None,
         });
     }
+    spread(ctx, raw);
     let_go(ctx, raw);
     // A finger that stops what is still moving doesn't also press what is under it. egui has no
     // way to say so but by the finger having moved too far for a click.
@@ -173,6 +177,79 @@ pub fn prepare(ctx: &Context, raw: &mut RawInput) {
             [Event::PointerMoved(away), Event::PointerMoved(pos)],
         );
     }
+}
+
+/// egui drags what a finger has been on for a frame before it moves, and judges how fast it was
+/// from where it was in at least three of them. A flick that a busy frame brings all at once
+/// would be lost, so what comes too close together is handed over one frame after the other.
+fn spread(ctx: &Context, raw: &mut RawInput) {
+    let (mut events, mut seen) = with(ctx, |t| (std::mem::take(&mut t.later), t.seen));
+    events.append(&mut raw.events);
+    let slop = ctx.options(|o| o.input_options.max_click_dist);
+    let mut origin = ctx.input(|i| {
+        i.pointer
+            .press_origin()
+            .filter(|_| i.pointer.primary_down())
+    });
+    let (mut press, mut release, mut far) = (None, None, false);
+    for (i, event) in events.iter().enumerate() {
+        match event {
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                ..
+            } => {
+                if *pressed {
+                    (origin, press, far) = (Some(*pos), Some(i), false);
+                } else {
+                    far |= origin.is_some_and(|o| o.distance(*pos) > slop);
+                    release = Some((i, *pos));
+                    break;
+                }
+            }
+            Event::PointerMoved(pos) => far |= origin.is_some_and(|o| o.distance(*pos) > slop),
+            _ => {}
+        }
+    }
+    let first_move = |from: usize, to: usize| {
+        (events[from..to].iter())
+            .position(|e| matches!(e, Event::PointerMoved(_)))
+            .map(|i| from + i)
+    };
+    // Where the events of this frame end. A tap is left as it is.
+    let mut cut = None;
+    if far && let Some(press) = press {
+        // The finger comes down first: nothing of the gesture in the same frame.
+        let moves = first_move(press + 2, events.len()).is_some();
+        cut = (moves || release.is_some()).then_some(press + 1);
+    } else if far && let Some((release, at)) = release {
+        match first_move(0, release) {
+            Some(i) => cut = Some(i + 1),
+            // Let go only after it was seen often enough to tell how fast it was.
+            None if seen < 3 => {
+                events.insert(0, Event::PointerMoved(at));
+                cut = Some(1);
+            }
+            None => {}
+        }
+    }
+    if let Some(cut) = cut {
+        let later = events.split_off(cut);
+        with(ctx, |t| t.later = later);
+        ctx.request_repaint();
+    }
+    // One frame counts once, however much it brings.
+    if events
+        .iter()
+        .any(|e| matches!(e, Event::PointerButton { pressed: true, .. }))
+    {
+        seen = 1;
+    } else if events.iter().any(|e| matches!(e, Event::PointerMoved(_))) {
+        seen = seen.saturating_add(1);
+    }
+    with(ctx, |t| t.seen = seen);
+    raw.events = events;
 }
 
 /// A touch that Android takes back, as for its gesture from the edge, only ends for egui once
@@ -655,5 +732,48 @@ mod tests {
             frame(vec![]);
         }
         assert_eq!(clicks.get(), 0);
+    }
+
+    /// A busy frame can bring a whole flick at once, or all of it after the finger came down.
+    #[test]
+    fn a_flick_within_one_frame_still_rolls() {
+        let from = pos2(200.0, 600.0);
+        let flick = |to: Pos2| {
+            let mut events = finger(TouchPhase::Start, from);
+            events.extend(finger(TouchPhase::Move, from.lerp(to, 0.5)));
+            events.extend(finger(TouchPhase::Move, to));
+            events.extend(finger(TouchPhase::End, to));
+            events
+        };
+        let mut p = Page::new();
+        p.frame(flick(from - vec2(0.0, 150.0)));
+        p.rest();
+        assert!(
+            p.down() > 200.0 && p.clicks == 0,
+            "{} {}",
+            p.down(),
+            p.clicks
+        );
+
+        let mut p = Page::new();
+        let mut late = flick(from - vec2(0.0, 150.0));
+        let came_down: Vec<_> = late.drain(..3).collect();
+        p.frame(came_down);
+        p.frame(late);
+        p.rest();
+        assert!(
+            p.down() > 200.0 && p.clicks == 0,
+            "{} {}",
+            p.down(),
+            p.clicks
+        );
+
+        // A tap that comes at once is still one.
+        let mut p = Page::new();
+        let mut tap = finger(TouchPhase::Start, pos2(60.0, 100.0));
+        tap.extend(finger(TouchPhase::End, pos2(60.0, 100.0)));
+        p.frame(tap);
+        p.frame(vec![]);
+        assert_eq!(p.clicks, 1);
     }
 }
