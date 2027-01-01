@@ -31,7 +31,10 @@ pub const MAX_PACKS: usize = 24;
 
 include!(concat!(env!("OUT_DIR"), "/pets.rs"));
 
-const PORING: [(&str, &[u8]); 2] = [
+/// Poring is fan art of a character of Gravity's Ragnarok Online. Android builds leave it out, see
+/// `docs/F-DROID.md`.
+#[cfg(not(target_os = "android"))]
+const PORING: Option<[(&str, &[u8]); 2]> = Some([
     (
         MANIFEST,
         include_bytes!("../../../../assets/pets/poring/pet.json"),
@@ -40,7 +43,12 @@ const PORING: [(&str, &[u8]); 2] = [
         "poring.png",
         include_bytes!("../../../../assets/pets/poring/poring.png"),
     ),
-];
+]);
+#[cfg(target_os = "android")]
+const PORING: Option<[(&str, &[u8]); 2]> = None;
+
+/// Whether Poring is part of this build.
+pub const HAS_PORING: bool = PORING.is_some();
 
 /// What an animation is for. Unknown names in a manifest are ignored, so that packs can use what
 /// later versions add.
@@ -465,6 +473,7 @@ impl Origin {
         match self {
             Self::Cats => unzip(CATS.ok_or(Problem::NotAPack)?),
             Self::Poring => Ok(PORING
+                .ok_or(Problem::NotAPack)?
                 .iter()
                 .map(|(n, b)| ((*n).to_owned(), b.to_vec()))
                 .collect()),
@@ -514,7 +523,12 @@ pub fn all(dir: &Path) -> Vec<Pack> {
     files.truncate(MAX_PACKS);
     let origins = [Origin::Cats, Origin::Poring].into_iter();
     for origin in origins.chain(files.into_iter().map(Origin::File)) {
-        if origin == Origin::Cats && CATS.is_none() {
+        let missing = match origin {
+            Origin::Cats => CATS.is_none(),
+            Origin::Poring => !HAS_PORING,
+            Origin::File(_) => false,
+        };
+        if missing {
             continue;
         }
         match origin.files().and_then(|f| manifest(&f)) {

@@ -20,12 +20,15 @@ fn main() {
 }
 
 /// The cats' licence keeps their pictures out of the repository, see docs/PETS.md. A build without
-/// them works and says so.
+/// them works and says so. Android builds never have them.
 fn pets() {
     // The folder, as a file that doesn't exist would make every build run this again.
     println!("cargo:rerun-if-changed=../../assets/pets");
     let pack = Path::new("../../assets/pets/cats.gspet");
+    // An APK is passed on as it is, which that licence doesn't allow, even if the file is there.
+    let android = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "android");
     let code = match pack.canonicalize() {
+        _ if android => "None".to_owned(),
         Ok(p) => {
             println!("cargo:rerun-if-changed=../../assets/pets/cats.gspet");
             format!("Some(include_bytes!({:?}))", p.display().to_string())

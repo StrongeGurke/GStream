@@ -1780,5 +1780,7 @@
  "Less movement, for comfort or on slow devices.": "Menos movimiento, por comodidad o en dispositivos lentos.",
  "Stored on this device": "Guardado en este dispositivo",
  "“Original” plays files untouched and decodes them on this device. Lower limits ask the server to convert.": "«Original» reproduce los archivos sin cambios y los decodifica en este dispositivo. Un límite más bajo pide al servidor que convierta.",
- "This server doesn't convert video for your account, so everything plays untouched and is decoded on this device.": "Este servidor no convierte vídeo para tu cuenta, así que todo se reproduce sin cambios y se decodifica en este dispositivo."
+ "This server doesn't convert video for your account, so everything plays untouched and is decoded on this device.": "Este servidor no convierte vídeo para tu cuenta, así que todo se reproduce sin cambios y se decodifica en este dispositivo.",
+ "There is no pet here yet. Add a pet pack below to get one.": "Todavía no hay ninguna mascota. Añade abajo un paquete de mascotas.",
+ "Automatic uses the device's decoder through MediaCodec and falls back to the CPU for formats it can't decode.": "Automático usa el descodificador del dispositivo mediante MediaCodec y recurre al procesador con los formatos que no puede descodificar."
 }

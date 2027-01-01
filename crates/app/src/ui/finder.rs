@@ -44,6 +44,18 @@ const fn at(
 }
 
 impl Entry {
+    /// False for what this build doesn't have.
+    fn available(&self) -> bool {
+        let android = cfg!(target_os = "android")
+            && matches!(
+                self.title,
+                "HDR output" | "Smooth motion" | "Exclusive mode" | "GitHub, for updates"
+            );
+        self.section.available()
+            && !android
+            && (crate::pet::pack::HAS_PORING || self.title != "Poring comes to play")
+    }
+
     const fn under(mut self, title: &'static str) -> Self {
         self.under = title;
         self
@@ -367,7 +379,7 @@ fn search(typed: &str, current: usize) -> Vec<(Section, Vec<usize>)> {
         return Vec::new();
     }
     let mut found: Vec<(u32, usize)> = (ENTRIES.iter().enumerate())
-        .filter(|(_, e)| e.section.available())
+        .filter(|(_, e)| e.available())
         .filter_map(|(i, e)| {
             let texts = texts(e, current);
             // Whoever types a subject is served best with everything about it.

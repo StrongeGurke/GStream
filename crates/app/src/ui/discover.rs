@@ -280,7 +280,8 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, heading: &str, titles: &[Title], ranked: bo
 
 // --- Waiting for streams ---
 
-/// Poring looks for it, with rings around, and what is being done. `since` is when the wait began.
+/// Poring looks for it, or a spinner does, with rings around, and what is being done. `since` is
+/// when the wait began.
 pub fn searching(ui: &Ui, p: &Painter, center: egui::Pos2, since: f64, name: &str) {
     let now = ui.input(|i| i.time);
     let t = (now - since) as f32;
@@ -300,7 +301,11 @@ pub fn searching(ui: &Ui, p: &Painter, center: egui::Pos2, since: f64, name: &st
             Stroke::new(1.5, alpha(accent, (1.0 - k) * 0.28)),
         );
     }
-    super::poring::wait(p, center + vec2(0.0, 34.0), 100, t);
+    if crate::pet::pack::HAS_PORING {
+        super::poring::wait(p, center + vec2(0.0, 34.0), 100, t);
+    } else {
+        super::widgets::spin(p, center, 16.0, theme::text());
+    }
 
     let steps = [
         tr("Searching for sources…"),

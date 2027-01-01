@@ -562,8 +562,11 @@ pub fn spinner(ui: &mut Ui) {
     }
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.4).clamp(20.0, 320.0));
-        // Poring where there is room for it, the ring in small dialogs.
-        if ui.available_width() > 320.0 && ui.clip_rect().height() > 330.0 {
+        // Poring where there is room for it, the ring in small dialogs and in builds without it.
+        if crate::pet::pack::HAS_PORING
+            && ui.available_width() > 320.0
+            && ui.clip_rect().height() > 330.0
+        {
             let (r, _) = ui.allocate_exact_size(vec2(220.0, 110.0), Sense::hover());
             let feet = r.center_bottom() - vec2(0.0, 10.0);
             super::poring::wait(ui.painter(), feet, 100, (now - since - PATIENCE) as f32);

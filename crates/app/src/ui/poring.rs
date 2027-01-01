@@ -194,6 +194,9 @@ pub fn forget(ctx: &Context) {
 
 /// Poring with its feet at `feet`, `since` seconds after the wait became worth showing.
 pub fn wait(p: &Painter, feet: Pos2, percent: u32, since: f32) {
+    if !pack::HAS_PORING {
+        return;
+    }
     let ctx = p.ctx();
     let scale = sprite::scale(ctx, percent);
     if motion::still() {
@@ -229,6 +232,9 @@ fn on_screen(ctx: &Context) -> f32 {
 
 /// A small one that only wobbles where it stands, for the island.
 pub fn beside(p: &Painter, feet: Pos2, since: f32) {
+    if !pack::HAS_PORING {
+        return;
+    }
     let ctx = p.ctx();
     let scale = sprite::scale(ctx, 40);
     let t = if motion::still() { 0.0 } else { since };

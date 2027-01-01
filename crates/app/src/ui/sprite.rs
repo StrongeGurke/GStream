@@ -58,6 +58,11 @@ impl Shelf {
         self.packs.ready().cloned().unwrap_or_default()
     }
 
+    /// The folder was read and no pack was found, which builds without a built-in pet start with.
+    pub fn none(&self) -> bool {
+        self.packs.ready().is_some_and(Vec::is_empty)
+    }
+
     pub fn install(&self, rt: &Rt, file: PathBuf) -> Load<Result<Manifest, Problem>> {
         let dir = self.dir.clone();
         blocking(rt, move || pack::install(&file, &dir))

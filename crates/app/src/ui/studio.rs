@@ -124,6 +124,13 @@ impl Page {
                 self.stage(ui, cx, pack, &pet);
                 self.shelf(ui, cx, &packs);
                 self.animations(ui, cx, pack);
+            } else if cx.pets.none() {
+                w::wrapped(
+                    ui,
+                    tr("There is no pet here yet. Add a pet pack below to get one."),
+                    regular(13.0),
+                    theme::muted(),
+                );
             } else {
                 w::spinner_small(ui);
             }
@@ -662,12 +669,14 @@ fn behaviour(ui: &mut Ui, pet: &mut PetConfig) {
     }
     switch(ui, tr("Takes naps"), "", &mut pet.naps);
     switch(ui, tr("Dances to music"), "", &mut pet.react);
-    switch(
-        ui,
-        tr("Poring comes to play"),
-        tr("Hops along when you choose “Play together”."),
-        &mut pet.friend,
-    );
+    if crate::pet::pack::HAS_PORING {
+        switch(
+            ui,
+            tr("Poring comes to play"),
+            tr("Hops along when you choose “Play together”."),
+            &mut pet.friend,
+        );
+    }
     switch(ui, tr("Gives tips"), "", &mut pet.tips);
     switch(ui, tr("Stays during videos"), "", &mut pet.during_video);
 }
