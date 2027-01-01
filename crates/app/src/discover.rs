@@ -31,7 +31,9 @@ impl Default for Requests {
         Self {
             seerr: String::new(),
             owner: String::new(),
-            popular: true,
+            // The catalogue isn't a free service, and Android builds go to F-Droid: off there
+            // until somebody switches it on, see docs/F-DROID.md.
+            popular: !cfg!(target_os = "android"),
         }
     }
 }
@@ -468,6 +470,20 @@ pub fn title_of(item: &Item) -> Option<Title> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_public_catalogue_starts_off_on_android_only() {
+        let fresh = Requests::default();
+        assert_eq!(fresh.popular, !cfg!(target_os = "android"));
+        // Settings of a version that didn't say are taken as fresh ones.
+        let old: Requests = serde_json::from_str(r#"{"seerr":""}"#).unwrap();
+        assert_eq!(old.popular, fresh.popular);
+        // A choice that was made stays.
+        for said in [true, false] {
+            let kept: Requests = serde_json::from_str(&format!(r#"{{"popular":{said}}}"#)).unwrap();
+            assert_eq!(kept.popular, said);
+        }
+    }
 
     fn item(name: &str, year: i32, tmdb: &str) -> Item {
         Item {
