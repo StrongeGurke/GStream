@@ -33,7 +33,10 @@ pub fn show(ctx: &Context, cx: &mut Cx) {
     let width = 520.0_f32.min(ctx.content_rect().width() - 40.0);
     Area::new(id.with("card"))
         .order(Order::Middle)
-        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, shift - 26.0))
+        .anchor(
+            Align2::CENTER_BOTTOM,
+            vec2(0.0, shift - 26.0 - super::widgets::above_dock(ctx)),
+        )
         .show(ctx, |ui| {
             ui.multiply_opacity(k.max(0.02));
             Frame::popup(ui.style())

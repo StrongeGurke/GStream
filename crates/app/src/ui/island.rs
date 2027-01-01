@@ -225,6 +225,8 @@ pub struct Place<'a> {
     pub section: Section,
     /// A page that came from another, which the back button at the top leads to.
     pub back_button: bool,
+    /// The page that shows what is playing, which needs no bar for it.
+    pub player_page: bool,
     pub title: &'a str,
     /// Key of the active tab: `home` or a library id.
     pub tab: &'a str,
@@ -533,7 +535,11 @@ impl Island {
             ),
             content_size,
         );
-        if phone && matches!(mode, Mode::Nav | Mode::Compact | Mode::Search) && pb.is_audio() {
+        if phone
+            && matches!(mode, Mode::Nav | Mode::Compact | Mode::Search)
+            && pb.is_audio()
+            && !place.player_page
+        {
             self.music_bar(ctx, cx, pb);
         }
         let opacity = match self.leaving {

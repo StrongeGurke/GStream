@@ -312,38 +312,34 @@ pub fn panel(ui: &mut Ui, cx: &mut Cx) {
 /// may already need Tor.
 pub fn corner(ctx: &egui::Context, mode: &mut TorMode) {
     let s = tor::status();
+    // A phone has no room beside what is there: only the onion, in the top corner.
+    let phone = super::phone(ctx.content_rect().width(), 600.0);
     Area::new(Id::unique("tor-corner"))
         .order(Order::Foreground)
         .anchor(
-            // A phone's width is taken by the island at the top.
-            if super::phone(ctx.content_rect().width(), 600.0) {
-                Align2::RIGHT_BOTTOM
-            } else {
-                Align2::RIGHT_TOP
-            },
-            if super::phone(ctx.content_rect().width(), 600.0) {
-                vec2(-18.0, -84.0)
-            } else {
-                vec2(-18.0, 18.0)
-            },
+            Align2::RIGHT_TOP,
+            vec2(-18.0, if phone { 16.0 } else { 18.0 }),
         )
         .show(ctx, |ui| {
             let p = ui.painter().clone();
             let text = format!("Tor  ·  {}", short(s));
             let g = w::layout(&p, &text, semibold(13.0), theme::text(), 240.0, 1);
-            let size = vec2(g.size().x + 60.0, 38.0);
+            let size = vec2(if phone { 38.0 } else { g.size().x + 60.0 }, 38.0);
             let (rect, r) = ui.allocate_exact_size(size, Sense::click());
             let t = ui.ctx().animate_bool(r.id, r.hovered());
             p.rect_filled(rect, 19.0, DEEP.lerp_to_gamma(DUSK, t));
             let edge = egui::Stroke::new(1.0, theme::alpha(LILAC, 0.2));
             p.rect_stroke(rect, 19.0, edge, egui::StrokeKind::Inside);
             let id = Id::unique("tor-corner-onion");
-            onion(&p, id, pos2(rect.left() + 21.0, rect.center().y), 11.0, s);
-            p.galley(
-                pos2(rect.left() + 40.0, rect.center().y - g.size().y / 2.0),
-                g,
-                theme::text(),
-            );
+            let x = if phone { 19.0 } else { 21.0 };
+            onion(&p, id, pos2(rect.left() + x, rect.center().y), 11.0, s);
+            if !phone {
+                p.galley(
+                    pos2(rect.left() + 40.0, rect.center().y - g.size().y / 2.0),
+                    g,
+                    theme::text(),
+                );
+            }
             w::focus_ring(&p, &r, rect, 19.0);
             r.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::CheckBox, true, mode.enabled, &text)

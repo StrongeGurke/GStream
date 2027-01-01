@@ -215,7 +215,10 @@ pub fn undo(ctx: &egui::Context, cx: &mut Cx, since: &mut Option<f64>) {
     }
     egui::Area::new(Id::unique("undo-opinion"))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -26.0))
+        .anchor(
+            egui::Align2::CENTER_BOTTOM,
+            vec2(0.0, -26.0 - super::widgets::above_dock(ctx)),
+        )
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
                 .inner_margin(egui::Margin::symmetric(16, 10))

@@ -505,6 +505,14 @@ impl Session {
         }
     }
 
+    /// The page of what is playing has the controls itself.
+    pub fn is_now_playing(&self) -> bool {
+        matches!(
+            self.pages.last().map(|p| &p.view),
+            Some(View::NowPlaying(_))
+        )
+    }
+
     /// Whether the page came from another one, and not from the dock itself.
     pub fn has_back_button(&self) -> bool {
         let Some(page) = self.pages.last() else {

@@ -243,7 +243,9 @@ impl Island {
         );
         let size = vec2(g.size().x + 70.0, (g.size().y + 24.0).max(46.0));
         let bottom = island.top() - GAP + (1.0 - k) * 24.0;
-        let min = pos2(screen.center().x - size.x / 2.0, bottom - size.y);
+        // Over a sheet that fills the screen it lies on the sheet.
+        let top = (bottom - size.y).max(screen.top() + GAP);
+        let min = pos2(screen.center().x - size.x / 2.0, top);
         let rect = Rect::from_min_size(min, size);
         symbol_at = pos2(rect.left() + 28.0, rect.center().y);
         let area = Area::new(Id::unique("island-above"))

@@ -1839,6 +1839,15 @@ pub fn set_covered(ctx: &egui::Context, height: f32) {
     ctx.data_mut(|d| d.insert_temp(Id::unique("covered-bottom"), height));
 }
 
+/// How far up from the bottom something has to keep on a phone, whose dock lies there.
+pub fn above_dock(ctx: &egui::Context) -> f32 {
+    if !super::TOUCH {
+        return 0.0;
+    }
+    ctx.data(|d| d.get_temp(Id::unique("covered-bottom")))
+        .unwrap_or(0.0)
+}
+
 /// Closes a scrolling page so that its last row can be moved clear of the mini player.
 pub fn page_end(ui: &mut Ui) {
     let covered = ui

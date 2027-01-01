@@ -1396,7 +1396,8 @@ impl App {
         let video = self.pb.is_video();
         let covered = video && self.place != Place::Mini;
         let bottom = if crate::ui::TOUCH {
-            let bar = self.pb.is_audio() || (video && !covered);
+            let music = self.pb.is_audio() && !session.is_now_playing();
+            let bar = music || (video && !covered);
             crate::ui::island::covered(bar)
         } else if video && !covered {
             mini_size(ui.max_rect()).y
@@ -1457,6 +1458,7 @@ impl App {
             let place = Where {
                 section: session.section(),
                 back_button: session.has_back_button(),
+                player_page: session.is_now_playing(),
                 title: session.title(),
                 tab: session.tab(),
                 searching: session.is_search(),
