@@ -243,7 +243,8 @@ def codecs():
 def log(tag):
     """What the app said about `tag` since the log was cleared."""
     lines = adb("logcat", "-d", "-s", "GStream").decode(errors="replace").splitlines()
-    return [l.split(f"{tag}: ", 1)[1] for l in lines if f"{tag}: " in l]
+    # Each line starts with the module that wrote it, which may be named like the tag.
+    return [l.rsplit(f"{tag}: ", 1)[1] for l in lines if f"{tag}: " in l]
 
 
 def place(x, y):
