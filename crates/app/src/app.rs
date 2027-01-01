@@ -585,6 +585,9 @@ impl App {
             return self.video_in(ui, session);
         }
         let screen = ui.max_rect();
+        if crate::ui::TOUCH {
+            return self.video_bar(&ctx, session);
+        }
         let size = mini_size(screen);
         let rect = Rect::from_min_size(screen.max - size - vec2(24.0, 24.0), size);
         Area::new(Id::unique("mini"))
@@ -596,6 +599,53 @@ impl App {
                 let mut ui =
                     ui.new_child(egui::UiBuilder::new().id_salt("mini-video").max_rect(rect));
                 self.video_in(&mut ui, session);
+            });
+    }
+
+    /// The small player of a phone: a bar on the dock with the picture, the title and two
+    /// buttons. A tap on it opens the video again.
+    fn video_bar(&mut self, ctx: &egui::Context, session: &Session) {
+        let bar = crate::ui::island::bar_rect(ctx.content_rect());
+        let thumb = crate::ui::island::thumb(bar);
+        Area::new(Id::unique("mini"))
+            .order(Order::Middle)
+            .fixed_pos(bar.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                let (rect, r) = ui.allocate_exact_size(bar.size(), egui::Sense::click());
+                crate::ui::island::card(ui.painter(), rect);
+                let mut picture =
+                    ui.new_child(egui::UiBuilder::new().id_salt("mini-video").max_rect(thumb));
+                picture.set_clip_rect(thumb);
+                self.video_in(&mut picture, session);
+                let Some(current) = &self.pb.current else {
+                    return;
+                };
+                let (title, sub) = labels(&current.item);
+                let p = ui.painter();
+                let x = thumb.right() + 12.0;
+                let room = rect.right() - 104.0 - x;
+                let y = rect.center().y;
+                let font = theme::semibold(13.5);
+                w::line(p, pos2(x, y - 18.0), &title, font, theme::text(), room);
+                let font = theme::regular(12.5);
+                w::line(p, pos2(x, y + 2.0), &sub, font, theme::muted(), room);
+                let slot = |from_right: f32| {
+                    let center = pos2(rect.right() - from_right, y);
+                    Rect::from_center_size(center, vec2(44.0, 44.0))
+                };
+                let mut play =
+                    ui.new_child(egui::UiBuilder::new().id_salt("play").max_rect(slot(76.0)));
+                crate::ui::now_playing::play_button(&mut play, &mut self.pb, 44.0);
+                let mut stop =
+                    ui.new_child(egui::UiBuilder::new().id_salt("stop").max_rect(slot(28.0)));
+                if w::round(&mut stop, icon::X, tr("Stop"), 44.0, false).clicked() {
+                    self.pb.stop(&session.client);
+                }
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title));
+                if r.clicked() {
+                    self.place = Place::Full;
+                }
             });
     }
 
@@ -1335,17 +1385,25 @@ impl App {
             && (!self.pb.is_video() || self.place == Place::Mini || self.cfg.pet.during_video);
         self.pet.keys(&ctx, &self.cfg.pet, drawn);
         self.keys(&ctx, session);
+        let dragged = crate::ui::touch::scrolled(&ctx);
+        if dragged != 0.0 && session.is_search() {
+            // Somebody who scrolls through results is done typing: the keyboard makes room.
+            ctx.memory_mut(|m| m.surrender_focus(crate::ui::island::search_id()));
+        }
         self.island
-            .on_scroll(ctx.input(|i| i.smooth_scroll_delta().y));
+            .on_scroll(ctx.input(|i| i.smooth_scroll_delta().y) + dragged);
 
         let video = self.pb.is_video();
         let covered = video && self.place != Place::Mini;
-        let mini = if video && !covered {
+        let bottom = if crate::ui::TOUCH {
+            let bar = self.pb.is_audio() || (video && !covered);
+            crate::ui::island::covered(bar)
+        } else if video && !covered {
             mini_size(ui.max_rect()).y
         } else {
             0.0
         };
-        w::set_covered(&ctx, mini);
+        w::set_covered(&ctx, bottom);
         if !covered {
             ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
             if crate::ui::cute::on() {
@@ -1360,14 +1418,20 @@ impl App {
                 updates: &mut self.updates,
                 actions: &mut self.actions,
             };
+            theme::set_back_button(session.has_back_button());
             session.show(ui, &mut env, &mut self.pb, &self.island.search);
-            // Content fades out below the island.
-            let top = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), 84.0));
-            ui.painter().add(Shape::gradient_rect(
-                top,
-                egui::Direction::TopDown,
-                [Color32::from_black_alpha(190), Color32::TRANSPARENT],
-            ));
+            // Content fades out under the island, which is at the bottom where a thumb is.
+            let page = ui.max_rect();
+            let fade = [Color32::from_black_alpha(190), Color32::TRANSPARENT];
+            let (area, from) = if crate::ui::TOUCH {
+                let height = crate::ui::island::covered(false) + 24.0;
+                let min = pos2(page.left(), page.bottom() - height);
+                (Rect::from_min_max(min, page.max), egui::Direction::BottomUp)
+            } else {
+                let area = Rect::from_min_size(page.min, vec2(page.width(), 84.0));
+                (area, egui::Direction::TopDown)
+            };
+            ui.painter().add(Shape::gradient_rect(area, from, fade));
         }
         if video {
             self.video(ui, session);
@@ -1391,6 +1455,8 @@ impl App {
         let mut cx = session.cx(&mut env, playing.as_deref());
         if self.place != Place::Pip {
             let place = Where {
+                section: session.section(),
+                back_button: session.has_back_button(),
                 title: session.title(),
                 tab: session.tab(),
                 searching: session.is_search(),

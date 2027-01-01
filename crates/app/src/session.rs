@@ -22,8 +22,15 @@ use crate::task::{Load, Rt};
 use crate::theme;
 use crate::ui::discover::Find;
 use crate::ui::{
-    detail::Detail, home::Home, island::Island, library::Library, live::Live,
-    now_playing::NowPlaying, search::Search, settings::Settings, stats::Stats,
+    detail::Detail,
+    home::Home,
+    island::{Island, Section},
+    library::Library,
+    live::Live,
+    now_playing::NowPlaying,
+    search::Search,
+    settings::Settings,
+    stats::Stats,
 };
 
 /// Name of the sign-in to Seerr for the island.
@@ -109,6 +116,8 @@ pub struct Session {
     pub views: Vec<Item>,
     pub sync: Sync,
     pages: Vec<Page>,
+    /// A search that was closed on a phone, still on its way down, and since when.
+    leaving: Option<(Page, Option<f64>)>,
     next_id: u64,
     shown_since: f64,
     shown_from: eframe::egui::Vec2,
@@ -166,6 +175,7 @@ impl Session {
             views,
             sync: Sync::default(),
             pages: Vec::new(),
+            leaving: None,
             next_id: 0,
             shown_since: 0.0,
             shown_from: eframe::egui::Vec2::ZERO,
@@ -442,8 +452,12 @@ impl Session {
     }
 
     pub fn back(&mut self) {
-        if self.pages.len() > 1 {
-            self.pages.pop();
+        if self.pages.len() > 1
+            && let Some(page) = self.pages.pop()
+            && crate::ui::TOUCH
+            && matches!(page.view, View::Search(_))
+        {
+            self.leaving = Some((page, None));
         }
     }
 
@@ -473,6 +487,35 @@ impl Session {
 
     pub fn can_go_back(&self) -> bool {
         self.pages.len() > 1
+    }
+
+    /// The place of a phone's dock the open page belongs to.
+    pub fn section(&self) -> Section {
+        let Some(page) = self.pages.last() else {
+            return Section::Home;
+        };
+        match &page.view {
+            View::Search(_) => Section::Search,
+            View::Explore(_) => Section::Discover,
+            View::Settings(_) | View::Stats(_) => Section::You,
+            // Pages further in keep the place they were reached from.
+            _ if page.tab == "home" => Section::Home,
+            _ if !page.tab.is_empty() => Section::Library,
+            _ => Section::You,
+        }
+    }
+
+    /// Whether the page came from another one, and not from the dock itself.
+    pub fn has_back_button(&self) -> bool {
+        let Some(page) = self.pages.last() else {
+            return false;
+        };
+        let place = match &page.view {
+            View::Home(_) | View::Explore(_) | View::Search(_) => true,
+            View::Library(_) => self.pages.len() == 2 && !page.tab.is_empty(),
+            _ => false,
+        };
+        self.pages.len() > 1 && !place
     }
 
     /// A hint about the open page, for the pet.
@@ -573,6 +616,16 @@ impl Session {
                 std::cmp::Ordering::Less => vec2(-34.0, 0.0),
                 std::cmp::Ordering::Equal => vec2(0.0, 18.0),
             };
+            if crate::ui::TOUCH {
+                // On a phone the search comes up from the island that became its field. What
+                // it leaves behind simply shows again.
+                if matches!(page.view, View::Search(_)) {
+                    self.shown_from = vec2(0.0, 56.0);
+                    self.leaving = None;
+                } else if self.leaving.is_some() {
+                    self.shown_from = vec2(0.0, 0.0);
+                }
+            }
             self.depth = depth;
             // With a cover on its way the page holds still, so that the picture is what moves.
             if crate::ui::cover::in_flight(ui.ctx()) {
@@ -608,6 +661,7 @@ impl Session {
         let mut body = ui.new_child(UiBuilder::new().id_salt(("page", page.id)).max_rect(rect));
         body.set_opacity(t);
         let playing = pb.current.as_ref().map(|c| c.item.id.clone());
+        let mut leaving = self.leaving.take();
         let cx = &mut self.cx(env, playing.as_deref());
         match &mut page.view {
             View::Home(v) => v.show(&mut body, cx),
@@ -621,7 +675,25 @@ impl Session {
             View::Find(v) => v.show(&mut body, cx),
             View::Explore(v) => v.show(&mut body, cx),
         }
+        // The closed search goes down over the page it came from.
+        if let Some((closed, since)) = &mut leaving {
+            let t = theme::ease_out((now - *since.get_or_insert(now)) as f32 / 0.24);
+            if t >= 1.0 || cx.cfg.reduce_motion {
+                leaving = None;
+            } else if let View::Search(v) = &mut closed.view {
+                let ground = theme::alpha(theme::bg(), 1.0 - t);
+                ui.painter().rect_filled(ui.max_rect(), 0.0, ground);
+                let rect = ui.max_rect().translate(vec2(0.0, 72.0 * t));
+                let id = UiBuilder::new().id_salt(("page", closed.id)).max_rect(rect);
+                let mut over = ui.new_child(id);
+                over.disable();
+                over.set_opacity(1.0 - t);
+                v.show(&mut over, cx, search);
+                ui.ctx().request_repaint();
+            }
+        }
         crate::ui::cover::draw(ui.ctx(), cx.images, cx.client);
+        self.leaving = leaving;
         self.pages.push(page);
     }
 

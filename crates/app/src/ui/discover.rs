@@ -477,7 +477,7 @@ impl Find {
     }
 
     fn offer(&mut self, ui: &mut Ui, cx: &mut Cx, release: Release) {
-        ui.add_space(theme::TOP + 20.0);
+        ui.add_space(theme::top() + 20.0);
         ui.horizontal_top(|ui| {
             ui.add_space(MARGIN);
             let wide = ui.available_width() > 620.0;

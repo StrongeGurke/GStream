@@ -55,6 +55,8 @@ enum Gesture {
 
 #[derive(Clone, Default)]
 struct Touch {
+    /// How far a finger pulled a page up or down in this frame.
+    scrolled: f32,
     /// The areas shown in this frame, and in the one before.
     now: Vec<Area>,
     last: Vec<Area>,
@@ -98,6 +100,11 @@ pub fn page<R>(ui: &Ui, out: &ScrollAreaOutput<R>) {
 /// A row on a page that scrolls sideways.
 pub fn row<R>(ui: &Ui, out: &ScrollAreaOutput<R>) {
     add(ui, out, Axis::Sideways);
+}
+
+/// How far a finger pulled a page in this frame, downwards counting up.
+pub fn scrolled(ctx: &Context) -> f32 {
+    with(ctx, |t| t.scrolled)
 }
 
 /// How far a finger may move and still tap, and how long until it is holding: as Android has it.
@@ -202,9 +209,18 @@ pub fn begin(ctx: &Context) {
     }
 
     let coasting = areas.iter().filter(moving).map(|a| a.rect).collect();
+    let pulled = ctx
+        .dragged_id()
+        .is_some_and(|d| (areas.iter()).any(|a| a.axis == Axis::UpDown && a.drag() == d));
+    let scrolled = if pulled {
+        ctx.input(|i| i.pointer.delta().y)
+    } else {
+        0.0
+    };
     with(ctx, |t| {
         t.gesture = gesture;
         t.coasting = coasting;
+        t.scrolled = scrolled;
     });
 }
 

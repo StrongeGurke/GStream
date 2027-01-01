@@ -238,6 +238,12 @@ pub fn danger(ui: &mut Ui, glyph: &str, text: &str) -> Response {
     capsule(ui, glyph, text, true, fills)
 }
 
+/// The main action of a page on a phone, as wide as what is left of the line.
+pub fn wide_pill(ui: &mut Ui, glyph: &str, text: &str) -> Response {
+    let width = Some(ui.available_width());
+    capsule_of(ui, glyph, text, true, theme::primary(), width)
+}
+
 /// Dark text if `primary`, light text otherwise.
 pub fn capsule(
     ui: &mut Ui,
@@ -245,6 +251,17 @@ pub fn capsule(
     text: &str,
     primary: bool,
     fills: [Color32; 2],
+) -> Response {
+    capsule_of(ui, glyph, text, primary, fills, None)
+}
+
+fn capsule_of(
+    ui: &mut Ui,
+    glyph: &str,
+    text: &str,
+    primary: bool,
+    fills: [Color32; 2],
+    wide: Option<f32>,
 ) -> Response {
     let color = if primary {
         theme::on_accent()
@@ -254,8 +271,10 @@ pub fn capsule(
     let font = semibold(14.5);
     let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     let icon_w = if glyph.is_empty() { 0.0 } else { 26.0 };
-    let w = g.size().x + icon_w + if text.is_empty() { 18.0 } else { 38.0 };
-    let (rect, r) = ui.allocate_exact_size(vec2(w, 42.0), Sense::click());
+    let fits = g.size().x + icon_w + if text.is_empty() { 18.0 } else { 38.0 };
+    let w = wide.map_or(fits, |w| w.max(fits));
+    let height = if wide.is_some() { 48.0 } else { 42.0 };
+    let (rect, r) = ui.allocate_exact_size(vec2(w, height), Sense::click());
     let t = ui.ctx().animate_bool(r.id, r.hovered());
     let fill = fills[0].lerp_to_gamma(fills[1], t);
     let p = ui.painter();
@@ -270,7 +289,8 @@ pub fn capsule(
         );
         motion::edge_glow(p, body, 21.0, t);
     }
-    let mut x = rect.left() + if text.is_empty() { 9.0 } else { 19.0 };
+    // In the middle of a wide one.
+    let mut x = rect.left() + (w - fits) / 2.0 + if text.is_empty() { 9.0 } else { 19.0 };
     if !glyph.is_empty() {
         let font = |g: &str| symbol::font(g, 18.0, primary);
         motion::swap(p, r.id, pos2(x + 9.0, rect.center().y), glyph, font, color);
@@ -290,8 +310,11 @@ pub fn round(ui: &mut Ui, glyph: &str, tip: &str, size: f32, on: bool) -> Respon
 
 /// [`round`] for a button that shows more than its name while the pointer is on it.
 pub fn round_untold(ui: &mut Ui, glyph: &str, name: &str, size: f32, on: bool) -> Response {
-    let (rect, r) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    paint_round(ui, rect, &r, glyph, size * 0.5, on);
+    // A finger needs more room than what is drawn.
+    let hit = if super::TOUCH { size.max(44.0) } else { size };
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(hit), Sense::click());
+    let seen = Rect::from_center_size(rect.center(), Vec2::splat(size));
+    paint_round(ui, seen, &r, glyph, size * 0.5, on);
     info(&r, name);
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -1821,7 +1844,9 @@ pub fn page_end(ui: &mut Ui) {
     let covered = ui
         .data(|d| d.get_temp(Id::unique("covered-bottom")))
         .unwrap_or(0.0_f32);
-    ui.add_space(54.0 + covered);
+    // On a phone `covered` is all of what lies over the end of a page.
+    let room = if super::TOUCH { 20.0 } else { 54.0 };
+    ui.add_space(room + covered);
 }
 
 /// Scrollable page body with margins. All simple pages use this.
@@ -1833,7 +1858,7 @@ pub fn page(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl F
             let margin = egui::Margin {
                 left: theme::MARGIN as i8,
                 right: theme::MARGIN as i8,
-                top: theme::TOP as i8,
+                top: theme::top() as i8,
                 bottom: 0,
             };
             egui::Frame::NONE.inner_margin(margin).show(ui, add);

@@ -51,7 +51,7 @@ impl NowPlaying {
         let wide = rect.width() > 900.0;
         let body = rect
             .shrink2(vec2(MARGIN, 0.0))
-            .with_min_y(rect.top() + theme::TOP)
+            .with_min_y(rect.top() + theme::top())
             .with_max_y(rect.bottom() - 30.0);
         let (left, right) = if wide {
             body.split_left_right_at_fraction(0.45)

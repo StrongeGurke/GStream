@@ -230,7 +230,10 @@ impl VideoUi {
                 controls.disable();
             }
             if small {
-                self.mini_controls(&mut controls, pb, &mut out);
+                // On a phone the bar around the picture has the buttons.
+                if !(super::TOUCH && place == Place::Mini) {
+                    self.mini_controls(&mut controls, pb, &mut out);
+                }
             } else {
                 self.controls(
                     &mut controls,

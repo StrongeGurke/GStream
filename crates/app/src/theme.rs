@@ -145,10 +145,23 @@ pub fn primary() -> [Color32; 2] {
     palette().primary
 }
 
-/// Height reserved for the island at the top of pages without a hero.
-pub const TOP: f32 = 92.0;
-/// Horizontal page margin.
-pub const MARGIN: f32 = 44.0;
+/// Height kept free at the top of pages without a hero: for the island, or on a phone, whose
+/// island is at the bottom, for the back button where there is one.
+pub fn top() -> f32 {
+    f32::from(TOP.load(Ordering::Relaxed))
+}
+
+static TOP: AtomicU8 = AtomicU8::new(if cfg!(windows) { 92 } else { 20 });
+
+/// Only for phones: whether the open page has a back button at its top.
+pub fn set_back_button(shown: bool) {
+    if !cfg!(windows) {
+        TOP.store(if shown { 60 } else { 20 }, Ordering::Relaxed);
+    }
+}
+
+/// Horizontal page margin. A phone's width belongs to what is on it.
+pub const MARGIN: f32 = if cfg!(windows) { 44.0 } else { 20.0 };
 
 /// Symbols are moved down by this much of the font size, to the middle of Inter's capitals. Only
 /// matters where a symbol appears inside of text; everything else is centered by `ui::symbol`.

@@ -946,6 +946,19 @@ pub fn tabs<T: PartialEq + Clone>(
     value: &mut T,
     options: &[(T, &str)],
 ) -> bool {
+    // A phone has no room for several lines of choices: they scroll sideways in one.
+    if super::phone(ui.available_width(), 600.0) {
+        let salt = Id::unique(("tab-row", &id));
+        let scrolled = egui::ScrollArea::horizontal()
+            .id_salt(salt)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| tabs_in_row(ui, id, value, options))
+                    .inner
+            });
+        super::touch::row(ui, &scrolled);
+        return scrolled.inner;
+    }
     ui.horizontal_wrapped(|ui| tabs_in_row(ui, id, value, options))
         .inner
 }
@@ -969,7 +982,8 @@ pub fn tabs_in_row<T: PartialEq + Clone>(
             .layout_no_wrap((*name).to_owned(), semibold(13.0), theme::text());
         // Where other choices take these ones' place, the chips grow into their new size.
         let width = spring(ui.ctx(), id.with(("chip", n)), g.size().x + 25.0);
-        let (rect, r) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
+        let height = if super::TOUCH { 40.0 } else { 32.0 };
+        let (rect, r) = ui.allocate_exact_size(vec2(width, height), Sense::click());
         if r.clicked() && v != value {
             *value = v.clone();
             changed = true;

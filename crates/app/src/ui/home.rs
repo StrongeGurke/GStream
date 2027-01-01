@@ -259,7 +259,7 @@ impl Home {
                     if hero {
                         self.hero(ui, cx);
                     } else {
-                        ui.add_space(theme::TOP);
+                        ui.add_space(theme::top());
                     }
                     super::hints::show(ui, cx);
                     self.together(ui, cx);

@@ -167,7 +167,7 @@ impl Explore {
                     .inner_margin(eframe::egui::Margin {
                         left: theme::MARGIN as i8,
                         right: theme::MARGIN as i8,
-                        top: theme::TOP as i8,
+                        top: theme::top() as i8,
                         bottom: 0,
                     })
                     .show(ui, |ui| {

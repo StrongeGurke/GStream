@@ -1,4 +1,5 @@
-//! The Dynamic Island: one pill that morphs between navigation, search, messages and panels.
+//! The Dynamic Island: one pill that morphs between navigation, search, messages and panels. At
+//! the top of a window, and at the bottom where a thumb is, see `mobile`.
 
 use crate::i18n::{tr, tr_with};
 use std::collections::VecDeque;
@@ -20,6 +21,9 @@ use crate::cx::{Action, Cx, Dialog, Route};
 use crate::playback::Playback;
 use crate::sync::Sync;
 use crate::theme::{self, Spring, regular, semibold};
+
+mod mobile;
+pub use mobile::{GAP, bar_rect, card, covered, thumb};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
@@ -150,6 +154,8 @@ pub struct Island {
     focus_search: bool,
     nav_width: f32,
     errands: Errands,
+    /// Where the bottom of the island is on a phone, which rides on the keyboard.
+    floor: Option<Spring>,
 }
 
 /// A tab of the bar, painted after the highlight that travels between them.
@@ -203,8 +209,22 @@ fn highlight(ui: &Ui, under: egui::layers::ShapeIdx, tabs: Vec<Tab>) {
     }
 }
 
+/// The places of the dock at the bottom of a phone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Section {
+    #[default]
+    Home,
+    Discover,
+    Search,
+    Library,
+    You,
+}
+
 /// Where we are, for highlighting and the compact title.
 pub struct Place<'a> {
+    pub section: Section,
+    /// A page that came from another, which the back button at the top leads to.
+    pub back_button: bool,
     pub title: &'a str,
     /// Key of the active tab: `home` or a library id.
     pub tab: &'a str,
@@ -250,6 +270,7 @@ impl Default for Island {
             focus_search: false,
             nav_width: 600.0,
             errands: Errands::default(),
+            floor: None,
         }
     }
 }
@@ -327,7 +348,14 @@ impl Island {
         false
     }
 
-    fn pick_mode(&mut self, toast: bool, errand: bool, place: &Place, audio: bool) -> Mode {
+    fn pick_mode(
+        &mut self,
+        toast: bool,
+        errand: bool,
+        place: &Place,
+        audio: bool,
+        elsewhere: bool,
+    ) -> Mode {
         if place.video {
             self.return_focus = false;
             self.opened_by_key = false;
@@ -345,6 +373,8 @@ impl Island {
             None if toast => Mode::Toast,
             None if place.video => Mode::Hidden,
             None if place.searching => Mode::Search,
+            // Typing somewhere else needs the room.
+            None if elsewhere => Mode::Hidden,
             None if self.compact => Mode::Compact,
             None => Mode::Nav,
         }
@@ -369,7 +399,18 @@ impl Island {
         }
         self.errands.wake(ctx, now);
         let errand = self.errands.shown(now).is_some();
-        let mode = self.pick_mode(toast, errand, place, pb.is_audio());
+        let phone = super::TOUCH;
+        // On a phone news float above the island, which stays where it can be used.
+        let takes_over = !phone;
+        let elsewhere =
+            phone && ctx.egui_wants_keyboard_input() && !ctx.memory(|m| m.has_focus(search_id()));
+        let mode = self.pick_mode(
+            toast && takes_over,
+            errand && takes_over,
+            place,
+            pb.is_audio(),
+            elsewhere,
+        );
         if self.errands.lands(now) && !still {
             // It gives way where it is hit and gets wider for a moment.
             self.height.kick(190.0);
@@ -390,11 +431,19 @@ impl Island {
         }
         let shown = self.leaving.unwrap_or(mode);
         let audio = pb.is_audio();
-        let max = vec2(screen.width() - 32.0, screen.height() - 28.0);
+        let max = if phone {
+            screen.size() - Vec2::splat(2.0 * GAP)
+        } else {
+            vec2(screen.width() - 32.0, screen.height() - 28.0)
+        };
         let size_of = |mode: Mode| {
             let measure = ctx.layer_painter(egui::LayerId::background());
             let size = match mode {
                 Mode::Hidden => vec2(90.0, 0.0),
+                Mode::Nav if phone => vec2(self.nav_width, mobile::DOCK),
+                Mode::Compact if phone => vec2(self.nav_width, mobile::COMPACT),
+                Mode::Search if phone => vec2(560.0, mobile::FIELD),
+                Mode::Panel(_) if phone => vec2(480.0, self.panel_height),
                 Mode::Nav => vec2(self.nav_width, 54.0),
                 Mode::Compact => {
                     let g = layout(
@@ -443,10 +492,27 @@ impl Island {
         if mode == Mode::Hidden && size.y < 2.0 {
             return;
         }
-        let rect = Rect::from_min_size(
-            pos2(screen.center().x - size.x / 2.0, screen.top() + 14.0),
-            size,
-        );
+        // The keyboard moves the floor. What comes in steps is followed, a jump is eased.
+        let floor = if phone {
+            let goal = screen.bottom() - GAP;
+            let floor = self.floor.get_or_insert(Spring::at(goal));
+            if still || (goal - floor.pos).abs() < 24.0 {
+                *floor = Spring::at(goal);
+            } else if floor.step(goal, dt) {
+                ctx.request_repaint();
+            }
+            floor.pos
+        } else {
+            0.0
+        };
+        let top = |height: f32| {
+            if phone {
+                floor - height
+            } else {
+                screen.top() + 14.0
+            }
+        };
+        let rect = Rect::from_min_size(pos2(screen.center().x - size.x / 2.0, top(size.y)), size);
         // Content belongs to the final size and hangs from the top edge, so it never jumps.
         let content_size = size_of(shown);
         // Aims at where the island will have its symbol, not at where that is right now.
@@ -455,10 +521,21 @@ impl Island {
             screen.center().x - open.x / 2.0 + 29.0,
             rect.top() + open.y / 2.0,
         );
+        // On a phone it hangs from the bottom edge instead, which is the one that stays.
         let inner = Rect::from_min_size(
-            pos2(rect.center().x - content_size.x / 2.0, rect.top()),
+            pos2(
+                rect.center().x - content_size.x / 2.0,
+                if phone {
+                    rect.bottom() - content_size.y
+                } else {
+                    rect.top()
+                },
+            ),
             content_size,
         );
+        if phone && matches!(mode, Mode::Nav | Mode::Compact | Mode::Search) && pb.is_audio() {
+            self.music_bar(ctx, cx, pb);
+        }
         let opacity = match self.leaving {
             _ if still => 1.0,
             Some(_) => 1.0 - (age / LEAVE) as f32,
@@ -482,7 +559,7 @@ impl Island {
             let radius = (size.y / 2.0).min(28.0);
             let p = ui.painter();
             let shadow = egui::Shadow {
-                offset: [0, 6],
+                offset: [0, if phone { 2 } else { 6 }],
                 blur: 26,
                 spread: 0,
                 color: Color32::from_black_alpha(170),
@@ -527,19 +604,35 @@ impl Island {
             let ui = &mut content;
             match shown {
                 Mode::Hidden => {}
+                Mode::Nav if phone => self.dock(ui, cx, sync, place, false),
+                Mode::Compact if phone => self.dock(ui, cx, sync, place, true),
                 Mode::Nav => self.nav(ui, cx, pb, sync, place),
                 Mode::Compact => self.small(ui, pb, place),
                 Mode::Toast => self.message(ui),
                 Mode::Errand => self.errand(ui, now),
                 Mode::Search => self.search_field(ui, cx),
                 Mode::Panel(p) => {
-                    match p {
-                        Panel::Profile => self.profile(ui, cx, sync, t),
-                        Panel::Libraries => self.libraries(ui, cx, t),
-                        Panel::Music => self.music(ui, cx, pb, t),
-                        Panel::Hosted => self.hosted(ui, cx, pb, sync, t),
-                    }
-                    let height = ui.min_rect().height() + 2.0 * PAD;
+                    let mut panel = |island: &mut Self, ui: &mut Ui| match p {
+                        Panel::Profile => island.profile(ui, cx, sync, t),
+                        Panel::Libraries => island.libraries(ui, cx, t),
+                        Panel::Music => island.music(ui, cx, pb, t),
+                        Panel::Hosted => island.hosted(ui, cx, pb, sync, t),
+                    };
+                    let height = if phone {
+                        // A sheet that is taller than the screen scrolls.
+                        let room = screen.height() - 2.0 * (GAP + PAD);
+                        let scrolled = egui::ScrollArea::vertical()
+                            .id_salt("sheet")
+                            .max_height(room)
+                            .min_scrolled_height(room)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| panel(self, ui));
+                        super::touch::page(ui, &scrolled);
+                        scrolled.content_size.y.min(room) + 2.0 * PAD
+                    } else {
+                        panel(self, ui);
+                        ui.min_rect().height() + 2.0 * PAD
+                    };
                     if self.leaving.is_none() && (height - self.panel_height).abs() > 0.5 {
                         self.panel_height = height;
                         ui.ctx().request_repaint();
@@ -582,6 +675,18 @@ impl Island {
             }
             body
         });
+        let goal = if phone {
+            if place.back_button && self.panel.is_none() && !place.video && !place.searching {
+                Self::back_button(ctx, cx);
+            }
+            if place.video {
+                goal
+            } else {
+                self.above(ctx, rect, toast, now, still)
+            }
+        } else {
+            goal
+        };
         self.errands.fly(ctx, goal, now);
         // The click that closes a panel closes it and nothing more.
         if matches!(mode, Mode::Panel(_)) {
@@ -592,7 +697,7 @@ impl Island {
                     ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
                 });
         }
-        if toast && matches!(mode, Mode::Panel(_)) {
+        if !phone && toast && matches!(mode, Mode::Panel(_)) {
             self.bubble(
                 ctx,
                 rect,
@@ -604,7 +709,10 @@ impl Island {
             );
         }
         match mode {
-            Mode::Compact if area.response.contains_pointer() || area.inner.clicked() => {
+            // Not under a finger: what it is about to tap would move away.
+            Mode::Compact
+                if !phone && (area.response.contains_pointer() || area.inner.clicked()) =>
+            {
                 self.compact = false
             }
             Mode::Toast if area.inner.clicked() => {

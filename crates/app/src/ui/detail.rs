@@ -654,7 +654,16 @@ impl Detail {
         } else {
             tr("Play").into()
         };
-        if pill(ui, icon::PLAY, &text, true).clicked() {
+        // A phone gives the one thing most come for a line of its own.
+        let stacked = super::phone(ui.ctx().content_rect().width(), 600.0);
+        let pressed = if stacked {
+            let r = w::wide_pill(ui, icon::PLAY, &text);
+            ui.end_row();
+            r
+        } else {
+            pill(ui, icon::PLAY, &text, true)
+        };
+        if pressed.clicked() {
             cx.act(play(false, false));
         }
         if resume > 0.0
@@ -803,7 +812,7 @@ impl Detail {
     // --- Music and playlists ---
 
     fn album(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
-        ui.add_space(theme::TOP);
+        ui.add_space(theme::top());
         margin(ui, |ui| {
             let side = (ui.available_width() * 0.24).clamp(150.0, 260.0);
             ui.horizontal(|ui| {
@@ -1079,7 +1088,7 @@ impl Detail {
     }
 
     fn person(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
-        ui.add_space(theme::TOP);
+        ui.add_space(theme::top());
         margin(ui, |ui| {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::hover());
@@ -1198,17 +1207,35 @@ pub(super) fn margin(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 124.0), Sense::click());
+    // A phone's width belongs to the title, so the picture gets smaller there and the text
+    // about the episode goes below both.
+    let wide = ui.available_width();
+    let narrow = super::phone(wide, 440.0);
+    let side = if narrow { wide * 0.34 } else { 185.0 };
+    let size = vec2(side, (side * 104.0 / 185.0).round());
+    let about = (narrow && !e.overview.is_empty()).then(|| {
+        let color = alpha(theme::text(), 0.75);
+        layout(
+            ui.painter(),
+            &e.overview,
+            regular(13.5),
+            color,
+            wide - 20.0,
+            2,
+        )
+    });
+    let height = match (narrow, &about) {
+        (false, _) => 124.0,
+        (true, None) => size.y + 20.0,
+        (true, Some(g)) => size.y + 28.0 + g.size().y,
+    };
+    let (rect, r) = ui.allocate_exact_size(vec2(wide, height), Sense::click());
     if !ui.is_rect_visible(rect) {
         return;
     }
     let p = ui.painter().clone();
     let t = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
     p.rect_filled(rect, 18.0, alpha(theme::raised(), t * 0.8));
-    // A phone's width belongs to the title, so the picture gets smaller there.
-    let narrow = super::phone(rect.width(), 440.0);
-    let side = if narrow { rect.width() * 0.34 } else { 185.0 };
-    let size = vec2(side, (side * 104.0 / 185.0).round());
     let still = Rect::from_min_size(rect.min + vec2(10.0, 10.0), size);
     cx.images
         .paint(&p, cx.client, still, e.wide().as_ref(), 12.0);
@@ -1246,7 +1273,7 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
         );
     }
     let x = still.right() + if narrow { 12.0 } else { 20.0 };
-    let width = rect.right() - x - if narrow { 44.0 } else { 60.0 };
+    let width = rect.right() - x - if narrow { 48.0 } else { 60.0 };
     let title = match e.index_number {
         Some(n) => format!("{n}. {}", e.name),
         None => e.name.clone(),
@@ -1277,19 +1304,21 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
         theme::muted(),
         width,
     );
-    let g = layout(
-        &p,
-        &e.overview,
-        regular(13.5),
-        alpha(theme::text(), 0.75),
-        width,
-        3,
-    );
-    p.galley(pos2(x, rect.top() + 56.0), g, theme::text());
+    if let Some(g) = about {
+        let at = pos2(rect.left() + 10.0, still.bottom() + 8.0);
+        p.galley(at, g, theme::text());
+    } else if !narrow {
+        let color = alpha(theme::text(), 0.75);
+        let g = layout(&p, &e.overview, regular(13.5), color, width, 3);
+        p.galley(pos2(x, rect.top() + 56.0), g, theme::text());
+    }
     if data.is_favorite {
         symbol::paint(
             &p,
-            pos2(rect.right() - 28.0, rect.top() + 24.0),
+            pos2(
+                rect.right() - 28.0,
+                rect.top() + if narrow { 14.0 } else { 24.0 },
+            ),
             icon::HEART,
             theme::filled(15.0),
             theme::red(),
@@ -1303,10 +1332,13 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
             tr_with("Play {title}", &[("title", &title)]),
         )
     });
-    let info = Rect::from_center_size(
-        pos2(rect.right() - 28.0, rect.bottom() - 28.0),
-        vec2(38.0, 38.0),
-    );
+    // Beside the title on a phone, at the corner of the picture's height.
+    let low = if narrow {
+        still.center().y
+    } else {
+        rect.bottom() - 28.0
+    };
+    let info = Rect::from_center_size(pos2(rect.right() - 28.0, low), vec2(44.0, 44.0));
     let mut child = ui.new_child(UiBuilder::new().id_salt(("info", &e.id)).max_rect(info));
     let details = round(&mut child, icon::INFO, tr("Episode details"), 38.0, false).clicked();
     if details {

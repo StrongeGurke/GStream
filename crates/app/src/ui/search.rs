@@ -89,7 +89,7 @@ impl Search {
             return;
         }
         if nothing {
-            ui.add_space(theme::TOP + 6.0);
+            ui.add_space(theme::top() + 6.0);
             self.sources(ui, cx);
             if self.finder.busy() || self.beyond.busy() {
                 spinner(ui);
@@ -112,7 +112,7 @@ impl Search {
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.add_space(theme::TOP + 2.0);
+                ui.add_space(theme::top() + 2.0);
                 self.sources(ui, cx);
                 if let Some(item) = &self.top {
                     top_result(ui, cx, item);
@@ -239,7 +239,7 @@ impl Search {
             self.genres = cx.rt.fetch(async move { client.genres("").await });
         }
         self.genres.poll();
-        ui.add_space(theme::TOP + 20.0);
+        ui.add_space(theme::top() + 20.0);
         ui.horizontal(|ui| {
             ui.add_space(MARGIN);
             ui.vertical(|ui| {

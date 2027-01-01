@@ -339,14 +339,21 @@ impl Library {
 
         let full = ui.max_rect();
         let id = ui.scope_id().with(("library", self.tab, self.generation));
+        let by_name = self.query.sort == SortBy::Name && !self.query.descending;
+        let index = paged
+            && by_name
+            && (self.total.is_some_and(|t| t > 60) || self.query.letter.is_some())
+            && full.height() > 520.0;
+        // On a phone the letters would lie on the covers.
+        let beside = if index && super::TOUCH { 20.0 } else { 0.0 };
         let scrolled = ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink(false)
             .show(ui, |ui| {
                 let margin = egui::Margin {
                     left: theme::MARGIN as i8,
-                    right: theme::MARGIN as i8,
-                    top: theme::TOP as i8,
+                    right: (theme::MARGIN + beside) as i8,
+                    top: theme::top() as i8,
                     bottom: 0,
                 };
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
@@ -382,12 +389,7 @@ impl Library {
                 super::widgets::page_end(ui);
             });
         super::touch::page(ui, &scrolled);
-        let by_name = self.query.sort == SortBy::Name && !self.query.descending;
-        if paged
-            && by_name
-            && (self.total.is_some_and(|t| t > 60) || self.query.letter.is_some())
-            && full.height() > 520.0
-        {
+        if index {
             self.alphabet(ui, full);
         }
     }
@@ -400,23 +402,37 @@ impl Library {
     }
 
     fn choices(&mut self, ui: &mut Ui, cx: &mut Cx, paged: bool) {
-        ui.horizontal_wrapped(|ui| {
-            if self.tabs.len() > 1 {
-                let names: Vec<(usize, &str)> =
-                    self.tabs.iter().map(|t| t.name).enumerate().collect();
-                let mut tab = self.tab;
-                if motion::tabs_in_row(ui, "library", &mut tab, &names) {
-                    self.tab = tab;
-                    self.query = self.tabs[tab].query.clone();
-                    self.filters = Load::Idle;
-                    self.reset();
-                }
-                ui.add_space(14.0);
-            }
+        let names: Vec<(usize, &str)> = self.tabs.iter().map(|t| t.name).enumerate().collect();
+        let mut tab = self.tab;
+        // A phone has the tabs on one line and what sorts and filters on the next.
+        let stacked = super::phone(ui.available_width(), 600.0);
+        let changed = if stacked {
+            let many = names.len() > 1;
+            let changed = many && motion::tabs(ui, "library", &mut tab, &names);
             if paged {
-                self.controls(ui, cx);
+                ui.horizontal_wrapped(|ui| self.controls(ui, cx));
             }
-        });
+            changed
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                let mut changed = false;
+                if names.len() > 1 {
+                    changed = motion::tabs_in_row(ui, "library", &mut tab, &names);
+                    ui.add_space(14.0);
+                }
+                if paged {
+                    self.controls(ui, cx);
+                }
+                changed
+            })
+            .inner
+        };
+        if changed {
+            self.tab = tab;
+            self.query = self.tabs[tab].query.clone();
+            self.filters = Load::Idle;
+            self.reset();
+        }
     }
 
     fn controls(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -897,7 +913,8 @@ impl Library {
         let step = ((full.height() - 200.0) / letters.len() as f32).min(22.0);
         let top = full.center().y + 20.0 - step * letters.len() as f32 / 2.0;
         for (i, l) in letters.into_iter().enumerate() {
-            let c = pos2(full.right() - 22.0, top + i as f32 * step);
+            let edge = if super::TOUCH { 14.0 } else { 22.0 };
+            let c = pos2(full.right() - edge, top + i as f32 * step);
             let r = ui.interact(
                 egui::Rect::from_center_size(c, vec2(26.0, step)),
                 ui.scope_id().with(("letter", l)),

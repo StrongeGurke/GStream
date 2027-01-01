@@ -90,6 +90,21 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, title: &str, status: &str, live: b
     r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// A library or another place in the list of the island.
+fn entry_row(ui: &mut Ui, t: f32, n: usize, glyph: &str, name: &str) -> bool {
+    let height = if super::TOUCH { 52.0 } else { 42.0 };
+    rise(ui, t, n.min(10), |ui| {
+        row_button(ui, height, name, |p, r, _| {
+            let at = pos2(r.left() + 24.0, r.center().y);
+            symbol::paint(p, at, glyph, regular(18.0), theme::muted());
+            let room = r.width() - 60.0;
+            let g = layout(p, name, semibold(13.5), theme::text(), room, 1);
+            let at = pos2(r.left() + 46.0, r.center().y - g.size().y / 2.0);
+            p.galley(at, g, theme::text());
+        })
+    })
+}
+
 impl Island {
     /// Title line of a panel, with a way back to the dashboard if it was opened from there.
     fn header(&mut self, ui: &mut Ui, title: &str) {
@@ -429,44 +444,37 @@ impl Island {
 
     pub(super) fn libraries(&mut self, ui: &mut Ui, cx: &mut Cx, t: f32) {
         self.header(ui, tr("Libraries"));
-        let height = (ui.ctx().content_rect().height() - 220.0).clamp(120.0, 420.0);
         let views = cx.views.to_vec();
-        ScrollArea::vertical()
-            .id_salt("libraries")
-            .max_height(height)
-            .min_scrolled_height(height.min(views.len() as f32 * 42.0))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (i, v) in views.iter().enumerate() {
-                    let clicked = rise(ui, t, i.min(10), |ui| {
-                        row_button(ui, 42.0, &v.name, |p, r, _| {
-                            symbol::paint(
-                                p,
-                                pos2(r.left() + 24.0, r.center().y),
-                                w::glyph_of(v.kind),
-                                regular(18.0),
-                                theme::muted(),
-                            );
-                            let g = layout(
-                                p,
-                                &v.name,
-                                semibold(13.5),
-                                theme::text(),
-                                r.width() - 60.0,
-                                1,
-                            );
-                            p.galley(
-                                pos2(r.left() + 46.0, r.center().y - g.size().y / 2.0),
-                                g,
-                                theme::text(),
-                            );
-                        })
-                    });
-                    if clicked {
-                        w::activate(cx, v);
-                    }
+        let mut list = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // The dock of a phone has no room for these two beside the libraries.
+            let own = [
+                (icon::HEART, tr("Favorites"), Route::Favorites),
+                (icon::CLOCK_COUNTER_CLOCKWISE, tr("History"), Route::History),
+            ];
+            let own = own.into_iter().filter(|_| super::TOUCH);
+            for (i, v) in views.iter().enumerate() {
+                if entry_row(ui, t, i, w::glyph_of(v.kind), &v.name) {
+                    w::activate(cx, v);
                 }
-            });
+            }
+            for (i, (glyph, name, route)) in own.enumerate() {
+                if entry_row(ui, t, views.len() + i, glyph, name) {
+                    cx.go(route);
+                }
+            }
+        };
+        if super::TOUCH {
+            // The sheet itself scrolls.
+            list(ui);
+        } else {
+            let height = (ui.ctx().content_rect().height() - 220.0).clamp(120.0, 420.0);
+            ScrollArea::vertical()
+                .id_salt("libraries")
+                .max_height(height)
+                .min_scrolled_height(height.min(views.len() as f32 * 42.0))
+                .show(ui, list);
+        }
     }
 
     /// Tools that are dialogs elsewhere live inside the island when there is room for it.
