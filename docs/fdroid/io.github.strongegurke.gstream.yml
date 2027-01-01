@@ -1,10 +1,11 @@
-# Recipe for fdroiddata (metadata/io.github.strongegurke.gstream.yml). Never run through
-# `fdroid build` yet, see ../F-DROID.md. `commit: TODO` is the tag of the first release with the app.
+# Recipe for fdroiddata (metadata/io.github.strongegurke.gstream.yml), see ../F-DROID.md.
+# `commit: TODO` is the tag of the first release with the app.
 Categories:
   - Online Media Player
 License: MIT
 SourceCode: https://github.com/StrongeGurke/GStream
 IssueTracker: https://github.com/StrongeGurke/GStream/issues
+Changelog: https://github.com/StrongeGurke/GStream/blob/HEAD/CHANGELOG.md
 
 AutoName: GStream
 
@@ -18,26 +19,46 @@ Builds:
     subdir: android/app
     sudo:
       - apt-get update
-      - apt-get install -y meson ninja-build nasm pkg-config cmake python3-jinja2
+      - apt-get install -y build-essential cmake meson nasm ninja-build pkg-config
+        python3-jinja2 rustup
     gradle:
       - yes
+    srclibs:
+      - mbedtls@82e69999f91126589a28b70dd75b69fbcabe2711
+      - dav1d@6c7bee685677fd997a431302be4fea8ea4017606
+      - FFmpeg@b591b1fc0f69af869a2462963b96ef8aeeb456b6
+      - freetype@42608f77f20749dd6ddc9e0536788eaad70ea4b5
+      - fribidi@15393e4937aa95bcf865d92143735746aeb654fa
+      - harfbuzz@ed51d202cfd0c29372d3ee056eb0dc715688a410
+      - libass@4a05d8127f525943ebf45fdc6497c9e665947f0d
+      - libplacebo@275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+      - mpv@b0841e8c4d156b8403dc1876c4cbd9011eb583f3
     prebuild:
-      - curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1 --profile
-        minimal
-      - source "$HOME/.cargo/env"
-      - rustup target add aarch64-linux-android
-      - cargo install cargo-ndk --version 4.1.2 --locked
+      - rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
+      - rustup run 1.100.1 cargo install cargo-ndk --version 4.1.2 --locked
     build:
-      - source "$HOME/.cargo/env"
+      - export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=1.100.1
       - cd ../..
+      # scripts/build-mpv-android.sh takes sources that lie there and checks their commits.
+      - sources=target/mpv-android/src
+      - mkdir -p $sources
+      - cp -r $$mbedtls$$ $sources/mbedtls
+      - cp -r $$dav1d$$ $sources/dav1d
+      - cp -r $$FFmpeg$$ $sources/ffmpeg
+      - cp -r $$freetype$$ $sources/freetype
+      - cp -r $$fribidi$$ $sources/fribidi
+      - cp -r $$harfbuzz$$ $sources/harfbuzz
+      - cp -r $$libass$$ $sources/libass
+      - cp -r $$libplacebo$$ $sources/placebo
+      - cp -r $$mpv$$ $sources/mpv
+      - for name in $(ls $sources); do git -C $sources/$name submodule update --init
+        --recursive; done
       - ./scripts/build-mpv-android.sh arm64-v8a
-      - export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=$PWD=/gstream"
-      - cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs rustc -p gstream
-        --lib --crate-type cdylib --release --locked
+      - ./scripts/build-android.sh native arm64-v8a
     ndk: 28.2.13676358
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-UpdateCheckData: Cargo.toml|version = "(\d+\.\d+\.\d+)"|.|(.*)
+UpdateCheckData: android/version.properties|versionCode=(\d+)|.|versionName=(\S+)
 CurrentVersion: 3.6.0
 CurrentVersionCode: 30600

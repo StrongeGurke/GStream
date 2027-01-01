@@ -617,6 +617,21 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
 
+    /// F-Droid finds new releases in `android/version.properties`, so it has to move with this one.
+    #[test]
+    fn the_android_version_is_this_one() {
+        let file = include_str!("../../../android/version.properties");
+        let value = |key: &str| {
+            file.lines()
+                .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+                .map(str::trim)
+        };
+        let part: Vec<u32> = VERSION.split('.').filter_map(|p| p.parse().ok()).collect();
+        let code = part[0] * 10_000 + part[1] * 100 + part[2];
+        assert_eq!(value("versionName"), Some(VERSION));
+        assert_eq!(value("versionCode"), Some(code.to_string().as_str()));
+    }
+
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("gstream-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
