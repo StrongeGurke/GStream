@@ -553,12 +553,19 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
         decoders
             .retain(|(_, d)| matches!(d, HwDecoder::Auto | HwDecoder::Copy | HwDecoder::Software));
     }
+    let automatic = if cfg!(target_os = "android") {
+        tr(
+            "Automatic uses the device's decoder through MediaCodec and falls back to the CPU for formats it can't decode.",
+        )
+    } else {
+        tr(
+            "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.",
+        )
+    };
     select(
         ui,
         tr("Hardware decoding"),
-        tr(
-            "Automatic uses D3D11VA, which is zero-copy on NVIDIA, AMD and Intel, and falls back to the CPU for formats the GPU can't decode.",
-        ),
+        automatic,
         &mut cfg.player.decoder,
         &decoders,
     );
@@ -623,6 +630,10 @@ fn video(ui: &mut Ui, cx: &mut Cx, decoder: Option<&str>) {
                 });
             },
         );
+    }
+    // mpv's render API, which draws the video on Android, can do neither of the two.
+    if cfg!(target_os = "android") {
+        return;
     }
     switch(
         ui,
@@ -772,9 +783,14 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
     let p = &mut cx.cfg.player;
     let list = outputs.ready().map_or(&[][..], |l| l);
     let hint = tr("Applies at once. If the device is unplugged, choose another one here.");
+    let default = if cfg!(target_os = "android") {
+        tr("System default")
+    } else {
+        tr("Windows default")
+    };
     row(ui, tr("Output"), hint, |ui| {
         let name = match list.iter().find(|(id, _)| *id == p.audio_device) {
-            _ if p.audio_device == "auto" => tr("Windows default"),
+            _ if p.audio_device == "auto" => default,
             Some((_, name)) => name,
             None if outputs.is_pending() => "…",
             None => tr("Not connected"),
@@ -782,7 +798,7 @@ fn audio(ui: &mut Ui, cx: &mut Cx, outputs: &mut Load<Vec<(String, String)>>) {
         let r = w::chip_with(ui, "", name, icon::CARET_DOWN, false);
         motion::menu(&r).width(340.0).show(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            if w::choice(ui, "", tr("Windows default"), p.audio_device == "auto") {
+            if w::choice(ui, "", default, p.audio_device == "auto") {
                 p.audio_device = "auto".into();
             }
             for (id, name) in list.iter().filter(|(id, _)| id.starts_with("wasapi/")) {
