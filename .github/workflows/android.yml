@@ -38,12 +38,12 @@ jobs:
           curl -sSLo gradle.zip https://services.gradle.org/distributions/gradle-8.14.9-bin.zip
           echo "a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff  gradle.zip" | sha256sum -c
           unzip -q gradle.zip -d "$RUNNER_TEMP" && echo "$RUNNER_TEMP/gradle-8.14.9/bin" >> "$GITHUB_PATH"
-      # libmpv takes a quarter of an hour and only changes with its script.
+      # libmpv takes a quarter of an hour and only changes with its scripts.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: mpv
         with:
           path: vendor/android
-          key: mpv-android-${{ hashFiles('scripts/build-mpv-android.sh') }}
+          key: mpv-android-${{ hashFiles('scripts/build-mpv-android.sh', 'scripts/android-ndk.sh') }}
       - if: steps.mpv.outputs.cache-hit != 'true'
         run: ./scripts/build-mpv-android.sh arm64-v8a x86_64
       - run: cargo test --workspace --locked

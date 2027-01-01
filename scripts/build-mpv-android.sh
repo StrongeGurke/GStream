@@ -4,19 +4,23 @@
 #
 #   scripts/build-mpv-android.sh [arm64-v8a] [x86_64]
 #
-# Needs: ANDROID_NDK_HOME (or ANDROID_HOME with the NDK below), git, meson, ninja, pkg-config, make,
-# python3 with jinja2. Writes the libraries to vendor/android/<abi>/.
+# Needs: ANDROID_HOME with the NDK of scripts/android-ndk.sh (or ANDROID_NDK_HOME pointing at that
+# version), git, meson, ninja, pkg-config, make, CMake, python3 with jinja2. Writes the libraries to vendor/android/<abi>/.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${MPV_WORK:-$ROOT/target/mpv-android}
 OUT=$ROOT/vendor/android
-NDK=${ANDROID_NDK_HOME:-${ANDROID_HOME:-$HOME/Android/Sdk}/ndk/28.2.13676358}
+. "$ROOT/scripts/android-ndk.sh"
+NDK=$ANDROID_NDK_HOME
 # minSdk of android/app/build.gradle.
 API=26
 JOBS=${JOBS:-$(nproc)}
 TOOLS=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 [ -x "$TOOLS/llvm-ar" ] || { echo "No NDK at $NDK" >&2; exit 1; }
+# Without these two the libraries differ with the folder and the day they were built in.
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}
+MAP=(-ffile-prefix-map="$WORK"=/work -ffile-prefix-map="$NDK"=/ndk)
 
 # name, repository, tag, commit. A tag that was moved stops the build.
 SOURCES="
@@ -73,6 +77,8 @@ default_library = 'static'
 wrap_mode = 'nodownload'
 prefix = '$prefix'
 libdir = 'lib'
+c_args = ['${MAP[0]}', '${MAP[1]}']
+cpp_args = ['${MAP[0]}', '${MAP[1]}']
 c_link_args = ['$ldflags']
 cpp_link_args = ['$ldflags']
 [binaries]
@@ -105,6 +111,7 @@ EOF
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-$API \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_C_FLAGS="${MAP[*]}" \
             -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF
         cmake --build "$build/mbedtls" -j "$JOBS"
         cmake --install "$build/mbedtls" >/dev/null
@@ -124,13 +131,15 @@ EOF
                 --cc="$cc" --cxx="$cxx" --ar="$TOOLS/llvm-ar" --nm="$TOOLS/llvm-nm" \
                 --ranlib="$TOOLS/llvm-ranlib" --strip="$TOOLS/llvm-strip" \
                 --pkg-config=pkg-config --pkg-config-flags=--static \
-                --prefix="$prefix" --extra-cflags="-I$prefix/include" \
+                --prefix="$prefix" --extra-cflags="-I$prefix/include ${MAP[*]}" \
                 --extra-ldflags="-L$prefix/lib $ldflags" \
                 --enable-shared --disable-static --enable-version3 \
                 --enable-jni --enable-mediacodec --enable-mbedtls --enable-libdav1d \
                 --disable-vulkan --disable-programs --disable-doc --disable-devices \
                 --disable-muxers --disable-encoders --enable-encoder=mjpeg,png \
                 --enable-muxer=mov,matroska,mpegts
+            # FFmpeg keeps its configure line in the library: without the folders of this machine.
+            sed -i "/^#define \(FFMPEG_CONFIGURATION\|.*DATADIR\) /{s|$WORK|/work|g;s|$NDK|/ndk|g}" config.h
             make -j"$JOBS"
             make install >/dev/null
         )
