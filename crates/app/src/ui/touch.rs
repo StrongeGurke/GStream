@@ -83,10 +83,20 @@ fn add<R>(ui: &Ui, out: &ScrollAreaOutput<R>, axis: Axis) {
     if !(super::TOUCH || cfg!(test)) {
         return;
     }
+    // What egui calls the height of a row is the room that was left below it: all of the screen
+    // for the first one and nothing for one further down the page. A row is as high as what is
+    // in it.
+    let rect = match axis {
+        Axis::UpDown => out.inner_rect,
+        Axis::Sideways => Rect::from_min_size(
+            out.inner_rect.min,
+            vec2(out.inner_rect.width(), out.content_size.y),
+        ),
+    };
     let area = Area {
         id: out.id,
         axis,
-        rect: out.inner_rect,
+        rect,
         layer: ui.layer_id(),
     };
     with(ui.ctx(), |t| t.now.push(area));
@@ -591,5 +601,59 @@ mod tests {
         p.swipe(on, on - vec2(150.0, 0.0), 10);
         assert!(p.along(1) > row + 100.0, "row {} after {row}", p.along(1));
         assert_eq!((p.down(), p.clicks), (down, 0));
+    }
+
+    /// The row of covers the app really uses, on a page: a finger on it while it still rolls
+    /// stops it, and presses nothing.
+    #[test]
+    fn a_rolling_row_of_the_app_is_stopped_without_a_click() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let mut time = 0.0;
+        let clicks = std::cell::Cell::new(0);
+        let mut frame = |events: Vec<egui::Event>| {
+            time += 1.0 / 60.0;
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            super::prepare(&ctx, &mut input);
+            ctx.run_ui(input, |ui| {
+                super::begin(ui.ctx());
+                // The row lies further down than the screen is tall, and the page has come to it.
+                let area = ScrollArea::vertical().id_salt("page");
+                let out = area.vertical_scroll_offset(800.0).show(ui, |ui| {
+                    ui.add_space(900.0);
+                    crate::ui::widgets::shelf(ui, "Row", 180.0, 120.0, 40, |ui, _| {
+                        let (_, r) = ui.allocate_exact_size(vec2(120.0, 180.0), Sense::click());
+                        clicks.set(clicks.get() + usize::from(r.clicked()));
+                    });
+                    ui.add_space(900.0);
+                });
+                super::page(ui, &out);
+            })
+            .textures_delta
+            .clear();
+        };
+        for _ in 0..3 {
+            frame(vec![]);
+        }
+        let on = pos2(330.0, 250.0);
+        frame(finger(TouchPhase::Start, on));
+        for i in 1..=4 {
+            frame(finger(TouchPhase::Move, on - vec2(50.0 * i as f32, 0.0)));
+        }
+        frame(finger(TouchPhase::End, on - vec2(200.0, 0.0)));
+        for _ in 0..4 {
+            frame(vec![]);
+        }
+        frame(finger(TouchPhase::Start, on));
+        frame(finger(TouchPhase::End, on));
+        for _ in 0..60 {
+            frame(vec![]);
+        }
+        assert_eq!(clicks.get(), 0);
     }
 }
