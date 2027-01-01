@@ -26,8 +26,9 @@ python3 scripts/check-apk.py android/app/build/outputs/apk/release/app-release-u
   another one in `ANDROID_NDK_HOME` would otherwise build with it without saying so, which GitHub's runners did
   until this was pinned.
 - **ABIs:** `arm64-v8a` is what phones need. `x86_64` is built for the emulator.
-- **Version:** from `Cargo.toml`. `android/version.properties` repeats it for F-Droid; Gradle and a test fail
-  when the two differ.
+- **Version:** Android has its own, in `android/version.properties`; Gradle, the app and F-Droid read it
+  there. The version code is `major * 10000 + minor * 100 + patch`, and Gradle and a test fail when the two
+  don't fit. Windows keeps the version of `Cargo.toml`.
 
 Minimum: Android 8.0 (API 26). Target: API 36. 16 KiB page sizes are supported.
 

@@ -111,7 +111,7 @@ impl Images {
         let mut uploaded = 0;
         let bytes = |image: &Option<ColorImage>| image.as_ref().map_or(0, |i| i.pixels().len() * 4);
         while let Some((_, next)) = self.waiting.front()
-            && (uploaded == 0 || uploaded + bytes(next) <= UPLOAD)
+            && (uploaded == 0 || bytes(next) <= UPLOAD.saturating_sub(uploaded))
             && let Some((key, image)) = self.waiting.pop_front()
         {
             uploaded += bytes(&image);

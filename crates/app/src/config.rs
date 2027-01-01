@@ -340,7 +340,7 @@ impl Config {
         DeviceInfo {
             name: self.device_label(),
             id: self.device_id.clone(),
-            version: env!("CARGO_PKG_VERSION"),
+            version: crate::update::VERSION,
         }
     }
 

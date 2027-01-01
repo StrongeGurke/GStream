@@ -1170,7 +1170,7 @@ fn account(ui: &mut Ui, cx: &mut Cx) {
 fn about(ui: &mut Ui, cx: &mut Cx) {
     row(
         ui,
-        &format!("GStream {}", env!("CARGO_PKG_VERSION")),
+        &format!("GStream {}", crate::update::VERSION),
         tr("A native Jellyfin client by StrongeGurke. MIT licensed."),
         |ui| {
             if pill(ui, icon::GITHUB_LOGO, "GitHub", false).clicked() {

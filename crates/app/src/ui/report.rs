@@ -91,7 +91,7 @@ fn title(category: Category) -> String {
 fn message(category: Category, text: &str, diagnostics: Option<&str>) -> String {
     let mut out = format!(
         "GStream {}\nCategory: {}\n\n{}\n",
-        env!("CARGO_PKG_VERSION"),
+        crate::update::VERSION,
         category.name(),
         text.trim()
     );
@@ -107,7 +107,7 @@ fn issue(category: Category, text: &str, diagnostics: Option<&str>) -> (String, 
         "{GITHUB}?template=problem.yml&title={}&category={}&version={}&what={}",
         encode(&title(category)),
         encode(category.name()),
-        encode(env!("CARGO_PKG_VERSION")),
+        encode(crate::update::VERSION),
         encode(text.trim()),
     );
     let Some(d) = diagnostics else {

@@ -3,17 +3,14 @@ plugins {
     id 'com.android.application'
 }
 
-// One version for both platforms: the one of the Cargo workspace.
-def cargo = file('../../Cargo.toml').text
-def versionText = (cargo =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)[0]
-def (major, minor, patch) = versionText[1..3].collect { it as int }
-def code = major * 10000 + minor * 100 + patch
-
-// F-Droid reads the version from here, see docs/F-DROID.md.
+// Android has versions of its own. The file is also what F-Droid reads, see docs/F-DROID.md, and
+// what the app itself says (crates/app/build.rs).
 def declared = new Properties()
 file('../version.properties').withReader('UTF-8') { declared.load(it) }
-if (declared.versionName != "${major}.${minor}.${patch}" || declared.versionCode != "${code}") {
-    throw new GradleException("android/version.properties must say ${major}.${minor}.${patch} and ${code}, as Cargo.toml does")
+def (major, minor, patch) = declared.versionName.tokenize('.').collect { it as int }
+def code = major * 10000 + minor * 100 + patch
+if (declared.versionCode != "${code}") {
+    throw new GradleException("android/version.properties: versionCode must be ${code} for ${declared.versionName}")
 }
 
 // A release is signed only with a key from outside of the repository, named by these four
@@ -38,7 +35,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode code
-        versionName "${major}.${minor}.${patch}"
+        versionName declared.versionName
         if (project.hasProperty('abis')) {
             ndk.abiFilters.addAll(project.property('abis').split(','))
         }

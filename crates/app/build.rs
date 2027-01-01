@@ -6,6 +6,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../assets/icon.ico");
     pets();
+    android_version();
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
@@ -17,6 +18,17 @@ fn main() {
             println!("cargo:warning=no icon embedded: {e}");
         }
     }
+}
+
+/// Android has versions of its own, in the file that Gradle and F-Droid read too.
+fn android_version() {
+    let path = "../../android/version.properties";
+    println!("cargo:rerun-if-changed={path}");
+    let file = std::fs::read_to_string(path).expect("android/version.properties");
+    let name = (file.lines())
+        .find_map(|l| l.strip_prefix("versionName="))
+        .expect("versionName in android/version.properties");
+    println!("cargo:rustc-env=GSTREAM_ANDROID_VERSION={}", name.trim());
 }
 
 /// The cats' licence keeps their pictures out of the repository, see docs/PETS.md. A build without

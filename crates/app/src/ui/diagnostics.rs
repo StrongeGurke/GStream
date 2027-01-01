@@ -357,7 +357,7 @@ fn why(pb: &Playback) -> Vec<String> {
 pub fn report(pb: &Playback) -> String {
     let mut out = format!(
         "GStream {} playback report\nWindows: {}\n",
-        env!("CARGO_PKG_VERSION"),
+        crate::update::VERSION,
         crate::system::os_version()
     );
     for s in sections(pb, |t| in_language(0, t)) {

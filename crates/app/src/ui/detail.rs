@@ -1338,7 +1338,8 @@ fn episode_row(ui: &mut Ui, cx: &mut Cx, e: &Item) {
     } else {
         rect.bottom() - 28.0
     };
-    let info = Rect::from_center_size(pos2(rect.right() - 28.0, low), vec2(44.0, 44.0));
+    let hit = if super::TOUCH { 44.0 } else { 38.0 };
+    let info = Rect::from_center_size(pos2(rect.right() - 28.0, low), vec2(hit, hit));
     let mut child = ui.new_child(UiBuilder::new().id_salt(("info", &e.id)).max_rect(info));
     let details = round(&mut child, icon::INFO, tr("Episode details"), 38.0, false).clicked();
     if details {

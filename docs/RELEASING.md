@@ -68,6 +68,7 @@ made after signing. Add that job once there is an account; it can't be tested be
 
 ## Android
 
-No APK is published yet. Signing it and keeping the key: [ANDROID.md](ANDROID.md#release-signing). F-Droid
-builds from the tag by itself once the app is accepted there: [F-DROID.md](F-DROID.md). For each version, add
-`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
+No APK is published yet. Signing it and keeping the key: [ANDROID.md](ANDROID.md#release-signing). For each
+version, set `android/version.properties` and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
+Its tag is `android-vX.Y.Z`, which `release.yml` (tags `v*`, Windows) leaves alone and which F-Droid builds from
+by itself once the app is accepted there: [F-DROID.md](F-DROID.md).

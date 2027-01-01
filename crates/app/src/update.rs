@@ -28,7 +28,12 @@ use crate::local::Copy;
 use crate::task::{Load, Rt};
 
 const REPO: &str = "StrongeGurke/GStream";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// What this build is called. Android has versions of its own, see `android/version.properties`.
+pub const VERSION: &str = if cfg!(target_os = "android") {
+    env!("GSTREAM_ANDROID_VERSION")
+} else {
+    env!("CARGO_PKG_VERSION")
+};
 /// Releases are signed with the other half, see `scripts/update-key.ps1`. Without a key nothing
 /// can be checked, so nothing is installed.
 const KEY: &str = include_str!("../../../assets/update.pub");
@@ -617,18 +622,19 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
 
-    /// F-Droid finds new releases in `android/version.properties`, so it has to move with this one.
+    /// F-Droid and Android compare the code, which has to follow from the name.
     #[test]
-    fn the_android_version_is_this_one() {
+    fn the_android_version_code_follows_its_name() {
         let file = include_str!("../../../android/version.properties");
         let value = |key: &str| {
             file.lines()
                 .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
                 .map(str::trim)
         };
-        let part: Vec<u32> = VERSION.split('.').filter_map(|p| p.parse().ok()).collect();
+        let name = env!("GSTREAM_ANDROID_VERSION");
+        let part: Vec<u32> = name.split('.').filter_map(|p| p.parse().ok()).collect();
         let code = part[0] * 10_000 + part[1] * 100 + part[2];
-        assert_eq!(value("versionName"), Some(VERSION));
+        assert_eq!(value("versionName"), Some(name));
         assert_eq!(value("versionCode"), Some(code.to_string().as_str()));
     }
 
