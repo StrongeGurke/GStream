@@ -172,7 +172,12 @@ final class NowPlaying {
             } else {
                 awake.release();
             }
-            context.startForegroundService(new Intent(context, MediaService.class));
+            try {
+                context.startForegroundService(new Intent(context, MediaService.class));
+            } catch (IllegalStateException e) {
+                // Android 12 refuses it from out of sight: the music plays on without it.
+                android.util.Log.w("GStream", "no playback service from the background", e);
+            }
         } else {
             context.stopService(new Intent(context, MediaService.class));
         }
