@@ -566,6 +566,12 @@ def main():
     shot("06-home")
     memory("signed in, on Home, nothing played yet")
 
+    since = len(log("nav"))
+    tap(495, 1537, 6)                   # Details of the title in the spotlight
+    check(len(log("nav")) > since, f"the spotlight's title opens: {log('nav')[since:]}")
+    shot("06a-title")
+    key("KEYCODE_BACK", 4)
+
     gestures()
     memory("after scrolling Home up, down and sideways")
     navigation()
