@@ -1051,7 +1051,13 @@ fn property_changed(shared: &Shared, name: &str, p: &ffi::RawProperty) -> bool {
         let v = unsafe { text(*(p.data as *const *const c_char)) };
         match name {
             "video-format" => s.codec = v,
-            "hwdec-current" => s.decoder = v,
+            "hwdec-current" => {
+                // Says in logcat whether the phone's decoder is at work, see docs/ANDROID.md.
+                if cfg!(target_os = "android") && s.decoder != v {
+                    log::info!("decoder: {v} for {}", s.codec);
+                }
+                s.decoder = v;
+            }
             _ => {}
         }
         return false;
