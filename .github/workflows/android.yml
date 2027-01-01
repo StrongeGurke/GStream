@@ -4,7 +4,7 @@
 name: Android
 on:
   push:
-    branches: [feature/android-port-v2]
+    branches: [feature/android-port-v2, claude/awesome-hawking-fl1h9o]
     paths-ignore: ["**.md", "docs/**", "fastlane/**"]
   workflow_dispatch:
     inputs:
