@@ -262,7 +262,7 @@ impl Detail {
             }));
             return;
         }
-        ScrollArea::vertical()
+        let scrolled = ScrollArea::vertical()
             .id_salt(("detail", &self.seed.id))
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -274,6 +274,7 @@ impl Detail {
                 }
                 super::widgets::page_end(ui);
             });
+        super::touch::page(ui, &scrolled);
         self.waiting_for_streams(ui);
     }
 

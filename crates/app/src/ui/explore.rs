@@ -159,7 +159,7 @@ impl Explore {
             Load::Failed(e) => Some(e.clone()),
             _ => None,
         };
-        ScrollArea::vertical()
+        let scrolled = ScrollArea::vertical()
             .id_salt("explore")
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -187,6 +187,7 @@ impl Explore {
                     });
                 w::page_end(ui);
             });
+        super::touch::page(ui, &scrolled);
     }
 
     fn load(&mut self, cx: &mut Cx) {

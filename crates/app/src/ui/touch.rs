@@ -1,0 +1,470 @@
+//! Which way a finger goes: a page of rows scrolls up and down, a row sideways.
+//!
+//! egui gives a drag to the topmost thing that takes one at the moment the finger comes down, which
+//! over a row is the row, before anybody knows which way the finger will go. Here the drag waits
+//! until the finger has travelled the slop, and then goes to the row or to the page for the rest of
+//! the gesture. egui's own momentum and rubber band stay as they are.
+//!
+//! A page names itself with [`page`] and a row with [`row`] after showing, [`begin`] decides at the
+//! start of every frame and [`prepare`] runs on the raw input before it. Only where [`super::TOUCH`]
+//! says that a finger is what moves things.
+
+use eframe::egui::scroll_area::{ScrollAreaOutput, State};
+use eframe::egui::{
+    Context, Event, Id, LayerId, PointerButton, Pos2, RawInput, Rect, TouchDeviceId, TouchId,
+    TouchPhase, Ui, Vec2, vec2,
+};
+
+/// Sideways only when clearly so: what is in doubt scrolls the page, which is what one does most.
+const SIDEWAYS: f32 = 1.2;
+/// Slower than this in points per second is standing still.
+const COASTING: f32 = 40.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Axis {
+    UpDown,
+    Sideways,
+}
+
+#[derive(Clone, Copy)]
+struct Area {
+    id: Id,
+    axis: Axis,
+    rect: Rect,
+    layer: LayerId,
+}
+
+impl Area {
+    /// What egui calls the part of a scroll area that is dragged.
+    fn drag(&self) -> Id {
+        self.id.with("area")
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+enum Gesture {
+    #[default]
+    None,
+    /// The finger is down on a row and hasn't travelled far enough to tell.
+    Open {
+        origin: Pos2,
+        row: Id,
+        page: Option<Id>,
+    },
+}
+
+#[derive(Clone, Default)]
+struct Touch {
+    /// The areas shown in this frame, and in the one before.
+    now: Vec<Area>,
+    last: Vec<Area>,
+    gesture: Gesture,
+    /// Where something is still moving by itself.
+    coasting: Vec<Rect>,
+}
+
+fn memory() -> Id {
+    Id::unique("touch-scroll")
+}
+
+/// A drag that moves nothing, while the direction is still open.
+fn held() -> Id {
+    Id::unique("touch-scroll-held")
+}
+
+fn with<T>(ctx: &Context, f: impl FnOnce(&mut Touch) -> T) -> T {
+    ctx.data_mut(|d| f(d.get_temp_mut_or_default::<Touch>(memory())))
+}
+
+fn add<R>(ui: &Ui, out: &ScrollAreaOutput<R>, axis: Axis) {
+    // Nothing would ever empty the list where nothing begins a frame.
+    if !(super::TOUCH || cfg!(test)) {
+        return;
+    }
+    let area = Area {
+        id: out.id,
+        axis,
+        rect: out.inner_rect,
+        layer: ui.layer_id(),
+    };
+    with(ui.ctx(), |t| t.now.push(area));
+}
+
+/// A page that scrolls up and down.
+pub fn page<R>(ui: &Ui, out: &ScrollAreaOutput<R>) {
+    add(ui, out, Axis::UpDown);
+}
+
+/// A row on a page that scrolls sideways.
+pub fn row<R>(ui: &Ui, out: &ScrollAreaOutput<R>) {
+    add(ui, out, Axis::Sideways);
+}
+
+/// How far a finger may move and still tap, and how long until it is holding: as Android has it.
+pub fn install(ctx: &Context) {
+    ctx.options_mut(|o| {
+        o.input_options.max_click_dist = 8.0;
+        o.input_options.max_click_duration = 0.5;
+    });
+}
+
+/// Before egui reads the input of a frame.
+pub fn prepare(ctx: &Context, raw: &mut RawInput) {
+    // egui only lets areas be dragged once it knows of a touch screen, which would lose the
+    // first swipe after the start.
+    if !ctx.input(|i| i.has_touch_screen()) {
+        raw.events.push(Event::Touch {
+            device_id: TouchDeviceId(0),
+            id: TouchId(0),
+            phase: TouchPhase::Cancel,
+            pos: Pos2::ZERO,
+            force: None,
+        });
+    }
+    // A finger that stops what is still moving doesn't also press what is under it. egui has no
+    // way to say so but by the finger having moved too far for a click.
+    let coasting = with(ctx, |t| t.coasting.clone());
+    if coasting.is_empty() {
+        return;
+    }
+    let press = raw.events.iter().position(|e| {
+        matches!(e, Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. }
+            if coasting.iter().any(|r| r.contains(*pos)))
+    });
+    if let Some(i) = press
+        && let Event::PointerButton { pos, .. } = raw.events[i]
+    {
+        let away = pos + vec2(0.0, 1000.0);
+        raw.events.splice(
+            i + 1..i + 1,
+            [Event::PointerMoved(away), Event::PointerMoved(pos)],
+        );
+    }
+}
+
+/// At the start of a frame, before anything is shown.
+pub fn begin(ctx: &Context) {
+    let slop = ctx.options(|o| o.input_options.max_click_dist);
+    let (pressed, down, at, origin) = ctx.input(|i| {
+        (
+            i.pointer.primary_pressed(),
+            i.pointer.primary_down(),
+            i.pointer.latest_pos(),
+            i.pointer.press_origin(),
+        )
+    });
+    let dragged = ctx.dragged_id();
+    let (areas, mut gesture) = with(ctx, |t| {
+        t.last = std::mem::take(&mut t.now);
+        (t.last.clone(), t.gesture)
+    });
+    let speed = |a: &Area| State::load(ctx, a.id).map_or(Vec2::ZERO, |s| s.velocity());
+    let moving = |a: &&Area| speed(a).length() > COASTING;
+
+    if pressed && let Some(origin) = origin {
+        gesture = Gesture::None;
+        let caught = areas
+            .iter()
+            .filter(|a| a.rect.contains(origin))
+            .find(moving);
+        let under = dragged.and_then(|d| areas.iter().find(|a| a.drag() == d));
+        if let Some(a) = caught {
+            ctx.set_dragged_id(a.drag());
+        } else if let Some(row) = under.filter(|a| a.axis == Axis::Sideways) {
+            // The smallest page around the row, on the same layer.
+            let page = (areas.iter())
+                .filter(|a| a.axis == Axis::UpDown && a.layer == row.layer)
+                .filter(|a| a.rect.contains(origin))
+                .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()));
+            gesture = Gesture::Open {
+                origin,
+                row: row.drag(),
+                page: page.map(Area::drag),
+            };
+            ctx.set_dragged_id(held());
+        }
+    }
+    if let Gesture::Open { origin, row, page } = gesture {
+        // A long press lets go by itself.
+        if !down || (!pressed && dragged != Some(held())) {
+            gesture = Gesture::None;
+        } else if let Some(at) = at
+            && (at - origin).length() > slop
+        {
+            let way = at - origin;
+            if way.x.abs() > way.y.abs() * SIDEWAYS {
+                ctx.set_dragged_id(row);
+            } else if let Some(page) = page {
+                ctx.set_dragged_id(page);
+            }
+            gesture = Gesture::None;
+        }
+    }
+
+    let coasting = areas.iter().filter(moving).map(|a| a.rect).collect();
+    with(ctx, |t| {
+        t.gesture = gesture;
+        t.coasting = coasting;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{
+        self, Context, Id, Pos2, RawInput, Rect, ScrollArea, Sense, TouchPhase, Ui, pos2, vec2,
+    };
+
+    use crate::drive::finger;
+
+    const SCREEN: egui::Vec2 = vec2(393.0, 800.0);
+
+    /// A page of twelve rows of covers, as Home is built.
+    struct Page {
+        ctx: Context,
+        time: f64,
+        page: Id,
+        rows: Vec<Id>,
+        clicks: usize,
+    }
+
+    impl Page {
+        fn new() -> Self {
+            let mut p = Self {
+                ctx: Context::default(),
+                time: 0.0,
+                page: Id::NULL,
+                rows: Vec::new(),
+                clicks: 0,
+            };
+            p.frame(vec![]);
+            p.frame(vec![]);
+            p
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.time += 1.0 / 60.0;
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            super::prepare(&self.ctx, &mut input);
+            let (mut page, mut rows, mut clicks) = (Id::NULL, Vec::new(), 0);
+            self.ctx
+                .run_ui(input, |ui| {
+                    super::begin(ui.ctx());
+                    build(ui, &mut page, &mut rows, &mut clicks);
+                })
+                .textures_delta
+                .clear();
+            (self.page, self.rows) = (page, rows);
+            self.clicks += clicks;
+        }
+
+        /// A finger from `from` to `to` in `frames` frames, then time to come to rest.
+        fn swipe(&mut self, from: Pos2, to: Pos2, frames: usize) {
+            self.frame(finger(TouchPhase::Start, from));
+            for i in 1..=frames {
+                let at = from.lerp(to, i as f32 / frames as f32);
+                self.frame(finger(TouchPhase::Move, at));
+            }
+            self.frame(finger(TouchPhase::End, to));
+            self.rest();
+        }
+
+        fn rest(&mut self) {
+            for _ in 0..240 {
+                self.frame(vec![]);
+            }
+        }
+
+        fn tap(&mut self, at: Pos2) {
+            self.frame(finger(TouchPhase::Start, at));
+            self.frame(finger(TouchPhase::End, at));
+            self.frame(vec![]);
+        }
+
+        fn offset(&self, id: Id) -> egui::Vec2 {
+            egui::scroll_area::State::load(&self.ctx, id).map_or_default(|s| s.clamped_offset())
+        }
+
+        fn down(&self) -> f32 {
+            self.offset(self.page).y
+        }
+
+        fn along(&self, row: usize) -> f32 {
+            self.offset(self.rows[row]).x
+        }
+    }
+
+    fn build(ui: &mut Ui, page: &mut Id, rows: &mut Vec<Id>, clicks: &mut usize) {
+        let out = ScrollArea::vertical().id_salt("page").show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+            for row in 0..12 {
+                let out = ScrollArea::horizontal()
+                    .id_salt(("row", row))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for _ in 0..12 {
+                                let (_, r) =
+                                    ui.allocate_exact_size(vec2(120.0, 180.0), Sense::click());
+                                *clicks += usize::from(r.clicked());
+                            }
+                        });
+                    });
+                super::row(ui, &out);
+                rows.push(out.id);
+            }
+        });
+        super::page(ui, &out);
+        *page = out.id;
+    }
+
+    /// In the middle of the second row.
+    const ON_ROW: Pos2 = pos2(200.0, 300.0);
+
+    #[test]
+    fn up_and_down_over_a_row_moves_the_page() {
+        let mut p = Page::new();
+        p.swipe(ON_ROW, ON_ROW - vec2(6.0, 150.0), 10);
+        assert!(p.down() > 100.0, "page {}", p.down());
+        assert_eq!(p.along(1), 0.0);
+        assert_eq!(p.clicks, 0);
+    }
+
+    #[test]
+    fn sideways_over_a_row_moves_the_row_only() {
+        let mut p = Page::new();
+        p.swipe(ON_ROW, ON_ROW - vec2(150.0, 6.0), 10);
+        assert!(p.along(1) > 100.0, "row {}", p.along(1));
+        assert_eq!((p.down(), p.along(0), p.clicks), (0.0, 0.0, 0));
+    }
+
+    #[test]
+    fn a_diagonal_goes_one_way_only() {
+        // Half and half is the page's.
+        let mut p = Page::new();
+        p.swipe(ON_ROW, ON_ROW - vec2(110.0, 110.0), 10);
+        assert!(
+            p.down() > 60.0 && p.along(1) == 0.0,
+            "{} {}",
+            p.down(),
+            p.along(1)
+        );
+        // Clearly more sideways than not is the row's.
+        let mut p = Page::new();
+        p.swipe(ON_ROW, ON_ROW - vec2(120.0, 70.0), 10);
+        assert!(
+            p.along(1) > 60.0 && p.down() == 0.0,
+            "{} {}",
+            p.along(1),
+            p.down()
+        );
+    }
+
+    #[test]
+    fn the_way_chosen_stays_for_the_whole_gesture() {
+        let mut p = Page::new();
+        p.frame(finger(TouchPhase::Start, ON_ROW));
+        for i in 1..=4 {
+            p.frame(finger(
+                TouchPhase::Move,
+                ON_ROW - vec2(0.0, 12.0 * i as f32),
+            ));
+        }
+        // Now far to the side: still the page.
+        for i in 1..=6 {
+            let at = ON_ROW - vec2(30.0 * i as f32, 48.0);
+            p.frame(finger(TouchPhase::Move, at));
+        }
+        p.frame(finger(TouchPhase::End, ON_ROW - vec2(180.0, 48.0)));
+        p.rest();
+        assert!(
+            p.down() > 20.0 && p.along(1) == 0.0,
+            "{} {}",
+            p.down(),
+            p.along(1)
+        );
+        assert_eq!(p.clicks, 0);
+    }
+
+    #[test]
+    fn a_fast_swipe_carries_on() {
+        let mut p = Page::new();
+        p.swipe(pos2(200.0, 600.0), pos2(200.0, 450.0), 4);
+        assert!(p.down() > 200.0, "page {}", p.down());
+        let mut p = Page::new();
+        p.swipe(ON_ROW, ON_ROW - vec2(120.0, 0.0), 4);
+        assert!(p.along(1) > 180.0, "row {}", p.along(1));
+    }
+
+    #[test]
+    fn at_either_end_of_a_row_nothing_else_moves() {
+        let mut p = Page::new();
+        p.swipe(ON_ROW, ON_ROW + vec2(150.0, 4.0), 8);
+        assert_eq!((p.along(1), p.down(), p.clicks), (0.0, 0.0, 0));
+        for _ in 0..6 {
+            p.swipe(pos2(330.0, 300.0), pos2(40.0, 300.0), 5);
+        }
+        let end = p.along(1);
+        p.swipe(pos2(330.0, 300.0), pos2(40.0, 300.0), 5);
+        assert_eq!((p.along(1), p.down(), p.clicks), (end, 0.0, 0));
+        // And the page still moves from there.
+        p.swipe(ON_ROW, ON_ROW - vec2(0.0, 120.0), 8);
+        assert!(p.down() > 80.0);
+    }
+
+    #[test]
+    fn one_row_after_another() {
+        let mut p = Page::new();
+        for (row, y) in [(0, 100.0), (1, 300.0), (2, 480.0), (3, 660.0)] {
+            p.swipe(pos2(300.0, y), pos2(120.0, y), 8);
+            assert!(p.along(row) > 100.0, "row {row}: {}", p.along(row));
+        }
+        assert_eq!(p.down(), 0.0);
+        let mut last = 0.0;
+        for _ in 0..4 {
+            p.swipe(pos2(200.0, 600.0), pos2(200.0, 500.0), 12);
+            assert!(p.down() > last + 50.0, "page {} after {last}", p.down());
+            last = p.down();
+        }
+        assert_eq!(p.clicks, 0);
+    }
+
+    #[test]
+    fn a_tap_clicks_and_a_wobbly_one_too() {
+        let mut p = Page::new();
+        p.tap(pos2(60.0, 100.0));
+        assert_eq!(p.clicks, 1);
+        p.swipe(pos2(60.0, 100.0), pos2(63.0, 102.0), 2);
+        assert_eq!((p.clicks, p.down()), (2, 0.0));
+    }
+
+    #[test]
+    fn a_finger_stops_what_moves_without_pressing_it() {
+        let mut p = Page::new();
+        let from = pos2(200.0, 600.0);
+        p.frame(finger(TouchPhase::Start, from));
+        for i in 1..=4 {
+            p.frame(finger(TouchPhase::Move, from - vec2(0.0, 40.0 * i as f32)));
+        }
+        p.frame(finger(TouchPhase::End, from - vec2(0.0, 160.0)));
+        for _ in 0..4 {
+            p.frame(vec![]);
+        }
+        // On a card of a row, while the page rolls.
+        p.tap(pos2(60.0, 300.0));
+        let stopped = p.down();
+        p.rest();
+        assert_eq!(p.clicks, 0);
+        assert!(
+            p.down() - stopped < 3.0,
+            "rolled on: {stopped} to {}",
+            p.down()
+        );
+        // And from rest the next tap counts again.
+        p.tap(pos2(60.0, 300.0));
+        assert_eq!(p.clicks, 1);
+    }
+}

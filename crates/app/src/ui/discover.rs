@@ -466,13 +466,14 @@ impl Find {
             let at = rect.center() - vec2(0.0, 40.0);
             return searching(ui, &p, at, since, &self.title.name);
         }
-        egui::ScrollArea::vertical()
+        let scrolled = egui::ScrollArea::vertical()
             .id_salt("find")
             .auto_shrink(false)
             .show(ui, |ui| {
                 self.offer(ui, cx, release);
                 super::widgets::page_end(ui);
             });
+        super::touch::page(ui, &scrolled);
     }
 
     fn offer(&mut self, ui: &mut Ui, cx: &mut Cx, release: Release) {

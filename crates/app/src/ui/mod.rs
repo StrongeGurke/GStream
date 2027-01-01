@@ -44,6 +44,7 @@ pub mod studio;
 pub mod symbol;
 pub mod taste;
 pub mod tor;
+pub mod touch;
 pub mod trakt;
 pub mod update;
 pub mod video;
@@ -53,5 +54,8 @@ pub mod widgets;
 /// Whether something this wide is laid out for a phone. Never on Windows: a large interface size
 /// makes even its smallest window narrow in points, and it keeps its layout.
 pub fn phone(width: f32, below: f32) -> bool {
-    cfg!(not(windows)) && width < below
+    TOUCH && width < below
 }
+
+/// Whether a finger is what moves things: everywhere but on Windows.
+pub const TOUCH: bool = cfg!(not(windows));

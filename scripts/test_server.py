@@ -4,6 +4,8 @@ Put the portable server from https://repo.jellyfin.org into target/jf/app/jellyf
     python scripts/test_server.py          generate media, set up and keep running (Ctrl+C stops)
     python scripts/test_server.py --many   the same with 3000 films and 3000 episodes, to measure search
     python scripts/test_server.py --speed  adds two large films, see scripts/latency.py
+    python scripts/test_server.py --art    adds a library with covers: made-up titles and generated
+                                           pictures, with progress and favorites for `full`
 
 Accounts, all with the password "test":
     admin       administrator
@@ -12,6 +14,7 @@ Accounts, all with the password "test":
     limited     like direct, plus a server-side 1 Mbit/s limit for remote clients
 Listens on this computer only. Everything lives in target/jf.
 """
+import colorsys
 import json
 import struct
 import subprocess
@@ -19,6 +22,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 import zlib
@@ -28,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / "target" / "jf"
 APP, MEDIA, DATA = ROOT / "app" / "jellyfin", ROOT / "media", ROOT / "data"
 MANY = "--many" in sys.argv
+ART = "--art" in sys.argv
 if MANY:
     MEDIA, DATA = ROOT / "many", ROOT / "many-data"
 READY = None  # called once the server runs
@@ -381,6 +386,92 @@ def many():
         put.write_text(f"http://127.0.0.1:{FILES}/range/movie.mp4")
 
 
+# Made up for the tests, as are the pictures: nothing of anybody else's is shown anywhere.
+ADJECTIVES = "Amber Quiet Northern Crimson Silver Hollow Electric Velvet Distant Paper Salt Glass".split()
+NOUNS = "Harbor Orchard Signal Meridian Lantern Tide Summit Archive Garden Comet Station Voyage".split()
+GENRES = ["Adventure", "Drama", "Mystery", "Science Fiction", "Comedy", "Documentary"]
+SHOWS_ART = ["The Lighthouse Ledger", "Orbit of Days", "Fieldnotes", "Night Ferry", "Copper Valley", "Signal & Sand"]
+
+
+def colour(h, l, sat=0.55):
+    r, g, b = colorsys.hls_to_rgb(h % 1.0, l, sat)
+    return f"0x{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"
+
+
+def picture(path, w, h, n):
+    """A calm abstract picture: a sky, a sun and two hills, different for every `n`."""
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    hue = (n * 0.137) % 1.0
+    top, bottom = colour(hue, 0.16), colour(hue + 0.09, 0.46)
+    sun = colorsys.hls_to_rgb((hue + 0.5) % 1.0, 0.72, 0.7)
+    cx, cy, r = w * (0.3 + (n % 5) * 0.1), h * (0.28 + (n % 3) * 0.07), min(w, h) * 0.17
+    hill = lambda base, amp, freq, shift: f"gt(Y,H*{base}+H*{amp}*sin(X/W*{freq}+{shift}))"
+    far, near = hill(0.66, 0.07, 5 + n % 4, n), hill(0.80, 0.05, 3 + n % 3, n * 2)
+    channel = lambda c, value: (f"{c}='if({near},{c}(X,Y)*0.22,if({far},{c}(X,Y)*0.5,"
+                                f"if(lt(hypot(X-{cx:.0f},Y-{cy:.0f}),{r:.0f}),{value * 255:.0f},{c}(X,Y))))'")
+    draw = "geq=" + ":".join(channel(c, v) for c, v in zip("rgb", sun))
+    source = f"gradients=s={w}x{h}:c0={top}:c1={bottom}:x0=0:y0=0:x1=0:y1={h}:nb_colors=2:d=1:r=1"
+    ffmpeg(path, "-f", "lavfi", "-i", source, "-vf", "format=rgb24," + draw, "-frames:v", "1", "-q:v", "3")
+
+
+def nfo(path, kind, title, year, n):
+    if not path.exists():
+        genre = GENRES[n % len(GENRES)]
+        plot = f"{title} is a made-up {genre.lower()} title that only exists to test the interface."
+        rating = 5.8 + (n * 7 % 35) / 10
+        path.write_text(f"<{kind}><title>{title}</title><year>{year}</year><genre>{genre}</genre>"
+                        f"<rating>{rating}</rating><plot>{plot}</plot></{kind}>")
+
+
+def art():
+    """Films and shows with posters and backdrops, so that the interface has something to show."""
+    for n in range(48):
+        title = f"{ADJECTIVES[n % 12]} {NOUNS[(n * 5 + n // 12) % 12]}"
+        year = 1991 + n * 7 % 34
+        folder = MEDIA / "movies" / f"{title} ({year})"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{title} ({year}).strm").write_text(f"http://127.0.0.1:{FILES}/range/movie.mp4")
+        nfo(folder / "movie.nfo", "movie", title, year, n)
+        picture(folder / "poster.jpg", 600, 900, n)
+        picture(folder / "fanart.jpg", 1600, 900, n)
+    for n, title in enumerate(SHOWS_ART):
+        folder = MEDIA / "shows" / f"{title} (2021)"
+        nfo_path = folder / "tvshow.nfo"
+        folder.mkdir(parents=True, exist_ok=True)
+        nfo(nfo_path, "tvshow", title, 2021, n + 3)
+        picture(folder / "poster.jpg", 600, 900, n + 50)
+        picture(folder / "fanart.jpg", 1600, 900, n + 50)
+        for e in range(1, 9):
+            episode = folder / "Season 01" / f"{title} S01E{e:02}.strm"
+            episode.parent.mkdir(parents=True, exist_ok=True)
+            episode.write_text(f"http://127.0.0.1:{FILES}/range/movie.mp4")
+            picture(episode.with_name(f"{title} S01E{e:02}-thumb.jpg"), 960, 540, n * 10 + e)
+
+
+def lived_in():
+    """Something begun, something watched and something liked, so that Home has its rows."""
+    session = login("full")
+    tok, user = session["AccessToken"], session["User"]["Id"]
+
+    def find(kinds, name=None):
+        found = call("GET", f"/Items?userId={user}&recursive=true&includeItemTypes={kinds}&sortBy=SortName"
+                     + (f"&searchTerm={urllib.parse.quote(name)}" if name else ""), token=tok)
+        return found["Items"]
+
+    films = [f for f in find("Movie") if f["Name"].split()[0] in ADJECTIVES]
+    for n, film in enumerate(films[:12]):
+        body = {"PlaybackPositionTicks": (8 + n * 3) * 600_000_000, "LastPlayedDate": f"2025-06-{28 - n:02}T20:00:00Z"}
+        call("POST", f"/UserItems/{film['Id']}/UserData?userId={user}", body, tok)
+    for film in films[12:24]:
+        call("POST", f"/UserFavoriteItems/{film['Id']}?userId={user}", token=tok)
+    for series in find("Series"):
+        if series["Name"] in SHOWS_ART:
+            first = call("GET", f"/Shows/{series['Id']}/Episodes?userId={user}&limit=1", token=tok)["Items"]
+            call("POST", f"/UserPlayedItems/{first[0]['Id']}?userId={user}", token=tok)
+
+
 def call(method, path, body=None, token=None):
     auth = 'MediaBrowser Client="Setup", Device="Test", DeviceId="setup", Version="1"' + (f', Token="{token}"' if token else "")
     req = urllib.request.Request(BASE + path, None if body is None else json.dumps(body).encode(), {"Authorization": auth, "Content-Type": "application/json", "Accept": "application/json; profile=\"PascalCase\""}, method=method)
@@ -417,6 +508,23 @@ def configure():
         call("POST", f"/Users/{user['Id']}/Policy", policy, tok)
 
 
+def settle():
+    """Once the library is read: short test files may be resumed, and `full` has a history."""
+    tok = login("admin")["AccessToken"]
+    config = call("GET", "/System/Configuration", token=tok)
+    config.update(MinResumeDurationSeconds=0, MinResumePct=1, MaxResumePct=99)
+    call("POST", "/System/Configuration", config, tok)
+    end = time.time() + 600
+    while time.time() < end:
+        films = call("GET", "/Items?recursive=true&includeItemTypes=Movie", token=tok)["TotalRecordCount"]
+        shows = call("GET", "/Items?recursive=true&includeItemTypes=Episode", token=tok)["TotalRecordCount"]
+        tasks = call("GET", "/ScheduledTasks", token=tok)
+        if films > 48 and shows >= 48 and all(t["State"] == "Idle" for t in tasks if t["Key"] == "RefreshLibrary"):
+            break
+        time.sleep(3)
+    lived_in()
+
+
 def main():
     if MANY:
         many()
@@ -424,6 +532,8 @@ def main():
         media()
         others()
         tv()
+        if ART:
+            art()
     config = DATA / "config" / "network.xml"
     if not config.exists():
         config.parent.mkdir(parents=True, exist_ok=True)
@@ -449,6 +559,8 @@ def main():
             configure()
         elif not READY:
             call("POST", "/Library/Refresh", None, login("admin")["AccessToken"])  # new test media
+        if ART:
+            settle()
         if READY:
             READY()
         elif not MANY:

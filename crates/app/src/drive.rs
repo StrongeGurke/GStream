@@ -4,6 +4,9 @@
 //! `click X Y`, `move X Y`, `down X Y`, `up X Y`, `right X Y`, `wheel DY`, `type TEXT`,
 //! `key [ctrl+|alt+|shift+]NAME`, `slow N` for N times slower animations,
 //! `focus off` for a window that isn't in front. Coordinates are UI points.
+//!
+//! A finger, as a touch screen reports it: `tap X Y`, `swipe X0 Y0 X1 Y1 [FRAMES]` (moves in
+//! that many frames and lets go while still moving), `hold X Y FRAMES`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -93,12 +96,14 @@ impl Driver {
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
                 for line in text.lines().skip(done) {
                     done += 1;
+                    let gesture = line.starts_with("swipe ") || line.starts_with("hold ");
+                    let pause = Duration::from_millis(if gesture { 16 } else { 40 });
                     for events in parse(line) {
                         if tx.send(events).is_err() {
                             return;
                         }
                         ctx.request_repaint();
-                        std::thread::sleep(Duration::from_millis(40));
+                        std::thread::sleep(pause);
                     }
                 }
                 std::thread::sleep(Duration::from_millis(60));
@@ -141,6 +146,30 @@ impl Driver {
     }
 }
 
+/// What egui-winit makes of a finger: the touch itself, and a pointer that follows it.
+pub fn finger(phase: TouchPhase, pos: eframe::egui::Pos2) -> Vec<Event> {
+    let mut out = vec![Event::Touch {
+        device_id: eframe::egui::TouchDeviceId(0),
+        id: eframe::egui::TouchId(0),
+        phase,
+        pos,
+        force: None,
+    }];
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    match phase {
+        TouchPhase::Start => out.extend([Event::PointerMoved(pos), button(true)]),
+        TouchPhase::Move => out.push(Event::PointerMoved(pos)),
+        TouchPhase::End => out.extend([button(false), Event::PointerGone]),
+        TouchPhase::Cancel => out.push(Event::PointerGone),
+    }
+    out
+}
+
 fn parse(line: &str) -> Vec<Vec<Event>> {
     let (cmd, rest) = line.split_once(' ').unwrap_or((line, ""));
     let n: Vec<f32> = rest.split(' ').filter_map(|v| v.parse().ok()).collect();
@@ -169,6 +198,28 @@ fn parse(line: &str) -> Vec<Vec<Event>> {
             vec![]
         }
         "move" => vec![moved],
+        "tap" => vec![finger(TouchPhase::Start, at), finger(TouchPhase::End, at)],
+        "hold" => {
+            let frames = n.get(2).copied().unwrap_or(30.0) as usize;
+            let mut all = vec![finger(TouchPhase::Start, at)];
+            all.extend((0..frames).map(|_| vec![]));
+            all.push(finger(TouchPhase::End, at));
+            all
+        }
+        "swipe" => {
+            let to = pos2(
+                n.get(2).copied().unwrap_or(at.x),
+                n.get(3).copied().unwrap_or(at.y),
+            );
+            let frames = n.get(4).copied().unwrap_or(8.0).max(1.0) as usize;
+            let mut all = vec![finger(TouchPhase::Start, at)];
+            all.extend(
+                (1..=frames)
+                    .map(|i| finger(TouchPhase::Move, at.lerp(to, i as f32 / frames as f32))),
+            );
+            all.push(finger(TouchPhase::End, to));
+            all
+        }
         "down" => vec![moved, button(PointerButton::Primary, true)],
         "up" => vec![moved, button(PointerButton::Primary, false)],
         "click" | "right" => {

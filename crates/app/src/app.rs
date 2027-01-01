@@ -148,6 +148,9 @@ impl App {
         crate::android::attach(&ctx);
         theme::install(&ctx);
         theme::apply(&ctx, cfg.theme);
+        if crate::ui::TOUCH {
+            crate::ui::touch::install(&ctx);
+        }
         system::set_window(hwnd);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ctx.set_zoom_factor(cfg.ui_scale);
@@ -1616,6 +1619,9 @@ impl eframe::App for App {
         }
         #[cfg(debug_assertions)]
         self.feed_script(ctx, input);
+        if crate::ui::TOUCH {
+            crate::ui::touch::prepare(ctx, input);
+        }
     }
 
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -1636,6 +1642,9 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        if crate::ui::TOUCH {
+            crate::ui::touch::begin(ui.ctx());
+        }
         // Phones: keep out from under the status bar, navigation bar, cutout and keyboard. egui's
         // root `Ui` covers all of the screen, so the app takes only the safe part of it.
         let (all, safe) = (ui.max_rect(), ui.ctx().content_rect());

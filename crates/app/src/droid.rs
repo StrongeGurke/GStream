@@ -62,7 +62,25 @@ mod elsewhere {
 
     fn secrets<T>(f: impl FnOnce(&mut HashMap<String, String>) -> T) -> T {
         let mut all = SECRETS.lock().unwrap_or_else(|e| e.into_inner());
-        f(all.get_or_insert_default())
+        // The debug preview with a profile of its own stays signed in there over restarts. Test
+        // accounts only: this file is not a safe place.
+        let file = std::env::var_os("GSTREAM_PROFILE")
+            .filter(|_| cfg!(debug_assertions))
+            .map(|p| PathBuf::from(p).join("preview-secrets.json"));
+        let all = all.get_or_insert_with(|| {
+            let read = file.as_ref().and_then(|f| std::fs::read(f).ok());
+            read.and_then(|r| serde_json::from_slice(&r).ok())
+                .unwrap_or_default()
+        });
+        let before = all.clone();
+        let result = f(all);
+        if let Some(file) = file
+            && *all != before
+            && let Ok(json) = serde_json::to_vec(all)
+        {
+            let _ = std::fs::write(file, json);
+        }
+        result
     }
 
     pub fn secret_store(account: &str, secret: &str) -> bool {

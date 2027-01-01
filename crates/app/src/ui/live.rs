@@ -330,7 +330,7 @@ impl Live {
             );
         }
         let mut record = None;
-        ScrollArea::vertical()
+        let scrolled = ScrollArea::vertical()
             .id_salt("guide")
             .auto_shrink(false)
             .max_height((ui.clip_rect().bottom() - ui.cursor().top() - 20.0).max(300.0))
@@ -533,6 +533,7 @@ impl Live {
                     }
                 },
             );
+        super::touch::page(ui, &scrolled);
         if let Some((id, series, cancel)) = record {
             let c = cx.client.clone();
             self.changing = cx.rt.load(async move {

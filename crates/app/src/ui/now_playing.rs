@@ -109,7 +109,7 @@ impl NowPlaying {
         let moved = active != self.line;
         self.line = active;
         let mut seek = None;
-        ScrollArea::vertical()
+        let scrolled = ScrollArea::vertical()
             .id_salt("lyrics")
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -149,6 +149,7 @@ impl NowPlaying {
                 }
                 ui.add_space(200.0);
             });
+        super::touch::page(ui, &scrolled);
         if let Some(to) = seek {
             pb.seek(to);
         }

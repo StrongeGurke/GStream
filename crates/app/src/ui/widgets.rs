@@ -1325,7 +1325,7 @@ pub fn shelf(
     ui.horizontal(|ui| {
         ui.add_space(theme::MARGIN);
         heading(ui, title);
-        if max > 0.0 {
+        if max > 0.0 && !super::TOUCH {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(theme::MARGIN - 8.0);
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -1397,6 +1397,7 @@ pub fn shelf(
             ui.add_space((count - last) as f32 * (width + GAP) + theme::MARGIN);
         });
     });
+    super::touch::row(ui, &out);
     ui.data_mut(|d| d.insert_temp(id, (target, out.state.clamped_offset().x)));
     // Fade the edges so that cards don't end abruptly.
     if max > 0.0 {
@@ -1825,7 +1826,7 @@ pub fn page_end(ui: &mut Ui) {
 
 /// Scrollable page body with margins. All simple pages use this.
 pub fn page(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui)) {
-    ScrollArea::vertical()
+    let scrolled = ScrollArea::vertical()
         .id_salt(Id::unique(&id))
         .auto_shrink(false)
         .show(ui, |ui| {
@@ -1838,6 +1839,7 @@ pub fn page(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl F
             egui::Frame::NONE.inner_margin(margin).show(ui, add);
             page_end(ui);
         });
+    super::touch::page(ui, &scrolled);
 }
 
 #[cfg(test)]

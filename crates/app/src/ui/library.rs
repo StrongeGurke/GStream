@@ -339,7 +339,7 @@ impl Library {
 
         let full = ui.max_rect();
         let id = ui.scope_id().with(("library", self.tab, self.generation));
-        ScrollArea::vertical()
+        let scrolled = ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -381,6 +381,7 @@ impl Library {
                 });
                 super::widgets::page_end(ui);
             });
+        super::touch::page(ui, &scrolled);
         let by_name = self.query.sort == SortBy::Name && !self.query.descending;
         if paged
             && by_name

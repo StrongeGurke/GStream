@@ -248,7 +248,7 @@ impl Home {
                 spinner(ui);
                 return;
             }
-            ScrollArea::vertical()
+            let scrolled = ScrollArea::vertical()
                 .id_salt("home")
                 .auto_shrink(false)
                 .show(ui, |ui| {
@@ -285,6 +285,7 @@ impl Home {
                     });
                     super::widgets::page_end(ui);
                 });
+            super::touch::page(ui, &scrolled);
         });
     }
 

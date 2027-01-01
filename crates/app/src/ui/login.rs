@@ -63,7 +63,7 @@ impl Login {
         let rect = ui.max_rect();
         let width = 400.0f32.min(rect.width() - 40.0);
         let mut done = None;
-        egui::ScrollArea::vertical()
+        let scrolled = egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
@@ -90,6 +90,7 @@ impl Login {
                     ui.add_space(if tor { 90.0 } else { 40.0 });
                 });
             });
+        super::touch::page(ui, &scrolled);
         done
     }
 

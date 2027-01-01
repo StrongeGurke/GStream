@@ -107,7 +107,7 @@ impl Search {
             empty(ui, icon::MAGNIFYING_GLASS, tr("No results"), &text);
             return;
         }
-        ScrollArea::vertical()
+        let scrolled = ScrollArea::vertical()
             .id_salt("search")
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -138,6 +138,7 @@ impl Search {
                 super::discover::row(ui, cx, beyond, &self.outside, false, true);
                 super::widgets::page_end(ui);
             });
+        super::touch::page(ui, &scrolled);
     }
 
     fn look_beyond(&mut self, ui: &Ui, cx: &mut Cx, query: &str) {

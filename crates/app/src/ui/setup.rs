@@ -156,7 +156,7 @@ impl Setup {
                 .id_salt(("setup", step))
                 .max_rect(area.translate(vec2(slide, 0.0))),
         );
-        egui::ScrollArea::vertical()
+        let scrolled = egui::ScrollArea::vertical()
             .id_salt(("setup-scroll", step))
             .auto_shrink(false)
             .show(&mut body, |ui| {
@@ -176,6 +176,7 @@ impl Setup {
                 };
                 ui.allocate_space(vec2(1.0, col.min_rect().height() + under));
             });
+        super::touch::page(&body, &scrolled);
 
         // --- Buttons ---
         let bar = Rect::from_min_max(pos2(area.left(), full.bottom() - footer), full.max);
