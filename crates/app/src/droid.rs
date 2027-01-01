@@ -31,8 +31,8 @@ pub fn keyboard(shown: bool, typing: bool, finger_down: bool, tapped: bool) -> O
 
 #[cfg(target_os = "android")]
 pub use crate::android::{
-    PdfDocument, codecs, device, dir, files_of_user, keep_screen_on, leave, media_art, media_item,
-    media_show, media_state, media_stop, held_back, pick_file, secret_clear, secret_delete,
+    PdfDocument, codecs, device, dir, files_of_user, held_back, keep_screen_on, leave, media_art,
+    media_item, media_show, media_state, media_stop, pick_file, secret_clear, secret_delete,
     secret_load, secret_store, set_fullscreen, set_secure,
 };
 

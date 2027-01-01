@@ -183,6 +183,9 @@ final class NowPlaying {
         resume = false;
         item = "";
         art = null;
+        session.setPlaybackState(new PlaybackState.Builder()
+                .setState(PlaybackState.STATE_STOPPED, 0, 0f)
+                .build());
         session.setActive(false);
         awake.release();
         listenForUnplugging(false);

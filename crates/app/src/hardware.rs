@@ -38,6 +38,8 @@ pub struct Hardware {
 
 /// What Android says about its own state, asked at each detection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Only Android says it.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub enum HeldBack {
     BatterySaver,
     Warm,

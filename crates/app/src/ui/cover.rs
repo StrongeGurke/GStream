@@ -12,7 +12,7 @@ use crate::images::{Images, Picture, cover as crop, textured};
 use crate::theme;
 
 /// From here on the way there, the cover fades into the page.
-const FADE_FROM: f32 = 0.7;
+const FADE_FROM: f32 = 0.9;
 
 #[derive(Clone)]
 pub struct Place {
@@ -216,6 +216,6 @@ mod tests {
             (arriving(0.0), arriving(FADE_FROM), arriving(1.0)),
             (1.0, 1.0, 0.0)
         );
-        assert!(arriving(1.02) == 0.0 && arriving(0.85) > 0.0 && arriving(0.85) < 1.0);
+        assert!(arriving(1.02) == 0.0 && arriving(0.95) > 0.0 && arriving(0.95) < 1.0);
     }
 }

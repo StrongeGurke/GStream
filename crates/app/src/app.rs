@@ -996,10 +996,11 @@ impl App {
         }
     }
 
-    /// Whether music plays or waits, which goes on with the app out of sight on Android.
+    /// Whether music is open, which goes on with the app out of sight on Android, and whether it
+    /// plays or waits.
     #[cfg(target_os = "android")]
-    pub(crate) fn plays_music(&self) -> bool {
-        self.pb.is_audio() && !self.pb.state.paused
+    pub(crate) fn music(&self) -> Option<bool> {
+        self.pb.is_audio().then_some(!self.pb.state.paused)
     }
 
     /// What goes on whether or not anything is drawn: playback, the server, the queue.

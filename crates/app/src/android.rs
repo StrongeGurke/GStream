@@ -141,10 +141,9 @@ impl eframe::App for Shared {
     }
 }
 
-/// How often the app is looked after while music plays out of sight.
+/// How often the app is looked after while music plays out of sight, and while it waits.
 const AWAY_EVERY: Duration = Duration::from_millis(500);
-/// And no more often than this, however much happens.
-const AWAY_SOONEST: Duration = Duration::from_millis(100);
+const AWAY_PAUSED: Duration = Duration::from_secs(1);
 
 struct Host<'a> {
     inner: eframe::EframeWinitApplication<'a>,
@@ -174,14 +173,11 @@ impl Host<'_> {
         };
         let mut app = app.borrow_mut();
         let _ = ctx.run_logic(&input, |ctx| app.advance(ctx));
-        if app.plays_music() {
-            self.due = Some(Instant::now() + AWAY_EVERY);
-        }
-    }
-
-    fn soon(&mut self) {
-        let soonest = Instant::now() + AWAY_SOONEST;
-        self.due = Some(self.due.map_or(soonest, |d| d.min(soonest)));
+        // A clock of our own while music is open: egui wakes the loop only for the first repaint
+        // it is asked for, and without a pass that one is never done with.
+        self.due = app
+            .music()
+            .map(|playing| Instant::now() + if playing { AWAY_EVERY } else { AWAY_PAUSED });
     }
 }
 
@@ -200,14 +196,10 @@ impl ApplicationHandler<eframe::UserEvent> for Host<'_> {
         if let Some((_, ctx)) = &*self.kept.borrow() {
             self.away = Some((ctx.input(|i| i.time), Instant::now()));
         }
-        self.soon();
+        self.due = Some(Instant::now());
     }
 
     fn user_event(&mut self, events: &ActiveEventLoop, event: eframe::UserEvent) {
-        // Something happened in the background: a button, the player, the server.
-        if self.away.is_some() {
-            self.soon();
-        }
         self.inner.user_event(events, event);
     }
 
@@ -258,9 +250,9 @@ pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
     // While the callback of Android 13 takes the gesture, a Back key comes along with it, and one
     // back would be two.
     if TAKES_BACK.load(Ordering::Relaxed) && AndroidApp::sdk_version() >= 33 {
-        raw.events.retain(|e| {
-            !matches!(e, egui::Event::Key { key, .. } if *key == egui::Key::BrowserBack)
-        });
+        raw.events.retain(
+            |e| !matches!(e, egui::Event::Key { key, .. } if *key == egui::Key::BrowserBack),
+        );
     }
     raw.events.append(&mut lock(&TYPED));
     for e in &mut raw.events {
