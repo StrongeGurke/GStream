@@ -196,6 +196,8 @@ stops growing; memory over hours of use has not been measured. The CI artifacts 
 
 ## Known limits
 
+- egui judges the speed of a swipe from the last 100 ms. While frames take longer than about 50 ms, a flick
+  moves the page but doesn't roll on.
 - While the app is in the background it draws nothing and reports nothing; playback is paused by `onStop`.
 - On phones in landscape the camera cutout stays black beside the video.
 - A self-signed server certificate works if it is installed as a CA on the device (untried).
@@ -237,6 +239,8 @@ throwaway key, so it can't update an APK signed with another one).
 **Gestures and the dock**
 - [ ] Home: swipe up and down over covers, sideways over covers, diagonally, fast; at the start and end of a
   row. Nothing opens by scrolling; a finger that stops a rolling list opens nothing.
+- [ ] A quick flick keeps rolling after the finger has left, like in other apps, also while covers load.
+  (The emulator is too slow to show this; only tests without a screen have checked it.)
 - [ ] A swipe from the screen's edge for Back, in the middle of scrolling: the next swipe behaves.
 - [ ] Dock: every place, the sheets, quickly one after another. Every entry reached with the thumb.
 - [ ] Search: the field stays on the keyboard while it moves; Back closes the keyboard, then the search.
