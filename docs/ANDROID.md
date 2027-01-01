@@ -174,7 +174,7 @@ about what a phone can do, its battery or its picture.
 | Passthrough to a receiver | implemented by mpv's AudioTrack output, untried |
 | Bluetooth, sound quality, volume keys | untried |
 | Switching the audio track | CI |
-| SRT and ASS text subtitles | CI (SRT switched on and seen; ASS seen on screen) |
+| SRT and ASS text subtitles | CI: SRT switched on, in the picture and of fitting size; ASS seen in a screenshot |
 | Picture subtitles (PGS), external files, two at once | untried |
 
 **HDR output is not implemented:** the video passes through an SDR picture of the interface, and mpv tone maps.
@@ -198,6 +198,9 @@ artifacts has the figures before and after eight videos.
   before GStream has ever run (`00-launcher.png`), and SystemUI's status bar window is 66 px high there although
   the camera cutout needs 136 (`window.txt`). It heals after the first rotation. GStream gets 136 px as inset
   from its first frame and stays below it. A real phone should still be looked at.
+- **Fixed, huge subtitles upright:** SRT lines were drawn at the bottom of the screen, far below the picture
+  and several times too large. mpv sizes and places text subtitles by the window unless told not to; Android
+  now keeps them in the picture (`sub-use-margins=no`, `sub-scale-with-window=no`). ASS was not affected.
 - **Open:** in one earlier CI run (commit `3eb4d91`) the screenshot ten seconds after coming back showed the
   detail page instead of the paused player; the next Back press showed the mini player at the right position.
   The test did not look at the picture then. Since it does, the paused picture has been there. The cause was not
