@@ -34,6 +34,11 @@ An emulator like the phone most tried: API 36 Google APIs x86_64, 1080×2340, 45
 written for 440), GPU `host`. Hardware acceleration is the Windows Hypervisor Platform
 (`emulator -accel-check`).
 
+To run the emulator test there: `adb shell wm density 440`, three-button navigation
+(`adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton`; gesture navigation takes the
+test's swipes for Home and Back), `python scripts/test_server.py --art`, then
+`python scripts/android-smoke.py OUT APK`.
+
 - **NDK:** only 28.2.13676358 is accepted (`scripts/android-ndk.sh`). A shell or CI runner that names
   another one in `ANDROID_NDK_HOME` would otherwise build with it without saying so, which GitHub's runners did
   until this was pinned.
