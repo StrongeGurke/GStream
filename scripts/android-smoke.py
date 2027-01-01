@@ -75,13 +75,17 @@ def picture():
 
 
 def subtitles():
-    """Whether white letters show near the lower edge of the picture. A line is on for 3.5 of
-    every 4 seconds, so a few looks are taken."""
+    """Whether white letters of a fitting size show near the lower edge of the picture: there,
+    and not reaching higher up. A line is on for 3.5 of every 4 seconds, so a few looks are
+    taken."""
     for _ in range(3):
         at = screen()
-        white = sum(min(at(x, y)) > 225 for x in range(420, 660, 3) for y in range(1420, 1456, 3))
-        if white > 20:
-            return True
+
+        def white(top, bottom):
+            return sum(min(at(x, y)) > 225 for x in range(420, 660, 3) for y in range(top, bottom, 3))
+
+        if white(1420, 1456) > 20:
+            return white(1300, 1380) == 0
         time.sleep(1.3)
     return False
 

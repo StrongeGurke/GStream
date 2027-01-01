@@ -1164,6 +1164,11 @@ mod platform {
                     ("osd-fonts-dir", "/system/fonts"),
                     ("sub-font", "Roboto"),
                     ("tls-verify", "yes"),
+                    // A phone held upright is several times as tall as the picture. By default
+                    // mpv sizes text subtitles by that height and puts them at the bottom of
+                    // it: huge, and far below the film.
+                    ("sub-use-margins", "no"),
+                    ("sub-scale-with-window", "no"),
                     // For still frames (paused) mpv copies from a texture of this format into the
                     // app's. OpenGL ES refuses that from the floating point default: black.
                     ("fbo-format", "rgb10_a2"),
