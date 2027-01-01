@@ -19,6 +19,9 @@ suggestions from.
 | Notifications of Windows | **no** | Their XML is checked by Windows' own parser; none was shown |
 | Taskbar menu | partly | Written and removed through the shell; not clicked |
 
+Android is listed on its own in [ANDROID.md](ANDROID.md), with what CI checks and a checklist for a real
+device.
+
 Reports about the bold rows help most. Attach **Playback info → Report…**.
 
 ## Steps

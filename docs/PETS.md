@@ -62,7 +62,12 @@ pack can run, and its names never become a path.
 | --- | --- | --- |
 | By | [Last tick](https://last-tick.itch.io/animated-pixel-cats-64x64) | [Gbzoid](https://gbzoid.itch.io/poring) |
 | License | May be used in programs, commercial ones too. **May not be passed on as files**, changed or not | CC BY 4.0 |
-| Where | `assets/pets/cats.gspet`, not in Git, built into `GStream.exe` | `assets/pets/poring/` |
+| Where | `assets/pets/cats.gspet`, not in Git, built into `GStream.exe` | `assets/pets/poring/`, built into `GStream.exe` |
+| Android | not built in | not built in |
+
+Android has no built-in pet. Its APK is passed on as it is, which the cats' licence doesn't allow, and F-Droid
+doesn't take fan art of someone else's character ([F-DROID.md](F-DROID.md)). The pet is there once a pack was
+added; loading pages show a spinner.
 
 `scripts/make_pets.py` makes both from the downloads:
 
@@ -72,7 +77,7 @@ python scripts/make_pets.py poring FOLDER
 python scripts/make_pets.py secrets          # the cats for GitHub's builds, as PET_CATS_1 to 5
 ```
 
-A build without the cats works, has Poring alone and says so in the studio. That is what forks get. The release workflow
+A desktop build without the cats works, has Poring alone and says so in the studio. That is what forks get. The release workflow
 stops if they are missing.
 
 What was found in the downloads: 66 rows with 387 frames per cat, 327 of them different, all in use. The rows "Walk right" and

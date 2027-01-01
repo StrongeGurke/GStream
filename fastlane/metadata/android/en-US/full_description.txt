@@ -5,11 +5,11 @@ It is the same app as GStream for Windows:
 * Home with your rows, search, detail pages, collections and history
 * Audio and subtitle tracks, resume, next episode, playback reports to Jellyfin
 * Books, comics and photos
-* AMOLED, Nekora and Biscuit themes, languages, a pet
+* AMOLED, Nekora and Biscuit themes, languages
 * Optional: Seerr requests, Trakt, watching together (SyncPlay), a Tor mode, an app lock
 
 Sign-in tokens are encrypted with the Android Keystore. No tracking, no ads, no Google services.
 
-Some rows can show popular titles from Stremio's Cinemeta service; this can be switched off.
+Rows of popular titles can be switched on in the settings. They come from Stremio's Cinemeta service, which is not free software, and are off by default.
 
 You need a Jellyfin server. GStream is an independent project, not affiliated with Jellyfin.

@@ -42,8 +42,8 @@ a new one: publish a new key in a new release and ask users to run its installer
 
 ## A release
 
-Set the version in `Cargo.toml`, add its section to `CHANGELOG.md`, merge into `main`, push the tag
-`vX.Y.Z`. The workflow builds without any secret, then waits for your approval (**Actions → the run → Review
+Set the version in `Cargo.toml` and the same in `android/version.properties` (a test fails otherwise), add its
+section to `CHANGELOG.md`, merge into `main`, push the tag `vX.Y.Z`. The workflow builds without any secret, then waits for your approval (**Actions → the run → Review
 deployments**) before signing and publishing.
 
 Besides the versioned setup, a release carries it as `GStream-setup-x64.exe`: the README links to that name and
@@ -65,3 +65,9 @@ Since 2023 the keys of such certificates must be in hardware or a cloud service,
 possible. For GitHub's builds that means a cloud signer (for example Azure Trusted Signing, or SignPath for open source projects) in a job
 of its own between `build` and `publish`, as `build` runs foreign code and must not reach a signing service. The checksums have to be
 made after signing. Add that job once there is an account; it can't be tested before.
+
+## Android
+
+No APK is published yet. Signing it and keeping the key: [ANDROID.md](ANDROID.md#release-signing). F-Droid
+builds from the tag by itself once the app is accepted there: [F-DROID.md](F-DROID.md). For each version, add
+`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.

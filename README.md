@@ -108,8 +108,9 @@ not been tested yet, and neither have HDR displays and controllers ([what was te
 
 ## Android
 
-A first Android version is in the works: the same app, from the same code. It isn't released yet. What works
-and how to build it: [docs/ANDROID.md](docs/ANDROID.md).
+A first Android version is in the works: the same app, from the same code. It isn't released yet and hasn't
+run on a real device. It has no built-in pet, and popular titles from Cinemeta are off until switched on. What
+works, what was checked how, and how to build it: [docs/ANDROID.md](docs/ANDROID.md).
 
 ## Shortcuts
 
@@ -154,7 +155,7 @@ cargo test --workspace
 ./scripts/package.ps1          # installer and zip, after: cargo build --release -p gstream
 ```
 
-The cats aren't in the repository because of their licence, so your own build has Poring alone ([why](docs/PETS.md)).
+The cats aren't in the repository because of their licence, so your own Windows build has Poring alone ([why](docs/PETS.md)).
 
 `package.ps1` needs Python 3 and [Inno Setup 6](https://jrsoftware.org/isinfo.php). How the parts fit together is described in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and

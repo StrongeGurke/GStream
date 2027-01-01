@@ -36,3 +36,11 @@ for F-Droid.
 | wgpu on Android | the render API needs GL; the emulator crashed with it |
 | `GameActivity` | winit 0.30 drops its text events |
 | Prebuilt libmpv | binary of unknown origin, not allowed in F-Droid |
+
+## Added while finishing the port
+
+- No built-in pet on Android: Poring is fan art of another company's character, and the cats' licence keeps
+  them inside of `GStream.exe`. A new picture wasn't drawn for it.
+- Cinemeta, a service that isn't free, starts switched off on Android. Windows keeps it on.
+- One pinned NDK for every build, and no folders of the build machine in FFmpeg or the Rust library.
+

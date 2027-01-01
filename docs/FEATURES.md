@@ -34,7 +34,7 @@ plugins that change the web interface, which no native client can run · deletin
 
 - **App lock and protection:** PIN, only encrypted connections, hidden from screen capture, sign-out and clean-up on exit.
 - **Themes:** AMOLED (default), Nekora and Biscuit. Colors come from one palette in `theme.rs`.
-- **Pet:** three cats and Poring from sprite packs ([PETS.md](PETS.md)), more can be added. Each theme has its own, or pick one. Carried and
+- **Pet:** three cats and Poring from sprite packs ([PETS.md](PETS.md), none built in on Android), more can be added. Each theme has its own, or pick one. Carried and
   thrown with physics, smooth while walking, naps, dancing to music, reactions, shortcuts and status, all without network. A repaint only when the next frame is
   due: about three per second on average while the window is in front, one while it sleeps, none behind another window, minimized or with
   reduced motion.

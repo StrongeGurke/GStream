@@ -29,7 +29,11 @@ The APK holds libmpv and what it needs, built from source by
 [FreeType](https://github.com/freetype/freetype) (FreeType License), [FriBidi](https://github.com/fribidi/fribidi)
 (LGPL), [HarfBuzz](https://github.com/harfbuzz/harfbuzz) (MIT), [libass](https://github.com/libass/libass) (ISC)
 and [libplacebo](https://github.com/haasn/libplacebo) (LGPL). The libraries are separate `.so` files that can be
-replaced by rebuilding the APK; their licence texts are in the APK under `assets/native-licenses/`. Android
-builds contain no cats.
+replaced by rebuilding the APK; their licence texts are in the APK under `assets/native-licenses/`, and those
+of the Rust libraries and of Inter under `assets/licenses/`.
+
+Android builds contain **neither pet**: no Poring, as it is fan art of a character that belongs to Gravity, and
+no cats, as their pictures may only be passed on inside of `GStream.exe`. The two rows for them above are about
+Windows. Lists of popular titles from Stremio's Cinemeta are off on Android until switched on.
 
 GStream is an independent project. It is not affiliated with or endorsed by the Jellyfin project, the Tor Project, Discord or Gravity.
