@@ -682,6 +682,9 @@ impl Island {
     }
 
     pub(super) fn open(&mut self, ctx: &egui::Context, panel: Panel) {
+        if crate::perf::wanted() {
+            log::info!("nav: panel {panel:?}");
+        }
         self.panel = Some(panel);
         self.from_profile = false;
         self.quick = false;

@@ -11,8 +11,8 @@
 
 use eframe::egui::scroll_area::{ScrollAreaOutput, State};
 use eframe::egui::{
-    Context, Event, Id, LayerId, PointerButton, Pos2, RawInput, Rect, TouchDeviceId, TouchId,
-    TouchPhase, Ui, Vec2, vec2,
+    Context, Event, Id, LayerId, Modifiers, PointerButton, Pos2, RawInput, Rect, TouchDeviceId,
+    TouchId, TouchPhase, Ui, Vec2, vec2,
 };
 
 /// Sideways only when clearly so: what is in doubt scrolls the page, which is what one does most.
@@ -102,6 +102,21 @@ pub fn row<R>(ui: &Ui, out: &ScrollAreaOutput<R>) {
     add(ui, out, Axis::Sideways);
 }
 
+/// Where the page and the row under a finger stand as it comes down, for the emulator test to
+/// read in the log while somebody is measuring.
+fn log_places(ctx: &Context, areas: &[Area], at: Pos2) {
+    let under = |axis: Axis| {
+        (areas.iter())
+            .filter(|a| a.axis == axis && a.rect.contains(at))
+            .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+            .and_then(|a| State::load(ctx, a.id))
+            .map(|s| s.clamped_offset())
+    };
+    let page = under(Axis::UpDown).map_or(-1.0, |o| o.y);
+    let row = under(Axis::Sideways).map_or(-1.0, |o| o.x);
+    log::info!("touch: page={page:.0} row={row:.0}");
+}
+
 /// How far a finger pulled a page in this frame, downwards counting up.
 pub fn scrolled(ctx: &Context) -> f32 {
     with(ctx, |t| t.scrolled)
@@ -128,6 +143,7 @@ pub fn prepare(ctx: &Context, raw: &mut RawInput) {
             force: None,
         });
     }
+    let_go(ctx, raw);
     // A finger that stops what is still moving doesn't also press what is under it. egui has no
     // way to say so but by the finger having moved too far for a click.
     let coasting = with(ctx, |t| t.coasting.clone());
@@ -147,6 +163,57 @@ pub fn prepare(ctx: &Context, raw: &mut RawInput) {
             [Event::PointerMoved(away), Event::PointerMoved(pos)],
         );
     }
+}
+
+/// A touch that Android takes back, as for its gesture from the edge, only ends for egui once
+/// the button that stands for it is released: else the finger would stay down on what it dragged.
+/// Released after a way away and back, so that it isn't a click.
+fn let_go(ctx: &Context, raw: &mut RawInput) {
+    // egui-winit says the pointer is gone right after, for the one finger that is the pointer.
+    let cancelled = raw.events.windows(2).position(|w| {
+        matches!(
+            w,
+            [
+                Event::Touch {
+                    phase: TouchPhase::Cancel,
+                    ..
+                },
+                Event::PointerGone
+            ]
+        )
+    });
+    let Some(i) = cancelled else {
+        return;
+    };
+    let down = ctx.input(|i| i.pointer.primary_down())
+        || raw.events[..i]
+            .iter()
+            .any(|e| matches!(e, Event::PointerButton { pressed: true, .. }));
+    let Event::Touch { pos, .. } = raw.events[i] else {
+        return;
+    };
+    if !down {
+        return;
+    }
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let away = Event::PointerMoved(pos + vec2(0.0, 1000.0));
+    let back = Event::PointerMoved(pos);
+    // The second press forgets how fast the finger was, so that nothing flies on.
+    let ended = [
+        away.clone(),
+        back.clone(),
+        button(false),
+        button(true),
+        away,
+        back,
+        button(false),
+    ];
+    raw.events.splice(i + 1..i + 1, ended);
 }
 
 /// At the start of a frame, before anything is shown.
@@ -170,6 +237,9 @@ pub fn begin(ctx: &Context) {
 
     if pressed && let Some(origin) = origin {
         gesture = Gesture::None;
+        if crate::perf::wanted() {
+            log_places(ctx, &areas, origin);
+        }
         let caught = areas
             .iter()
             .filter(|a| a.rect.contains(origin))
@@ -482,5 +552,44 @@ mod tests {
         // And from rest the next tap counts again.
         p.tap(pos2(60.0, 300.0));
         assert_eq!(p.clicks, 1);
+    }
+
+    #[test]
+    fn a_cancelled_finger_is_let_go() {
+        // Android takes a touch back, for its own gesture from the edge.
+        let mut p = Page::new();
+        p.frame(finger(TouchPhase::Start, ON_ROW));
+        for i in 1..=4 {
+            p.frame(finger(
+                TouchPhase::Move,
+                ON_ROW - vec2(20.0 * i as f32, 0.0),
+            ));
+        }
+        p.frame(finger(TouchPhase::Cancel, ON_ROW - vec2(80.0, 0.0)));
+        p.rest();
+        let row = p.along(1);
+        // Where the finger left it, not flung on.
+        assert!(row > 40.0 && row < 90.0, "row {row}");
+        assert_eq!(p.clicks, 0);
+        p.swipe(ON_ROW, ON_ROW - vec2(0.0, 150.0), 10);
+        assert!(p.down() > 100.0, "page {}", p.down());
+        assert_eq!((p.along(1), p.clicks), (row, 0));
+        // The other way around: the page was cancelled, and a row is next.
+        p.swipe(ON_ROW, ON_ROW + vec2(0.0, 150.0), 10);
+        p.frame(finger(TouchPhase::Start, ON_ROW));
+        for i in 1..=4 {
+            p.frame(finger(
+                TouchPhase::Move,
+                ON_ROW - vec2(0.0, 20.0 * i as f32),
+            ));
+        }
+        p.frame(finger(TouchPhase::Cancel, ON_ROW - vec2(0.0, 80.0)));
+        p.rest();
+        let (down, row) = (p.down(), p.along(1));
+        // Still on the second row, which the page has moved up a little.
+        let on = ON_ROW - vec2(0.0, down);
+        p.swipe(on, on - vec2(150.0, 0.0), 10);
+        assert!(p.along(1) > row + 100.0, "row {} after {row}", p.along(1));
+        assert_eq!((p.down(), p.clicks), (down, 0));
     }
 }

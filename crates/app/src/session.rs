@@ -607,6 +607,9 @@ impl Session {
         self.people.tick(&self.client, env.rt);
         if self.shown != page.id {
             self.shown = page.id;
+            if crate::perf::wanted() {
+                log::info!("nav: {}", page.title);
+            }
             // Whoever leaves a page doesn't wait for it any more.
             crate::ui::poring::forget(ui.ctx());
             // Deeper pages come from the right, going back reveals the previous one from the left.

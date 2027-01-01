@@ -2,11 +2,23 @@
 //! environment variable `GSTREAM_PERF` is set or a file `perf` lies beside the settings; then a
 //! line every few seconds goes to the log (`adb logcat -s GStream` on Android).
 
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
 
 const EVERY: Duration = Duration::from_secs(5);
+
+/// Whether somebody is measuring, asked once.
+pub fn wanted() -> bool {
+    static WANTED: OnceLock<bool> = OnceLock::new();
+    *WANTED.get_or_init(|| {
+        std::env::var_os("GSTREAM_PERF").is_some()
+            || crate::config::Config::path()
+                .with_file_name("perf")
+                .exists()
+    })
+}
 
 #[derive(Default)]
 pub struct Perf {
@@ -22,12 +34,8 @@ pub struct Perf {
 
 impl Perf {
     pub fn new() -> Self {
-        let on = std::env::var_os("GSTREAM_PERF").is_some()
-            || crate::config::Config::path()
-                .with_file_name("perf")
-                .exists();
         Self {
-            on,
+            on: wanted(),
             ..Default::default()
         }
     }
