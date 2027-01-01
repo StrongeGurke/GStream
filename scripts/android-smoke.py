@@ -270,7 +270,8 @@ def swipe(x0, y0, x1, y1, ms=300, wait=2.5):
 def find_row():
     """A height of the screen at which a row of covers lies."""
     for y in range(700, 1800, 90):
-        if (place(900, y)[1] or -1) >= 0:
+        row = place(900, y)[1]
+        if row is not None and row >= 0:
             return y
     return None
 
