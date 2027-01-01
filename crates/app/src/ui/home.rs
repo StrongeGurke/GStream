@@ -379,7 +379,12 @@ impl Home {
         };
         let now = ui.input(|i| i.time);
         let view = ui.clip_rect();
-        let height = (view.height() * 0.76).clamp(380.0, 860.0);
+        // A phone lying down is lower than that at least: the buttons stay above the dock.
+        let height = if super::TOUCH && view.height() < 520.0 {
+            (view.height() - super::widgets::above_dock(ui.ctx())).max(250.0)
+        } else {
+            (view.height() * 0.76).clamp(380.0, 860.0)
+        };
         let (rect, area) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         if self.hero_since == 0.0 {
