@@ -36,6 +36,10 @@ Builds:
     prebuild:
       - rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
       - rustup run 1.100.1 cargo install cargo-ndk --version 4.1.2 --locked
+      # Before the scanner runs, so that it sees the submodules too.
+      - git -C $$mbedtls$$ submodule update --init --recursive
+      - git -C $$freetype$$ submodule update --init --recursive
+      - git -C $$libplacebo$$ submodule update --init --recursive
     build:
       - export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=1.100.1
       - cd ../..
@@ -51,8 +55,6 @@ Builds:
       - cp -r $$libass$$ $sources/libass
       - cp -r $$libplacebo$$ $sources/placebo
       - cp -r $$mpv$$ $sources/mpv
-      - for name in $(ls $sources); do git -C $sources/$name submodule update --init
-        --recursive; done
       - ./scripts/build-mpv-android.sh arm64-v8a
       - ./scripts/build-android.sh native arm64-v8a
     ndk: 28.2.13676358
