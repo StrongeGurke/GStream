@@ -417,6 +417,9 @@ impl Detail {
         // Without a picture there is nothing to leave room for.
         let height = if art.is_some() || item.poster().is_some() {
             (view.height() * 0.8).clamp(430.0, 820.0)
+        } else if super::phone(view.width(), 600.0) {
+            // Two lines of title and two of buttons below the back button.
+            460.0
         } else {
             340.0
         };

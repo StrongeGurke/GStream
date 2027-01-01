@@ -489,20 +489,27 @@ impl Session {
         self.pages.len() > 1
     }
 
-    /// The place of a phone's dock the open page belongs to.
+    /// The place of a phone's dock the open page belongs to: its own, else that of the page it
+    /// was reached from.
     pub fn section(&self) -> Section {
-        let Some(page) = self.pages.last() else {
-            return Section::Home;
+        let of = |page: &Page| match &page.view {
+            View::Search(_) => Some(Section::Search),
+            View::Explore(_) => Some(Section::Discover),
+            View::Settings(_) | View::Stats(_) => Some(Section::You),
+            _ if page.tab == "home" => Some(Section::Home),
+            _ if !page.tab.is_empty() => Some(Section::Library),
+            _ => None,
         };
-        match &page.view {
-            View::Search(_) => Section::Search,
-            View::Explore(_) => Section::Discover,
-            View::Settings(_) | View::Stats(_) => Section::You,
-            // Pages further in keep the place they were reached from.
-            _ if page.tab == "home" => Section::Home,
-            _ if !page.tab.is_empty() => Section::Library,
-            _ => Section::You,
+        // A title found by searching belongs to the search, also with Home below that.
+        let searched = (self.pages.iter().rev())
+            .take_while(|p| !matches!(p.view, View::Home(_)))
+            .any(|p| matches!(p.view, View::Search(_)));
+        if searched {
+            return Section::Search;
         }
+        (self.pages.iter().rev())
+            .find_map(of)
+            .unwrap_or(Section::Home)
     }
 
     /// The page of what is playing has the controls itself.

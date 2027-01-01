@@ -68,18 +68,24 @@ fn tile(ui: &mut Ui, width: f32, glyph: &str, title: &str, status: &str, live: b
         0.0
     });
     p.rect_filled(body, 16.0, theme::raised().lerp_to_gamma(theme::hover(), t));
+    // Two tiles beside each other are narrow on a phone.
+    let (symbol_at, text_at) = if super::TOUCH {
+        (21.0, 40.0)
+    } else {
+        (27.0, 50.0)
+    };
     symbol::paint(
         p,
-        pos2(rect.left() + 27.0, rect.center().y),
+        pos2(rect.left() + symbol_at, rect.center().y),
         glyph,
         regular(21.0),
         if live { theme::green() } else { theme::text() },
     );
-    let room = width - 64.0;
+    let room = width - text_at - 14.0;
     let title_g = layout(p, title, semibold(13.5), theme::text(), room, 1);
     let status_g = layout(p, status, regular(12.0), theme::muted(), room, 1);
     let height = title_g.size().y + 2.0 + status_g.size().y;
-    let at = pos2(rect.left() + 50.0, rect.center().y - height / 2.0);
+    let at = pos2(rect.left() + text_at, rect.center().y - height / 2.0);
     let below = at + vec2(0.0, title_g.size().y + 2.0);
     p.galley(at, title_g, theme::text());
     p.galley(below, status_g, theme::muted());
