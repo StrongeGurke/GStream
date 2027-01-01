@@ -5,7 +5,8 @@
 #   scripts/build-mpv-android.sh [arm64-v8a] [x86_64]
 #
 # Needs: ANDROID_HOME with the NDK of scripts/android-ndk.sh (or ANDROID_NDK_HOME pointing at that
-# version), git, meson, ninja, pkg-config, make, CMake, python3 with jinja2. Writes the libraries to vendor/android/<abi>/.
+# version), git, meson, ninja, nasm, pkg-config, make, CMake, python3 with jinja2. Writes the libraries to
+# vendor/android/<abi>/. Runs on Linux, and on Windows in an MSYS2 UCRT64 shell (docs/ANDROID.md).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,7 +17,16 @@ NDK=$ANDROID_NDK_HOME
 # minSdk of android/app/build.gradle.
 API=26
 JOBS=${JOBS:-$(nproc)}
-TOOLS=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+case $(uname -s) in
+    # The programs of Windows don't know the folders of MSYS2, both understand E:/ paths.
+    MINGW* | MSYS*)
+        HOST_TAG=windows-x86_64
+        ROOT=$(cygpath -m "$ROOT") WORK=$(cygpath -m "$WORK") OUT=$(cygpath -m "$OUT") NDK=$(cygpath -m "$NDK")
+        ;;
+    *) HOST_TAG=linux-x86_64 ;;
+esac
+SYSROOT=$NDK/toolchains/llvm/prebuilt/$HOST_TAG/sysroot
+TOOLS=$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin
 [ -x "$TOOLS/llvm-ar" ] || { echo "No NDK at $NDK" >&2; exit 1; }
 # Without these two the libraries differ with the folder and the day they were built in.
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}
@@ -39,7 +49,7 @@ fetch() {
     local name=$1 repo=$2 tag=$3 commit=$4 dir=$WORK/src/$1
     if [ ! -d "$dir/.git" ]; then
         rm -rf "$dir"
-        git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" \
+        git -c advice.detachedHead=false -c core.autocrlf=false clone -q --depth 1 --branch "$tag" \
             --recurse-submodules --shallow-submodules "$repo" "$dir"
     fi
     local got
@@ -64,10 +74,15 @@ build_abi() {
         *) echo "Unknown ABI $abi" >&2; exit 1 ;;
     esac
     local prefix=$WORK/prefix/$abi build=$WORK/build/$abi
-    local cc=$TOOLS/$triple$API-clang cxx=$TOOLS/$triple$API-clang++
+    # clang with the target is what the NDK's wrappers run, and needs no shell on Windows.
+    local cc="$TOOLS/clang --target=$triple$API" cxx="$TOOLS/clang++ --target=$triple$API"
     # Android 15 devices with 16 KiB pages need this.
     local ldflags="-Wl,-z,max-page-size=16384"
     mkdir -p "$prefix/lib/pkgconfig" "$build"
+    # Meson judges a folder by the rules of Android and takes no drive letter. Without it, a path
+    # still means the same folder, as everything is built on the drive of the sources.
+    local meson_prefix=$prefix
+    [[ $meson_prefix != ?:* ]] || meson_prefix=${meson_prefix#??}
     export PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig PKG_CONFIG_PATH=
 
     cat >"$build/cross.ini" <<EOF
@@ -75,15 +90,15 @@ build_abi() {
 buildtype = 'release'
 default_library = 'static'
 wrap_mode = 'nodownload'
-prefix = '$prefix'
+prefix = '$meson_prefix'
 libdir = 'lib'
 c_args = ['${MAP[0]}', '${MAP[1]}']
 cpp_args = ['${MAP[0]}', '${MAP[1]}']
 c_link_args = ['$ldflags']
 cpp_link_args = ['$ldflags']
 [binaries]
-c = '$cc'
-cpp = '$cxx'
+c = ['$TOOLS/clang', '--target=$triple$API']
+cpp = ['$TOOLS/clang++', '--target=$triple$API']
 ar = '$TOOLS/llvm-ar'
 nm = '$TOOLS/llvm-nm'
 strip = '$TOOLS/llvm-strip'
@@ -178,14 +193,14 @@ EOF
     done
     # Which of them need the C++ runtime of the NDK.
     if "$TOOLS/llvm-readelf" -d "$OUT/$abi"/*.so | grep -q 'libc++_shared'; then
-        cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/libc++_shared.so" "$OUT/$abi/"
+        cp "$SYSROOT/usr/lib/$triple/libc++_shared.so" "$OUT/$abi/"
     fi
     # Every library they need has to be one of these or part of Android: a missing one would only
     # show when the first video is played.
     local needed
     for needed in $("$TOOLS/llvm-readelf" -d "$OUT/$abi"/*.so | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u); do
         [ -f "$OUT/$abi/$needed" ] ||
-            [ -f "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/$API/$needed" ] ||
+            [ -f "$SYSROOT/usr/lib/$triple/$API/$needed" ] ||
             { echo "$abi: $needed is needed but neither packed nor part of Android" >&2; exit 1; }
     done
     ls -l "$OUT/$abi"
