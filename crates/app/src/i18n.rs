@@ -49,6 +49,7 @@ impl Language {
     /// In the language itself, so that everyone finds their own.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Auto if crate::ui::TOUCH => tr("Same as the device"),
             Self::Auto => tr("Same as Windows"),
             Self::English => "English",
             Self::German => "Deutsch",

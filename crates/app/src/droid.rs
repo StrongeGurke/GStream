@@ -14,14 +14,51 @@ pub struct Device {
     pub animations: bool,
 }
 
+/// What to tell Android about its keyboard after a frame: show it, hide it or nothing. `shown`
+/// is what it was last told, `typing` whether a field waits for text, `tapped` whether that field
+/// was just tapped.
+///
+/// A finger on another field takes the focus from the first one as it comes down and gives it to
+/// the second as it lifts. Hiding in between would lose the keyboard, and the field would move
+/// away from under the finger, so nothing is hidden while a finger is down.
+pub fn keyboard(shown: bool, typing: bool, finger_down: bool, tapped: bool) -> Option<bool> {
+    match typing {
+        // Back closes the keyboard without telling anybody: a tap into the field brings it again.
+        true => (!shown || tapped).then_some(true),
+        false => (shown && !finger_down).then_some(false),
+    }
+}
+
 #[cfg(target_os = "android")]
 pub use crate::android::{
-    PdfDocument, codecs, device, dir, files_of_user, keep_screen_on, leave, pick_file,
-    secret_clear, secret_delete, secret_load, secret_store, set_fullscreen, set_secure,
+    PdfDocument, codecs, device, dir, files_of_user, keep_screen_on, leave, media_art, media_item,
+    media_show, media_state, media_stop, held_back, pick_file, secret_clear, secret_delete,
+    secret_load, secret_store, set_fullscreen, set_secure,
 };
 
 #[cfg(not(target_os = "android"))]
 pub use elsewhere::*;
+
+#[cfg(test)]
+mod tests {
+    use super::keyboard;
+
+    #[test]
+    fn the_keyboard_stays_while_the_finger_moves_from_one_field_to_the_next() {
+        // The first field is tapped, the keyboard comes.
+        assert_eq!(keyboard(false, true, false, true), Some(true));
+        // The finger comes down on the second: the first loses the focus, nothing happens.
+        assert_eq!(keyboard(true, false, true, false), None);
+        // It lifts, the second has the focus and brings the keyboard to it.
+        assert_eq!(keyboard(true, true, false, true), Some(true));
+        // A tap beside all fields closes it once the finger is up.
+        assert_eq!(keyboard(true, false, true, false), None);
+        assert_eq!(keyboard(true, false, false, false), Some(false));
+        // Typing on changes nothing.
+        assert_eq!(keyboard(true, true, false, false), None);
+        assert_eq!(keyboard(false, false, false, false), None);
+    }
+}
 
 #[cfg(not(target_os = "android"))]
 mod elsewhere {
@@ -55,6 +92,11 @@ mod elsewhere {
     /// A folder for files the user may want to take along.
     pub fn files_of_user(_kind: &str) -> Option<PathBuf> {
         None
+    }
+
+    /// "saver", "warm" or empty: whether Android asks to hold back.
+    pub fn held_back() -> String {
+        String::new()
     }
 
     /// Only in memory: without Android there is no safe place.

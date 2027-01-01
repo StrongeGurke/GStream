@@ -1,7 +1,8 @@
-//! Stands in for `souvlaki`, the media keys and overlay of Windows. Android's counterpart, a
-//! `MediaSession` with a notification, isn't built yet, see docs/ANDROID.md.
+//! Stands in for `souvlaki`, the media keys and overlay of Windows. On Android it speaks to the
+//! `MediaSession` and the notification of `NowPlaying.java`; elsewhere, in the preview on Linux,
+//! there is none.
 
-// It takes what the app tells Windows and drops it.
+// The app tells all of it what it tells Windows; not every part means something here.
 #![allow(dead_code)]
 
 use std::ffi::c_void;
@@ -54,9 +55,70 @@ pub enum MediaPlayback {
 #[derive(Debug)]
 pub struct Unavailable;
 
+#[cfg(target_os = "android")]
+pub use android::{MediaControls, deliver};
+
+#[cfg(target_os = "android")]
+mod android {
+    use std::sync::Mutex;
+
+    use super::{MediaControlEvent, MediaMetadata, MediaPlayback, PlatformConfig, Unavailable};
+
+    type Handler = Box<dyn Fn(MediaControlEvent) + Send>;
+    static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
+
+    /// A button of the notification, the lock screen or a headset.
+    pub fn deliver(event: MediaControlEvent) {
+        if let Some(handler) = &*HANDLER.lock().unwrap_or_else(|e| e.into_inner()) {
+            handler(event);
+        }
+    }
+
+    pub struct MediaControls;
+
+    impl MediaControls {
+        pub fn new(_: PlatformConfig) -> Result<Self, Unavailable> {
+            Ok(Self)
+        }
+
+        pub fn attach(
+            &mut self,
+            handler: impl Fn(MediaControlEvent) + Send + 'static,
+        ) -> Result<(), Unavailable> {
+            *HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(handler));
+            Ok(())
+        }
+
+        pub fn set_metadata(&mut self, m: MediaMetadata) -> Result<(), Unavailable> {
+            crate::droid::media_show(
+                m.title.unwrap_or_default(),
+                m.artist.unwrap_or_default(),
+                m.album.unwrap_or_default(),
+                m.duration.unwrap_or_default(),
+            );
+            Ok(())
+        }
+
+        pub fn set_playback(&mut self, playback: MediaPlayback) -> Result<(), Unavailable> {
+            match playback {
+                MediaPlayback::Stopped => crate::droid::media_stop(),
+                MediaPlayback::Paused { progress } => {
+                    crate::droid::media_state(false, progress.map(|p| p.0).unwrap_or_default());
+                }
+                MediaPlayback::Playing { progress } => {
+                    crate::droid::media_state(true, progress.map(|p| p.0).unwrap_or_default());
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Never exists: `new` fails.
+#[cfg(not(target_os = "android"))]
 pub enum MediaControls {}
 
+#[cfg(not(target_os = "android"))]
 impl MediaControls {
     pub fn new(_: PlatformConfig) -> Result<Self, Unavailable> {
         Err(Unavailable)

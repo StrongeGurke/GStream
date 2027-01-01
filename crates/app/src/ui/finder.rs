@@ -71,7 +71,7 @@ impl Entry {
 }
 
 #[rustfmt::skip]
-const ENTRIES: [Entry; 204] = [
+const ENTRIES: [Entry; 205] = [
     at(Section::Playback, "", "", "play wiedergabe lecture reproducción"),
     at(Section::Playback, mark("Streaming quality"), mark("“Original” plays files untouched and decodes them on this PC. Lower limits ask the server to convert."), "bitrate bandbreite bandwidth mbit débit velocidad auflösung resolution transcode transkodieren"),
     at(Section::Playback, mark("Choose the best version"), mark("When a title has several files, GStream compares them with your screen, graphics card, languages and connection. The menu of the player says why, and you can always pick another one."), "auto version datei file fichier archivo 4k remux quelle source").under("Streaming quality"),
@@ -128,6 +128,7 @@ const ENTRIES: [Entry; 204] = [
     at(Section::Interface, mark("Theme effects"), mark("Paws and ears. Paws fly up when you click, unless motion is reduced."), "paws pfoten ohren cat katze chat gato pattes").under("Theme"),
     at(Section::Interface, mark("Stupid Mode examples"), "", "joke spaß").under("Stupid Mode"),
     at(Section::Interface, mark("Poster size"), "", "cover karten cards grid raster affiche cartel"),
+    at(Section::Interface, mark("Scroll speed"), mark("How far the mouse wheel and the touchpad go, and how long a swipe keeps rolling."), "scrolling scrollen mausrad wheel touchpad swipe wischen défilement desplazamiento"),
     at(Section::Interface, mark("Reduce motion"), mark("Turns off page transitions, springs and the rotating spotlight."), "animation animationen bewegung effekte accessibility barrierefreiheit accessibilité accesibilidad transition motion sickness"),
     at(Section::Interface, mark("Setup"), mark("Goes through the first steps again. Accounts and settings stay as they are."), "wizard assistent einrichtung first start assistant configuration"),
     at(Section::Interface, mark("Report a problem"), mark("You see everything before it is shared."), "bug fehler feedback support hilfe help error github"),

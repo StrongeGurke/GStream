@@ -18,8 +18,10 @@ This page describes GStream for Android and for Windows. The same list is in the
 
 Android's backup is switched off for GStream, so none of this is copied to a Google account.
 
-The app needs one permission, `INTERNET`. A file you pick yourself (a picture, a pet pack) is read through the
-system's file picker.
+The app asks for `INTERNET`, and for what music that goes on with the app out of sight needs:
+`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and `WAKE_LOCK`. None of these asks you anything.
+The notification and lock screen show the title and cover of what plays, unless **Show titles** is off.
+A file you pick yourself (a picture, a pet pack) is read through the system's file picker.
 
 ## What leaves your device
 

@@ -1,18 +1,29 @@
 //! Everything that is only true on Android: the start of the app, as in egui's
 //! `examples/hello_android`, and the few things Rust has to ask Java for (`MainActivity.java`).
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
 use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::platform::android::EventLoopBuilderExtAndroid;
 use winit::platform::android::activity::AndroidApp;
+use winit::window::WindowId;
 
+use crate::app::App;
 use crate::droid::Device;
+use crate::souvlaki::{self, MediaControlEvent, MediaPosition};
+use crate::ui::back::{self, Phase, Target};
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 /// To wake the interface when Java has something for it.
@@ -24,6 +35,13 @@ static INSETS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 static KEYBOARD: AtomicBool = AtomicBool::new(false);
 static PICKED: Mutex<Option<Sender<String>>> = Mutex::new(None);
+/// What Android said about the back gesture since the last frame.
+static BACK: Mutex<Vec<(Phase, bool)>> = Mutex::new(Vec::new());
+/// Whether the app takes the gesture, as Java was last told.
+static TAKES_BACK: AtomicBool = AtomicBool::new(false);
+/// The id of what plays, for its cover, and whether it is music, which goes on out of sight.
+static PLAYS: Mutex<String> = Mutex::new(String::new());
+static MUSIC: AtomicBool = AtomicBool::new(false);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -58,12 +76,166 @@ fn android_main(app: AndroidApp) {
 
     let cfg = crate::config::Config::load();
     crate::i18n::set(cfg.language);
-    let options = eframe::NativeOptions {
-        android_app: Some(app),
-        ..Default::default()
-    };
-    if let Err(e) = crate::run(cfg, None, None, options) {
+    if let Err(e) = crate::run(cfg, None, None, Default::default()) {
         log::error!("{e}");
+    }
+}
+
+/// `eframe::run_native`, with the app going on while music plays and nothing of it is seen:
+/// eframe runs nothing without a window, which would stop the queue and the reports to the
+/// server while libmpv plays on.
+pub fn run_native(
+    options: eframe::NativeOptions,
+    make: impl FnOnce(&eframe::CreationContext) -> std::io::Result<App> + 'static,
+) -> eframe::Result {
+    let app = APP.get().cloned().expect("android_main sets it first");
+    let events = EventLoop::<eframe::UserEvent>::with_user_event()
+        .with_android_app(app)
+        .build()?;
+    let kept: Kept = Default::default();
+    let keep = kept.clone();
+    let inner = eframe::create_native(
+        "GStream",
+        options,
+        Box::new(move |cc| {
+            let app = Rc::new(RefCell::new(make(cc)?));
+            *keep.borrow_mut() = Some((app.clone(), cc.egui_ctx.clone()));
+            Ok(Box::new(Shared(app)))
+        }),
+        &events,
+    );
+    let mut host = Host {
+        inner,
+        kept,
+        away: None,
+        due: None,
+    };
+    events.run_app(&mut host)?;
+    Ok(())
+}
+
+type Kept = Rc<RefCell<Option<(Rc<RefCell<App>>, egui::Context)>>>;
+
+/// The app as eframe sees it.
+struct Shared(Rc<RefCell<App>>);
+
+impl eframe::App for Shared {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        self.0.borrow().clear_color(visuals)
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.0.borrow_mut().raw_input_hook(ctx, input);
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.0.borrow_mut().logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.0.borrow_mut().ui(ui, frame);
+    }
+
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        self.0.borrow_mut().on_exit(gl);
+    }
+}
+
+/// How often the app is looked after while music plays out of sight.
+const AWAY_EVERY: Duration = Duration::from_millis(500);
+/// And no more often than this, however much happens.
+const AWAY_SOONEST: Duration = Duration::from_millis(100);
+
+struct Host<'a> {
+    inner: eframe::EframeWinitApplication<'a>,
+    kept: Kept,
+    /// Without a window: the interface's clock as it was left, and since when.
+    away: Option<(f64, Instant)>,
+    /// When to look after the app next.
+    due: Option<Instant>,
+}
+
+impl Host<'_> {
+    /// One round of the app without its interface, if it is time.
+    fn look_after(&mut self) {
+        let (Some((left, since)), Some(due)) = (self.away, self.due) else {
+            return;
+        };
+        if Instant::now() < due {
+            return;
+        }
+        self.due = None;
+        let Some((app, ctx)) = &*self.kept.borrow() else {
+            return;
+        };
+        let input = egui::RawInput {
+            time: Some(left + since.elapsed().as_secs_f64()),
+            ..Default::default()
+        };
+        let mut app = app.borrow_mut();
+        let _ = ctx.run_logic(&input, |ctx| app.advance(ctx));
+        if app.plays_music() {
+            self.due = Some(Instant::now() + AWAY_EVERY);
+        }
+    }
+
+    fn soon(&mut self) {
+        let soonest = Instant::now() + AWAY_SOONEST;
+        self.due = Some(self.due.map_or(soonest, |d| d.min(soonest)));
+    }
+}
+
+impl ApplicationHandler<eframe::UserEvent> for Host<'_> {
+    fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
+        self.inner.new_events(events, cause);
+    }
+
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        (self.away, self.due) = (None, None);
+        self.inner.resumed(events);
+    }
+
+    fn suspended(&mut self, events: &ActiveEventLoop) {
+        self.inner.suspended(events);
+        if let Some((_, ctx)) = &*self.kept.borrow() {
+            self.away = Some((ctx.input(|i| i.time), Instant::now()));
+        }
+        self.soon();
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, event: eframe::UserEvent) {
+        // Something happened in the background: a button, the player, the server.
+        if self.away.is_some() {
+            self.soon();
+        }
+        self.inner.user_event(events, event);
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
+        self.inner.window_event(events, window, event);
+    }
+
+    fn device_event(&mut self, events: &ActiveEventLoop, device: DeviceId, event: DeviceEvent) {
+        self.inner.device_event(events, device, event);
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.inner.about_to_wait(events);
+        if self.away.is_some() {
+            self.look_after();
+            events.set_control_flow(match self.due {
+                Some(due) => ControlFlow::WaitUntil(due),
+                None => ControlFlow::Wait,
+            });
+        }
+    }
+
+    fn exiting(&mut self, events: &ActiveEventLoop) {
+        self.inner.exiting(events);
+    }
+
+    fn memory_warning(&mut self, events: &ActiveEventLoop) {
+        self.inner.memory_warning(events);
     }
 }
 
@@ -80,6 +252,16 @@ fn wake() {
 
 /// Adds what Android knows and winit doesn't pass on. Before every frame.
 pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
+    for (phase, from_left) in lock(&BACK).drain(..) {
+        back::apply(ctx, phase, from_left);
+    }
+    // While the callback of Android 13 takes the gesture, a Back key comes along with it, and one
+    // back would be two.
+    if TAKES_BACK.load(Ordering::Relaxed) && AndroidApp::sdk_version() >= 33 {
+        raw.events.retain(|e| {
+            !matches!(e, egui::Event::Key { key, .. } if *key == egui::Key::BrowserBack)
+        });
+    }
     raw.events.append(&mut lock(&TYPED));
     for e in &mut raw.events {
         // The back gesture closes what Esc closes.
@@ -104,20 +286,26 @@ pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
     }
 }
 
-/// What egui asks of the system after a frame: the keyboard and the clipboard.
+/// What egui asks of the system after a frame: the keyboard, the back gesture and the clipboard.
 pub fn output(ctx: &egui::Context) {
+    // Only while the app has something to close, so that the system shows the way home otherwise.
+    let takes = back::target(ctx) != Target::Leaves;
+    if TAKES_BACK.swap(takes, Ordering::Relaxed) != takes {
+        set_flag(jni_str!("setBack"), takes);
+    }
     let typing = ctx.egui_wants_keyboard_input();
-    // Back closes the keyboard without telling anybody: a tap into the field brings it again.
+    // The keyboard is ours alone. egui-winit would also show and hide it, on a view that takes
+    // no text, and its hiding could arrive just after the showing below.
+    ctx.output_mut(|o| o.ime = None);
     let tapped = typing
         && (ctx.memory(|m| m.focused()))
             .and_then(|id| ctx.read_response(id))
             .is_some_and(|r| r.clicked());
-    if KEYBOARD.swap(typing, Ordering::Relaxed) != typing || tapped {
-        call_void(
-            jni_str!("setKeyboard"),
-            jni_sig!("(Z)V"),
-            &[JValue::Bool(typing)],
-        );
+    let down = ctx.input(|i| i.pointer.any_down());
+    let shown = KEYBOARD.load(Ordering::Relaxed);
+    if let Some(show) = crate::droid::keyboard(shown, typing, down, tapped) {
+        KEYBOARD.store(show, Ordering::Relaxed);
+        set_flag(jni_str!("setKeyboard"), show);
     }
     let copied = ctx.output(|o| {
         o.commands.iter().find_map(|c| match c {
@@ -216,9 +404,74 @@ pub fn set_secure(on: bool) -> bool {
     true
 }
 
+/// What plays, before the system is told about it.
+pub fn media_item(id: &str, music: bool) {
+    id.clone_into(&mut lock(&PLAYS));
+    MUSIC.store(music, Ordering::Relaxed);
+}
+
+pub fn media_show(title: &str, artist: &str, album: &str, duration: Duration) {
+    let id = lock(&PLAYS).clone();
+    with_env(|env, activity| {
+        let (id, title) = (env.new_string(&id)?, env.new_string(title)?);
+        let (artist, album) = (env.new_string(artist)?, env.new_string(album)?);
+        env.call_method(
+            activity,
+            jni_str!("mediaShow"),
+            jni_sig!(
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JZ)V"
+            ),
+            &[
+                JValue::Object(&id),
+                JValue::Object(&title),
+                JValue::Object(&artist),
+                JValue::Object(&album),
+                JValue::Long(duration.as_millis() as i64),
+                JValue::Bool(MUSIC.load(Ordering::Relaxed)),
+            ],
+        )?;
+        Ok(())
+    });
+}
+
+/// The cover of `id`, as the picture file it came in.
+pub fn media_art(id: &str, picture: &[u8]) {
+    with_env(|env, activity| {
+        let (id, picture) = (env.new_string(id)?, env.byte_array_from_slice(picture)?);
+        env.call_method(
+            activity,
+            jni_str!("mediaArt"),
+            jni_sig!("(Ljava/lang/String;[B)V"),
+            &[JValue::Object(&id), JValue::Object(&picture)],
+        )?;
+        Ok(())
+    });
+}
+
+pub fn media_state(playing: bool, position: Duration) {
+    call_void(
+        jni_str!("mediaState"),
+        jni_sig!("(ZJ)V"),
+        &[
+            JValue::Bool(playing),
+            JValue::Long(position.as_millis() as i64),
+        ],
+    );
+}
+
+pub fn media_stop() {
+    MUSIC.store(false, Ordering::Relaxed);
+    call_void(jni_str!("mediaStop"), jni_sig!("()V"), &[]);
+}
+
 /// Back with nothing left to close.
 pub fn leave() {
     call_void(jni_str!("leave"), jni_sig!("()V"), &[]);
+}
+
+/// Asked each time, unlike the facts: both change while the app runs.
+pub fn held_back() -> String {
+    call_string(jni_str!("heldBack"), &[]).unwrap_or_default()
 }
 
 pub fn device() -> Device {
@@ -454,6 +707,28 @@ pub extern "system" fn Java_app_gstream_android_MainActivity_onKey(
     wake();
 }
 
+/// `phase` as `MainActivity` numbers them: started, moved, cancelled, invoked.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_gstream_android_MainActivity_onBack(
+    _: *mut c_void,
+    _: *mut c_void,
+    phase: i32,
+    progress: f32,
+    left: jni::sys::jboolean,
+) {
+    let phase = match phase {
+        0 => Phase::Started(progress),
+        1 => Phase::Moved(progress),
+        2 => Phase::Cancelled,
+        _ => Phase::Invoked,
+    };
+    lock(&BACK).push((phase, left));
+    if phase == Phase::Invoked {
+        key(egui::Key::Escape);
+    }
+    wake();
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_gstream_android_MainActivity_onInsets(
     _: *mut c_void,
@@ -476,8 +751,32 @@ pub extern "system" fn Java_app_gstream_android_MainActivity_onLeft(
     _: *mut c_void,
     _: *mut c_void,
 ) {
-    // Nothing is drawn from here on, so playback stops now and not with the next frame.
-    gstream_player::pause_all();
+    // A film would go on unseen: it stops now and not with the next frame. Music goes on.
+    if !MUSIC.load(Ordering::Relaxed) {
+        gstream_player::pause_all();
+    }
+}
+
+/// What a button of the notification, the lock screen or a headset asks for, as `NowPlaying`
+/// numbers it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_gstream_android_MainActivity_onMedia(
+    _: *mut c_void,
+    _: *mut c_void,
+    what: i32,
+    position: i64,
+) {
+    souvlaki::deliver(match what {
+        0 => MediaControlEvent::Play,
+        1 => MediaControlEvent::Pause,
+        2 => MediaControlEvent::Next,
+        3 => MediaControlEvent::Previous,
+        4 => MediaControlEvent::Stop,
+        _ => MediaControlEvent::SetPosition(MediaPosition(Duration::from_millis(
+            position.max(0) as u64
+        ))),
+    });
+    wake();
 }
 
 #[unsafe(no_mangle)]

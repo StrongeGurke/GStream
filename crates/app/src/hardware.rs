@@ -30,6 +30,17 @@ pub struct Hardware {
     pub on_battery: bool,
     pub gpus: Vec<Adapter>,
     pub screens: Vec<Screen>,
+    /// A phone or tablet, which runs on its battery most of the time and shares one chip.
+    pub mobile: bool,
+    /// Why the system itself asks to hold back right now.
+    pub held_back: Option<HeldBack>,
+}
+
+/// What Android says about its own state, asked at each detection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldBack {
+    BatterySaver,
+    Warm,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -164,15 +175,23 @@ impl Hardware {
             }
         };
         let memory = gpu.map_or(0.0, |g| g.video_memory_gb);
-        let weak = self.threads <= 4 || self.memory_gb < 7.0 || gpu.is_none();
-        let profile = if self.on_battery || weak {
-            reasons.push(if self.on_battery {
-                tr("Running on battery, so saving power comes first.").into()
-            } else {
-                tr("Limited resources, so effects that cost performance stay off.").into()
+        // Phones report a bit less than they have and have no memory of the GPU's own.
+        let enough = if self.mobile { 5.0 } else { 7.0 };
+        let weak = self.threads <= 4 || self.memory_gb < enough || gpu.is_none();
+        // On a phone the battery is no reason: it is how it is used. What the system says is.
+        let saving = self.on_battery && !self.mobile;
+        let held = self.held_back.map(|h| match h {
+            HeldBack::BatterySaver => tr("Battery saver is on, so saving power comes first."),
+            HeldBack::Warm => tr("The device is warm, so effects that cost performance stay off."),
+        });
+        let profile = if saving || weak || held.is_some() {
+            reasons.push(match held {
+                Some(why) => why.into(),
+                None if saving => tr("Running on battery, so saving power comes first.").into(),
+                None => tr("Limited resources, so effects that cost performance stay off.").into(),
             });
             Profile::Efficient
-        } else if memory >= 5.5 && self.threads >= 8 {
+        } else if !self.mobile && memory >= 5.5 && self.threads >= 8 {
             reasons
                 .push(tr("The graphics card has plenty of headroom for the best scaling.").into());
             Profile::Quality
@@ -393,6 +412,12 @@ pub fn detect() -> Hardware {
             codecs,
             ..Default::default()
         }],
+        mobile: true,
+        held_back: match crate::droid::held_back().as_str() {
+            "saver" => Some(HeldBack::BatterySaver),
+            "warm" => Some(HeldBack::Warm),
+            _ => None,
+        },
         ..Default::default()
     }
 }
@@ -434,6 +459,27 @@ mod tests {
             pc(vec![gpu("Integrated", 0.1, 5, true)]).plan().profile,
             Profile::Balanced
         );
+    }
+
+    #[test]
+    fn a_phone_is_judged_by_what_it_can_and_what_the_system_asks() {
+        let mut hw = Hardware {
+            threads: 8,
+            memory_gb: 7.3,
+            gpus: vec![gpu("Phone", 0.0, 5, true)],
+            mobile: true,
+            // How phones are used: no reason to save.
+            on_battery: true,
+            ..Default::default()
+        };
+        assert_eq!(hw.plan().profile, Profile::Balanced);
+        for held in [HeldBack::BatterySaver, HeldBack::Warm] {
+            hw.held_back = Some(held);
+            assert_eq!(hw.plan().profile, Profile::Efficient);
+        }
+        hw.held_back = None;
+        hw.memory_gb = 3.6;
+        assert_eq!(hw.plan().profile, Profile::Efficient);
     }
 
     #[test]

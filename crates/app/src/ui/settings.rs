@@ -1076,6 +1076,18 @@ fn interface(ui: &mut Ui, cx: &mut Cx) {
             (tr("Huge"), 155),
         ],
     );
+    select(
+        ui,
+        tr("Scroll speed"),
+        tr("How far the mouse wheel and the touchpad go, and how long a swipe keeps rolling."),
+        &mut cx.cfg.scroll_speed,
+        &[
+            (tr("Slow"), 100),
+            (tr("Normal"), 150),
+            (tr("Fast"), 225),
+            (tr("Very fast"), 300),
+        ],
+    );
     switch(
         ui,
         tr("Reduce motion"),

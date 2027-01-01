@@ -19,6 +19,8 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.os.Process;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
@@ -36,6 +38,10 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.window.BackEvent;
+import android.window.OnBackAnimationCallback;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -72,14 +78,25 @@ public final class MainActivity extends NativeActivity {
     private static final int KEY_ENTER = 1;
     private static final int KEY_DELETE = 2;
     private static final int PICK = 1;
+    private static final int BACK_STARTED = 0;
+    private static final int BACK_MOVED = 1;
+    private static final int BACK_CANCELLED = 2;
+    private static final int BACK_INVOKED = 3;
+
+    /** The registered callback of the back gesture, from Android 13 on. */
+    private Object back;
 
     private InputView input;
+    /** Made when something first plays. */
+    private NowPlaying nowPlaying;
 
     private static native void onText(String text);
     private static native void onKey(int key);
     private static native void onInsets(int left, int top, int right, int bottom);
     private static native void onLeft();
     private static native void onPicked(String path);
+    private static native void onBack(int phase, float progress, boolean left);
+    static native void onMedia(int what, long position);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -129,6 +146,16 @@ public final class MainActivity extends NativeActivity {
                 }
             }
         });
+    }
+
+    /**
+     * winit never ends its loop for an activity that goes, and NativeActivity would wait for it
+     * on the UI thread for ever. The process ends instead; Android starts a fresh one when the
+     * app is wanted again.
+     */
+    @Override
+    protected void onDestroy() {
+        Process.killProcess(Process.myPid());
     }
 
     @Override
@@ -304,6 +331,50 @@ public final class MainActivity extends NativeActivity {
         });
     }
 
+    /**
+     * Whether GStream takes the back gesture: only while it has something to close. Before
+     * Android 13 back comes as a key, which winit passes on.
+     */
+    public void setBack(boolean on) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            runOnUiThread(() -> {
+                OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+                if (on && back == null) {
+                    back = Build.VERSION.SDK_INT >= 34 ? new Followed()
+                            : (OnBackInvokedCallback) () -> onBack(BACK_INVOKED, 1f, true);
+                    dispatcher.registerOnBackInvokedCallback(
+                            OnBackInvokedDispatcher.PRIORITY_DEFAULT, (OnBackInvokedCallback) back);
+                } else if (!on && back != null) {
+                    dispatcher.unregisterOnBackInvokedCallback((OnBackInvokedCallback) back);
+                    back = null;
+                }
+            });
+        }
+    }
+
+    /** Android 14 says how far the gesture is, so that the page can follow the finger. */
+    private static final class Followed implements OnBackAnimationCallback {
+        @Override
+        public void onBackStarted(BackEvent event) {
+            onBack(BACK_STARTED, event.getProgress(), event.getSwipeEdge() == BackEvent.EDGE_LEFT);
+        }
+
+        @Override
+        public void onBackProgressed(BackEvent event) {
+            onBack(BACK_MOVED, event.getProgress(), event.getSwipeEdge() == BackEvent.EDGE_LEFT);
+        }
+
+        @Override
+        public void onBackCancelled() {
+            onBack(BACK_CANCELLED, 0f, true);
+        }
+
+        @Override
+        public void onBackInvoked() {
+            onBack(BACK_INVOKED, 1f, true);
+        }
+    }
+
     /** Back with nothing left to close: to the previous app, without ending this one. */
     public void leave() {
         runOnUiThread(() -> moveTaskToBack(true));
@@ -324,6 +395,38 @@ public final class MainActivity extends NativeActivity {
                 .setPrimaryClip(ClipData.newPlainText("GStream", text)));
     }
 
+    // What plays, for the system. All of it on the UI thread.
+
+    private void playing(java.util.function.Consumer<NowPlaying> what) {
+        runOnUiThread(() -> {
+            if (nowPlaying == null) {
+                nowPlaying = new NowPlaying(this);
+            }
+            what.accept(nowPlaying);
+        });
+    }
+
+    public void mediaShow(String item, String title, String artist, String album, long duration,
+            boolean music) {
+        playing(p -> p.show(item, title, artist, album, duration, music));
+    }
+
+    public void mediaArt(String item, byte[] picture) {
+        playing(p -> p.art(item, picture));
+    }
+
+    public void mediaState(boolean playing, long position) {
+        playing(p -> p.state(playing, position));
+    }
+
+    public void mediaStop() {
+        runOnUiThread(() -> {
+            if (nowPlaying != null) {
+                nowPlaying.stop();
+            }
+        });
+    }
+
     /** One line per fact, in the order droid.rs reads them. */
     public String facts() {
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
@@ -341,6 +444,19 @@ public final class MainActivity extends NativeActivity {
                 Build.MANUFACTURER + " " + Build.MODEL,
                 Float.toString(getResources().getConfiguration().fontScale),
                 Boolean.toString(animations != 0f));
+    }
+
+    /** "saver", "warm" or nothing: whether the system asks to hold back right now. */
+    public String heldBack() {
+        PowerManager power = getSystemService(PowerManager.class);
+        if (power.isPowerSaveMode()) {
+            return "saver";
+        }
+        if (Build.VERSION.SDK_INT >= 29
+                && power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_MODERATE) {
+            return "warm";
+        }
+        return "";
     }
 
     public String folder(String kind) {

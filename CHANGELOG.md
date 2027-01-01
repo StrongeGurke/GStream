@@ -2,13 +2,19 @@
 
 ## Unreleased
 
+**Everywhere**
+- English is the language on a fresh installation, whatever the system speaks; what you choose or had stays
+- Scrolling is quicker, with a new **Scroll speed** setting (Settings → Interface). The finger moves a page exactly as before, only the roll after it and the wheel go further
+
 **Android 1.0.0**, the first version for Android (not released yet, see [docs/ANDROID.md](docs/ANDROID.md))
 - GStream on Android 8 and newer, with the same video engine (libmpv) and its own interface for the hand
 - The island at the bottom: a dock that grows into search, libraries and account
 - A swipe over a row of covers goes sideways or up and down, by how the finger moves
 - Music and a small film in a bar above the dock
 - Sign-in kept in the Android Keystore, the back gesture, system bars and keyboard taken care of
-- Music in the background and lock screen controls aren't there yet
+- Music plays on with the app in the background, with controls in the notification, on the lock screen and on headsets
+- The back gesture shows the page it leads to while your finger is still on the screen
+- A cover stays the same picture on its way to the title page
 
 ## 3.6.0
 

@@ -262,7 +262,8 @@ def place(x, y):
     return int(page), int(row)
 
 
-def swipe(x0, y0, x1, y1, ms=300, wait=2.5):
+def swipe(x0, y0, x1, y1, ms=300, wait=4):
+    # Long enough for a list to come to rest: at the speed the app starts with it rolls longer.
     shell(f"input swipe {x0} {y0} {x1} {y1} {ms}")
     time.sleep(wait)
 

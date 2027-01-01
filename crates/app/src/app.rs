@@ -36,9 +36,11 @@ use crate::task::{Load, Rt};
 use crate::taskbar::Taskbar;
 use crate::theme;
 use crate::tor::Status;
+use crate::ui::back::{self, Target};
 use crate::ui::dialogs::{DialogState, Step as DialogStep};
 use crate::ui::island::{Island, Place as Where};
 use crate::ui::login::{Done, Login};
+use crate::ui::scroll;
 use crate::ui::security;
 use crate::ui::settings::auto_quality;
 use crate::ui::setup::Setup;
@@ -994,6 +996,50 @@ impl App {
         }
     }
 
+    /// Whether music plays or waits, which goes on with the app out of sight on Android.
+    #[cfg(target_os = "android")]
+    pub(crate) fn plays_music(&self) -> bool {
+        self.pb.is_audio() && !self.pb.state.paused
+    }
+
+    /// What goes on whether or not anything is drawn: playback, the server, the queue.
+    pub(crate) fn advance(&mut self, ctx: &egui::Context) {
+        self.network();
+
+        self.take_calls(ctx);
+        if let Gate::In(_) = &self.gate {
+            let gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));
+            let Gate::In(mut session) = gate else { return };
+            self.tick(ctx, &mut session);
+            self.desktop(ctx, &mut session);
+            self.gate = Gate::In(session);
+        } else {
+            self.discord.tick(&self.rt, &self.cfg.discord, None);
+        }
+        self.taskbar.update(self.cfg.taskbar_progress, &self.pb);
+        self.guard(ctx);
+        self.housekeeping(ctx);
+    }
+
+    /// What Back would do with what is open, for the gesture that shows it before it happens.
+    fn back_target(&self, ctx: &egui::Context, session: &Session) -> Target {
+        let video_covers = self.pb.is_video() && self.place != Place::Mini;
+        if self.dialog.is_some()
+            || self.viewer.is_some()
+            || self.island.is_open()
+            || self.pet.is_open()
+            || video_covers
+            || egui::Popup::is_any_open(ctx)
+            || is_fullscreen(ctx)
+        {
+            Target::Closes
+        } else if session.can_go_back() {
+            Target::Page
+        } else {
+            Target::Leaves
+        }
+    }
+
     fn keys(&mut self, ctx: &egui::Context, session: &mut Session) {
         if self.dialog.as_ref().is_some_and(|d| !d.is_closing())
             || (self.pb.is_video() && self.place != Place::Mini)
@@ -1095,6 +1141,19 @@ impl App {
                 .filter(|_| self.cfg.show_titles && !self.cfg.tor.enabled)
                 .map(|i| format!("{}{}", client.base(), i.path(400)));
             let duration = self.pb.duration();
+            // Android gets the cover as a file, through the same way to the network as the app.
+            #[cfg(target_os = "android")]
+            {
+                crate::droid::media_item(&c.item.id, self.pb.is_audio());
+                if let Some(image) = c.item.poster().filter(|_| self.cfg.show_titles) {
+                    let (client, id) = (client.clone(), c.item.id.clone());
+                    self.rt.spawn(async move {
+                        if let Ok(picture) = client.bytes(&image.path(480)).await {
+                            crate::droid::media_art(&id, &picture);
+                        }
+                    });
+                }
+            }
             let _ = m.set_metadata(MediaMetadata {
                 title: Some(&title),
                 artist: Some(&sub),
@@ -1385,6 +1444,7 @@ impl App {
             && (!self.pb.is_video() || self.place == Place::Mini || self.cfg.pet.during_video);
         self.pet.keys(&ctx, &self.cfg.pet, drawn);
         self.keys(&ctx, session);
+        back::set_target(&ctx, self.back_target(&ctx, session));
         let dragged = crate::ui::touch::scrolled(&ctx);
         if dragged != 0.0 && session.is_search() {
             // Somebody who scrolls through results is done typing: the keyboard makes room.
@@ -1689,26 +1749,14 @@ impl eframe::App for App {
         }
         #[cfg(debug_assertions)]
         self.feed_script(ctx, input);
+        scroll::wheel(input, self.cfg.scroll_speed);
         if crate::ui::TOUCH {
             crate::ui::touch::prepare(ctx, input);
         }
     }
 
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.network();
-        self.take_calls(ctx);
-        if let Gate::In(_) = &self.gate {
-            let gate = std::mem::replace(&mut self.gate, Gate::Login(Box::default()));
-            let Gate::In(mut session) = gate else { return };
-            self.tick(ctx, &mut session);
-            self.desktop(ctx, &mut session);
-            self.gate = Gate::In(session);
-        } else {
-            self.discord.tick(&self.rt, &self.cfg.discord, None);
-        }
-        self.taskbar.update(self.cfg.taskbar_progress, &self.pb);
-        self.guard(ctx);
-        self.housekeeping(ctx);
+        self.advance(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
@@ -1749,6 +1797,16 @@ impl App {
             return;
         }
         let ctx = ui.ctx().clone();
+        // Signed out, there is nothing to go back to but in the steps of the setup.
+        let in_setup = matches!(self.gate, Gate::Setup(_)) && self.cfg.setup.is_some_and(|s| s > 0);
+        back::set_target(
+            &ctx,
+            if in_setup {
+                Target::Closes
+            } else {
+                Target::Leaves
+            },
+        );
         if self.locked.is_none() && !matches!(self.gate, Gate::In(_)) {
             crate::ui::tor::corner(&ctx, &mut self.cfg.tor);
         }
@@ -1761,6 +1819,7 @@ impl App {
         self.after_update(&ctx);
         crate::ui::motion::set_still(&ctx, self.cfg.reduce_motion);
         w::set_card_size(self.cfg.card_size);
+        scroll::apply(&ctx, self.cfg.scroll_speed);
         self.images.begin_frame(ctx.input(|i| i.time));
         if self.locked.is_some() {
             if let Some(h) = &mut self.pb.host {

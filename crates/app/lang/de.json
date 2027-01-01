@@ -1782,5 +1782,11 @@
  "“Original” plays files untouched and decodes them on this device. Lower limits ask the server to convert.": "„Original“ spielt Dateien unverändert ab und dekodiert sie auf diesem Gerät. Niedrigere Grenzen lassen den Server umwandeln.",
  "This server doesn't convert video for your account, so everything plays untouched and is decoded on this device.": "Dieser Server wandelt für dein Konto keine Videos um. Alles wird unverändert abgespielt und auf diesem Gerät dekodiert.",
  "There is no pet here yet. Add a pet pack below to get one.": "Hier gibt es noch kein Haustier. Füge unten ein Haustier-Paket hinzu.",
- "Automatic uses the device's decoder through MediaCodec and falls back to the CPU for formats it can't decode.": "Automatisch nutzt den Decoder des Geräts über MediaCodec und weicht auf die CPU aus, wenn er ein Format nicht dekodieren kann."
+ "Automatic uses the device's decoder through MediaCodec and falls back to the CPU for formats it can't decode.": "Automatisch nutzt den Decoder des Geräts über MediaCodec und weicht auf die CPU aus, wenn er ein Format nicht dekodieren kann.",
+ "Scroll speed": "Scrolltempo",
+ "Very fast": "Sehr schnell",
+ "How far the mouse wheel and the touchpad go, and how long a swipe keeps rolling.": "Wie weit Mausrad und Touchpad gehen und wie lange ein Wisch nachrollt.",
+ "Same as the device": "Wie das Gerät",
+ "Battery saver is on, so saving power comes first.": "Der Energiesparmodus ist an, deshalb geht Stromsparen vor.",
+ "The device is warm, so effects that cost performance stay off.": "Das Gerät ist warm, deshalb bleiben leistungshungrige Effekte aus."
 }

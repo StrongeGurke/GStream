@@ -122,6 +122,8 @@ pub struct Config {
     pub dismissed_hints: Vec<String>,
     /// Size of posters and cards in percent.
     pub card_size: u32,
+    /// How fast lists scroll, in percent of egui's own pace.
+    pub scroll_speed: u32,
     /// Similar songs follow when the queue ends.
     pub keep_playing: bool,
     /// The next song starts without a gap.
@@ -224,6 +226,7 @@ impl Default for Config {
             requests: Requests::default(),
             dismissed_hints: Vec::new(),
             card_size: 100,
+            scroll_speed: 150,
             keep_playing: false,
             gapless: true,
             crossfade: 0,
@@ -272,7 +275,6 @@ impl Config {
         let mut cfg = file.map_or_else(Self::default, |b| Self::parse(&b));
         if first_run {
             cfg.setup = Some(0);
-            cfg.language = Language::Auto;
             cfg.reduce_motion = !crate::system::animations();
             // The closest size on offer that is large enough.
             let text = crate::system::text_scale();
@@ -484,6 +486,22 @@ mod tests {
             (c.volume, c.player.hdr, c.autoplay_next),
             (40.0, false, true)
         );
+    }
+
+    #[test]
+    fn english_until_somebody_chooses_otherwise() {
+        assert_eq!(Config::default().language, Language::English);
+        // Files from before the setting, and what was chosen or saved, stay as they are.
+        let lang = |json: &str| Config::parse(json.as_bytes()).language;
+        assert_eq!(lang("{}"), Language::English);
+        assert_eq!(lang(r#"{"language":"German"}"#), Language::German);
+        assert_eq!(lang(r#"{"language":"Auto"}"#), Language::Auto);
+    }
+
+    #[test]
+    fn a_profile_without_a_scroll_speed_gets_the_new_one() {
+        assert_eq!(Config::parse(b"{}").scroll_speed, 150);
+        assert_eq!(Config::parse(br#"{"scroll_speed":300}"#).scroll_speed, 300);
     }
 
     #[test]

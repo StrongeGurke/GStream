@@ -1,5 +1,6 @@
 pub mod analyzer;
 pub mod asked;
+pub mod back;
 pub mod collection;
 pub mod cover;
 pub mod cute;
@@ -33,6 +34,7 @@ pub mod profile;
 pub mod recovery;
 pub mod report;
 mod requests;
+pub mod scroll;
 pub mod search;
 pub mod security;
 pub mod settings;

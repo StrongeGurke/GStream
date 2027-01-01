@@ -40,7 +40,7 @@ mod secrets;
 mod services;
 mod session;
 mod source;
-// Media keys and the overlay of Windows. Android's `MediaSession` isn't built yet.
+// Media keys and the overlay of Windows, `MediaSession` on Android.
 #[cfg(not(windows))]
 #[path = "portable/media.rs"]
 mod souvlaki;
@@ -165,30 +165,32 @@ fn run(
             .with_inner_size([w, h])
             .with_min_inner_size([w, h]);
     }
-    let result = eframe::run_native(
-        "GStream",
-        options,
-        Box::new(|cc| {
-            #[cfg(windows)]
-            let hwnd = {
-                let RawWindowHandle::Win32(w) = cc.window_handle()?.as_raw() else {
-                    return Err("not a Windows window".into());
-                };
-                w.hwnd.get() as *mut std::ffi::c_void
+    let make = move |cc: &eframe::CreationContext| {
+        #[cfg(windows)]
+        let hwnd = {
+            let RawWindowHandle::Win32(w) =
+                cc.window_handle().map_err(std::io::Error::other)?.as_raw()
+            else {
+                return Err(std::io::Error::other("not a Windows window"));
             };
-            // Only Windows has windows to talk about.
-            #[cfg(not(windows))]
-            let hwnd = {
-                if cc.gl.is_some() {
-                    gstream_player::host::enable();
-                }
-                std::ptr::null_mut()
-            };
-            system::black_frame(hwnd);
-            system::animate_window(hwnd, !cfg.reduce_motion);
-            Ok(Box::new(app::App::new(cc, hwnd, cfg, updated, call)?))
-        }),
-    );
+            w.hwnd.get() as *mut std::ffi::c_void
+        };
+        // Only Windows has windows to talk about.
+        #[cfg(not(windows))]
+        let hwnd = {
+            if cc.gl.is_some() {
+                gstream_player::host::enable();
+            }
+            std::ptr::null_mut()
+        };
+        system::black_frame(hwnd);
+        system::animate_window(hwnd, !cfg.reduce_motion);
+        app::App::new(cc, hwnd, cfg, updated, call)
+    };
+    #[cfg(not(target_os = "android"))]
+    let result = eframe::run_native("GStream", options, Box::new(|cc| Ok(Box::new(make(cc)?))));
+    #[cfg(target_os = "android")]
+    let result = android::run_native(options, make);
     if let Err(e) = &result {
         log::error!("{e}");
     }

@@ -23,6 +23,17 @@ export ANDROID_HOME=$HOME/Android/Sdk
 python3 scripts/check-apk.py android/app/build/outputs/apk/release/app-release-unsigned.apk arm64-v8a
 ```
 
+### On Windows
+
+The same scripts run in Git Bash, except for libmpv, which runs in an [MSYS2](https://www.msys2.org) UCRT64
+shell (once): `pacman -S make git diffutils mingw-w64-ucrt-x86_64-{gcc,meson,ninja,nasm,cmake,python,python-jinja,pkgconf}`,
+then `ANDROID_HOME=C:/Android/Sdk ./scripts/build-mpv-android.sh x86_64 arm64-v8a`. Keep the sources on the
+same drive as the checkout. `scripts/build-android.sh` wants `python3` on the PATH.
+
+An emulator like the phone most tried: API 36 Google APIs x86_64, 1080×2340, 450 dpi (`android-smoke.py` was
+written for 440), GPU `host`. Hardware acceleration is the Windows Hypervisor Platform
+(`emulator -accel-check`).
+
 - **NDK:** only 28.2.13676358 is accepted (`scripts/android-ndk.sh`). A shell or CI runner that names
   another one in `ANDROID_NDK_HOME` would otherwise build with it without saying so, which GitHub's runners did
   until this was pinned.
@@ -149,7 +160,8 @@ four are set, no password in the output, and a key inside of the repository refu
 | Tor mode, app lock, Seerr, Trakt, SyncPlay | same code as Windows, untried |
 | Server behind HTTPS (public or own certificate) | untried: the test server speaks HTTP |
 | **Anything on a real device** | **untried** |
-| Music in the background, lock screen controls, headset buttons | **missing** (needs `MediaSession` and a foreground service); playback pauses when the app leaves the screen |
+| Music in the background with its notification, lock screen and headset buttons; audio focus; pause on unplugging | built (`NowPlaying.java`, `MediaService.java`); films pause on leaving the screen |
+| Back gesture showing the page it leads to (Android 14 on; 13 without the picture, older as before) | built |
 | Android picture-in-picture | missing; the button shows the in-app small player |
 | Notifications, controllers beyond arrow keys, screen reader | missing (accessibility in eframe needs `GameActivity`) |
 | Paste from the system clipboard into a field | missing (the keyboard's clipboard works); copying works |
@@ -200,7 +212,9 @@ software, so its frame times say nothing about a phone.
 
 - egui judges the speed of a swipe from the last 100 ms. While frames take longer than about 50 ms, a flick
   moves the page but doesn't roll on.
-- While the app is in the background it draws nothing and reports nothing; playback is paused by `onStop`.
+- In the background nothing is drawn. While music plays the app is still looked after twice a second, so that
+  the queue goes on and the server hears of it (`android.rs`, `Host`); a film is paused by `onStop`.
+- The notification has no seek bar before Android 13.
 - On phones in landscape the camera cutout stays black beside the video.
 - A self-signed server certificate works if it is installed as a CA on the device (untried).
 
@@ -247,6 +261,17 @@ throwaway key, so it can't update an APK signed with another one).
 - [ ] Dock: every place, the sheets, quickly one after another. Every entry reached with the thumb.
 - [ ] Search: the field stays on the keyboard while it moves; Back closes the keyboard, then the search.
 - [ ] Music and a small film: the bar above the dock, open, pause, stop.
+
+**Music out of sight**
+- [ ] Play an album, go home and lock the screen: it plays on, the next song starts, the server shows what plays.
+- [ ] Notification, lock screen, headset buttons, Bluetooth: play, pause, next, previous, seek; cover and title.
+- [ ] A call, another player, unplugging the headphones: pause, and go on where that is expected.
+- [ ] Swipe the app from the recent apps: the music stops, no notification stays. Battery over an hour.
+
+**Gesture back and covers**
+- [ ] A slow swipe from either edge: the page follows, the one below shows; letting go early brings it back.
+- [ ] Tap a cover: it stays the same picture all the way, with no jump at the end, and back again.
+- [ ] Setup and sign-in: switch between the fields many times; the keyboard stays.
 
 **Layout and navigation**
 4. [ ] Status bar and navigation bar (gestures and three buttons) cover nothing, upright and turned, on Home,

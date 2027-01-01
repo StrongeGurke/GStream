@@ -681,6 +681,11 @@ impl Island {
         true
     }
 
+    /// Whether a sheet or tool of it is open.
+    pub fn is_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
     pub fn close(&mut self) {
         self.return_focus = self.panel.is_some() && std::mem::take(&mut self.opened_by_key);
         self.panel = None;

@@ -327,16 +327,16 @@ impl Images {
             ((self.now - since) / 0.3).clamp(0.0, 1.0) as f32
         });
         if fade < 1.0 {
-            match image.blurhash.as_deref().and_then(|h| self.blur(h)) {
-                Some(b) => p.add(textured(
-                    rect,
-                    radius,
-                    &b,
-                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                    1.0,
-                )),
-                None => p.rect_filled(rect, radius, theme::raised()),
-            };
+            // A smaller size that a card already showed is better than a blur, and keeps the
+            // picture the same while the large one is on its way.
+            if let Some(t) = self.loaded(client, image, width) {
+                p.add(textured(rect, radius, &t, cover(t.resolution(), rect), 1.0));
+            } else if let Some(b) = image.blurhash.as_deref().and_then(|h| self.blur(h)) {
+                let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                p.add(textured(rect, radius, &b, all, 1.0));
+            } else {
+                p.rect_filled(rect, radius, theme::raised());
+            }
         }
         if tex.is_none() {
             let key = format!("{}{}", client.base(), image.path(width));
@@ -355,6 +355,19 @@ impl Images {
             }
         }
         true
+    }
+
+    /// The largest size of a picture other than `width` that is already there. Asks for nothing.
+    fn loaded(&mut self, client: &Client, image: &ImageRef, width: u32) -> Option<TextureHandle> {
+        WIDTHS.iter().rev().filter(|w| **w != width).find_map(|w| {
+            let key = format!("{}{}", client.base(), image.path(*w));
+            let entry = self.entries.get_mut(&key)?;
+            let Slot::Ready { tex, .. } = &entry.slot else {
+                return None;
+            };
+            entry.used = self.now;
+            Some(tex.clone())
+        })
     }
 
     /// The texture of a cover that fills `pixels` across, once it is loaded. It shares the size

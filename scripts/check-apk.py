@@ -4,7 +4,7 @@
     python3 scripts/check-apk.py APK arm64-v8a [x86_64]
 
 Fails if a pet picture that may not go into an APK is inside, also when it is built into a library,
-if the app asks for more than the internet, if a licence text is missing, if there is code from
+if the app asks for other permissions than the ones listed below, if a licence text is missing, if there is code from
 Google's or AndroidX libraries, or if the architectures aren't the ones named.
 """
 import re
@@ -13,7 +13,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PERMISSIONS = {"android.permission.INTERNET"}
+# The internet, and what music that goes on out of sight needs. All are granted without asking.
+PERMISSIONS = {"android.permission." + name for name in
+               ("INTERNET", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK")}
 LICENCES = [
     "assets/LICENSE",
     "assets/THIRD_PARTY.md",

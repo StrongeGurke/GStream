@@ -16,7 +16,10 @@
 - Who asked: `Seerr::asked_by` (api `discover.rs`), `ui/asked.rs` on the title page and the Find page. `people.rs` the server's accounts (`/Users`) for pictures, loaded when something shows one (`w::avatar`, `w::members`, `w::faces`). Why: `docs/decisions/0016-who-asked.md`.
 - Design references, what was built from them and ideas for later: `design-research/selected-references.md`.
 - `ui/motion.rs`: `spring` for anything that travels, `layers` for texts that replace each other. Numbers and titles go through them, so changes can interrupt each other.
-- `ui/cover.rs`: the cover from a card to the title page and back. A card calls `take_off` on a click and `card` to stay empty while it returns; the page calls `page` with where the picture belongs; `session` draws it after the page.
+- `ui/cover.rs`: the cover from a card to the title page and back. A card calls `take_off` on a click and `card` to stay empty while it returns; the page calls `page` with where the picture belongs; `session` draws it after the page. It fades into the page at the end, which draws the same picture with its shading. `images.rs` shows a smaller size already loaded while the large one is on its way.
+- `ui/back.rs`: Android's back gesture with progress (the key stays Esc). `App::back_target` says what back would do; `session` draws the page below while it is dragged.
+- `ui/scroll.rs`: the one place for scroll speed (`config.scroll_speed`): wheel events and how long a swipe rolls.
+- Android media: `portable/media.rs` is `souvlaki`'s stand-in and speaks to `NowPlaying.java` and `MediaService.java`. While music plays out of sight, `android.rs` (`Host`) keeps running `App::advance`, which is all of the app that needs no window.
 - What belongs to the user (favorite, watched, thumb) changes through `Session::mark`: shown at once, sent in order, taken back on failure.
 - `ui/poring.rs` the wait for pages (`widgets::spinner`), `ui/offer.rs` the reminder if Seerr couldn't be connected by itself (`services::Link::automatic`, `docs/decisions/0017-seerr-by-itself.md`).
 - `beyond.rs` Seerr and the public catalogue in the search. `finder.rs` progressive search with cache, `book.rs` EPUB/PDF/CBZ/CBR, `ui/viewer.rs` books and photos, `ui/motion.rs` every menu, dialog and transition.
@@ -92,4 +95,6 @@
 - Scrolling pages end with `widgets::page_end`, or the mini player hides their last rows.
 - Clicks outside drop a text field's focus in the same frame, so request focus after drawing it.
 - Test installers need another AppId than `installer/gstream.iss`, or they replace a real installation.
-- Work that must continue while minimized belongs in `App::tick` (`eframe::App::logic`), not in `ui`.
+- Work that must continue while minimized belongs in `App::advance` (`eframe::App::logic`), not in `ui`.
+- On Android eframe runs nothing without a window: only `Host` in `android.rs` calls `advance` then.
+- A finger that switches fields takes the focus from one before it gives it to the next: the soft keyboard is only hidden with no finger down (`droid::keyboard`).

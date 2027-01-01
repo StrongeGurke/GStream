@@ -413,7 +413,15 @@ impl Detail {
 
     fn hero(&mut self, ui: &mut Ui, cx: &mut Cx, item: &Item) {
         let view = ui.clip_rect();
-        let art = item.backdrop().or_else(|| item.wide());
+        // A phone held upright shows the very cover that was tapped, only large.
+        let upright = super::phone(view.width(), 600.0)
+            && view.height() > view.width()
+            && item.kind != Kind::Episode;
+        let art = upright
+            .then(|| item.poster())
+            .flatten()
+            .or_else(|| item.backdrop())
+            .or_else(|| item.wide());
         // Without a picture there is nothing to leave room for.
         let height = if art.is_some() || item.poster().is_some() {
             (view.height() * 0.8).clamp(430.0, 820.0)
@@ -471,6 +479,9 @@ impl Detail {
                         let mut sharp = p.clone();
                         sharp.multiply_opacity((at * 2.0 - 1.0).clamp(0.0, 1.0));
                         cx.images.paint(&sharp, cx.client, behind, Some(art), 0.0);
+                    } else {
+                        // The cover on its way lies over it and gives way as it arrives.
+                        cx.images.paint(&p, cx.client, behind, Some(art), 0.0);
                     }
                 }
                 None => {
@@ -481,9 +492,7 @@ impl Detail {
         }
         let mut left = rect.left() + MARGIN;
         if let Some(poster) = &poster {
-            if flying.is_none() {
-                cx.images.paint(&p, cx.client, framed, Some(poster), 16.0);
-            }
+            cx.images.paint(&p, cx.client, framed, Some(poster), 16.0);
             left += framed.width() + 32.0;
         }
         // The parts of the page follow each other, the title first.

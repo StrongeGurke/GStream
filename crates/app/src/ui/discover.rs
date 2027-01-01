@@ -491,9 +491,8 @@ impl Find {
                     radius: 18.0,
                     picture: Picture::Web(self.title.poster.clone()),
                 };
-                if super::cover::page(ui.ctx(), place).is_none()
-                    && !cx.images.paint_url(&p, cover, &self.title.poster, 18.0)
-                {
+                super::cover::page(ui.ctx(), place);
+                if !cx.images.paint_url(&p, cover, &self.title.poster, 18.0) {
                     let font = regular(width * 0.22);
                     super::symbol::paint(
                         &p,

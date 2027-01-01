@@ -14,9 +14,11 @@ And what GStream brings:
 * AMOLED black, Nekora and Biscuit themes, in English, German, French and Spanish
 * Optional: Seerr requests, Trakt, watching together (SyncPlay), a Tor mode, an app lock
 
-Not there yet: music in the background, controls on the lock screen, picture-in-picture over other apps.
+Music plays on with the app in the background, with controls in the notification and on the lock screen.
 
-Sign-in tokens are encrypted with the Android Keystore. No tracking, no ads, no Google services. The only permission is internet access.
+Not there yet: picture-in-picture over other apps.
+
+Sign-in tokens are encrypted with the Android Keystore. No tracking, no ads, no Google services. It asks for internet access and for what music in the background needs.
 
 Rows of popular titles can be switched on in the settings. They come from Stremio's Cinemeta service, which is not free software, and are off by default.
 

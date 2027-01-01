@@ -19,7 +19,7 @@ Sources, read 2027-01-01: [inclusion policy](https://f-droid.org/docs/Inclusion_
 | Licence texts in the APK | `assets/LICENSE`, `assets/THIRD_PARTY.md`, `assets/native-licenses/`, `assets/licenses/` (Rust crates and Inter). Three MIT crates ship no text anywhere (`cookie-factory`, `void`, and the build-time macro `derive-deftly-macros`): they are listed by name and licence only |
 | No downloading of executables | the app has no updater on Android |
 | Unique application id | `io.github.strongegurke.gstream` |
-| Permissions | only `INTERNET`, checked in the APK |
+| Permissions | `INTERNET`, and for background music `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`; checked in the APK |
 | No third party's rights | no fan art, see below |
 
 ## Pictures and other assets

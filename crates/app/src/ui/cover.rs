@@ -11,6 +11,9 @@ use super::motion;
 use crate::images::{Images, Picture, cover as crop, textured};
 use crate::theme;
 
+/// From here on the way there, the cover fades into the page.
+const FADE_FROM: f32 = 0.7;
+
 #[derive(Clone)]
 pub struct Place {
     pub rect: Rect,
@@ -89,8 +92,20 @@ pub fn page(ctx: &Context, place: Place) -> Option<f32> {
     on_the_way
 }
 
+fn peek_key() -> Id {
+    Id::unique("cover-peek")
+}
+
+/// While the page that back leads to is shown under the open one, its cards keep their pictures.
+pub fn peeking(ctx: &Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(peek_key(), on));
+}
+
 /// A card asks whether its picture is on the way back to it, and leaves it out then.
 pub fn card(ctx: &Context, rect: Rect, picture: &Picture) -> bool {
+    if ctx.data(|d| d.get_temp(peek_key())) == Some(true) {
+        return false;
+    }
     let Some(f) = read(ctx) else {
         return false;
     };
@@ -125,7 +140,7 @@ pub fn draw(ctx: &Context, images: &mut Images, client: &Client) {
             return write(ctx, None);
         }
         motion::spring_from(ctx, spring, 0.0, 0.0);
-        paint(ctx, images, client, &f.card, None, 0.0);
+        paint(ctx, images, client, &f.card, None, 0.0, 1.0);
         ctx.request_repaint();
         return;
     };
@@ -141,7 +156,10 @@ pub fn draw(ctx: &Context, images: &mut Images, client: &Client) {
         return write(ctx, None);
     }
     if !f.landed {
-        paint(ctx, images, client, &f.card, Some(&to), f.at);
+        // Over the last stretch it gives way to the page below, which has the same picture in the
+        // same place with its shading and title: nothing changes all at once on arriving.
+        let opacity = if there { arriving(f.at) } else { 1.0 };
+        paint(ctx, images, client, &f.card, Some(&to), f.at, opacity);
     }
     write(ctx, Some(f));
 }
@@ -153,6 +171,7 @@ fn paint(
     from: &Place,
     to: Option<&Place>,
     at: f32,
+    fade: f32,
 ) {
     let painter = ctx.layer_painter(LayerId::new(Order::Middle, key()));
     let goal = to.unwrap_or(from);
@@ -173,11 +192,30 @@ fn paint(
         let width = place.rect.width() * scale;
         if let Some(texture) = images.picture(client, &place.picture, width) {
             let uv = crop(texture.resolution(), rect);
-            painter.add(textured(rect, radius, &texture, uv, opacity));
+            painter.add(textured(rect, radius, &texture, uv, opacity * fade));
             shown = true;
         }
     }
     if !shown {
-        painter.rect_filled(rect, radius, theme::raised());
+        painter.rect_filled(rect, radius, theme::raised().gamma_multiply(fade));
+    }
+}
+
+/// How solid the cover is on its way to the page: all the way until close to the end.
+fn arriving(at: f32) -> f32 {
+    (1.0 - (at - FADE_FROM) / (1.0 - FADE_FROM)).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cover_is_gone_when_it_arrives() {
+        assert_eq!(
+            (arriving(0.0), arriving(FADE_FROM), arriving(1.0)),
+            (1.0, 1.0, 0.0)
+        );
+        assert!(arriving(1.02) == 0.0 && arriving(0.85) > 0.0 && arriving(0.85) < 1.0);
     }
 }

@@ -20,6 +20,7 @@ use crate::resolve::{self, Queue};
 use crate::sync::Sync;
 use crate::task::{Load, Rt};
 use crate::theme;
+use crate::ui::back::{self, Swipe};
 use crate::ui::discover::Find;
 use crate::ui::{
     detail::Detail,
@@ -55,6 +56,49 @@ struct Page {
     /// Tab of the island this page belongs to.
     tab: String,
     id: u64,
+}
+
+/// Draws a page, whichever of them is on screen.
+fn show_view(view: &mut View, ui: &mut Ui, cx: &mut Cx, pb: &mut Playback, search: &str) {
+    match view {
+        View::Home(v) => v.show(ui, cx),
+        View::Library(v) => v.show(ui, cx),
+        View::Detail(v) => v.show(ui, cx),
+        View::Search(v) => v.show(ui, cx, search),
+        View::Live(v) => v.show(ui, cx),
+        View::Settings(v) => v.show(ui, cx, pb.decoder.as_deref()),
+        View::Stats(v) => v.show(ui, cx),
+        View::NowPlaying(v) => v.show(ui, cx, pb),
+        View::Find(v) => v.show(ui, cx),
+        View::Explore(v) => v.show(ui, cx),
+    }
+}
+
+struct Leaving {
+    page: Page,
+    /// When it set off, from the first frame that draws it.
+    since: Option<f64>,
+    way: Way,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    /// Closed, and not yet drawn: how it leaves is told by what closed it.
+    Open,
+    /// The search goes down and fades.
+    Down,
+    /// The back gesture went through: on to the side it was already on the way to.
+    Aside(Swipe),
+}
+
+/// How far a page is to the side of its place, in widths of the screen.
+fn aside(gone: f32, from_left: bool) -> f32 {
+    if from_left { gone } else { -gone }
+}
+
+/// The page that back leads to waits a little to the other side, and comes along.
+fn behind(gone: f32, from_left: bool) -> f32 {
+    -aside((1.0 - gone) * 0.25, from_left)
 }
 
 #[derive(PartialEq)]
@@ -116,8 +160,8 @@ pub struct Session {
     pub views: Vec<Item>,
     pub sync: Sync,
     pages: Vec<Page>,
-    /// A search that was closed on a phone, still on its way down, and since when.
-    leaving: Option<(Page, Option<f64>)>,
+    /// A closed page that is still on its way out on a phone.
+    leaving: Option<Leaving>,
     next_id: u64,
     shown_since: f64,
     shown_from: eframe::egui::Vec2,
@@ -455,9 +499,12 @@ impl Session {
         if self.pages.len() > 1
             && let Some(page) = self.pages.pop()
             && crate::ui::TOUCH
-            && matches!(page.view, View::Search(_))
         {
-            self.leaving = Some((page, None));
+            self.leaving = Some(Leaving {
+                page,
+                since: None,
+                way: Way::Open,
+            });
         }
     }
 
@@ -634,6 +681,19 @@ impl Session {
                 std::cmp::Ordering::Less => vec2(-34.0, 0.0),
                 std::cmp::Ordering::Equal => vec2(0.0, 18.0),
             };
+            // What closed the page says how it leaves: the gesture it followed, or the search
+            // going down. Any other page is simply gone.
+            let gesture = back::committed(ui.ctx());
+            if let Some(mut closed) = self.leaving.take()
+                && closed.way == Way::Open
+            {
+                closed.way = match gesture {
+                    Some(swipe) => Way::Aside(swipe),
+                    None if matches!(closed.page.view, View::Search(_)) => Way::Down,
+                    None => Way::Open,
+                };
+                self.leaving = (closed.way != Way::Open).then_some(closed);
+            }
             if crate::ui::TOUCH {
                 // On a phone the search comes up from the island that became its field. What
                 // it leaves behind simply shows again.
@@ -651,7 +711,15 @@ impl Session {
             }
             // From one library to another only what differs changes: title, number, tabs, content.
             let library = matches!(page.view, View::Library(_));
-            self.shown_since = if library && self.in_library {
+            // After a gesture the page is already there, where it was seen under the finger.
+            let swiped = matches!(
+                self.leaving,
+                Some(Leaving {
+                    way: Way::Aside(_),
+                    ..
+                })
+            );
+            self.shown_since = if swiped || (library && self.in_library) {
                 f64::NEG_INFINITY
             } else {
                 now
@@ -675,43 +743,80 @@ impl Session {
             ui.ctx().request_repaint();
         }
         // New pages float into place while fading in.
-        let rect = ui.max_rect().translate(self.shown_from * (1.0 - t));
-        let mut body = ui.new_child(UiBuilder::new().id_salt(("page", page.id)).max_rect(rect));
-        body.set_opacity(t);
+        let full = ui.max_rect();
+        let mut rect = full.translate(self.shown_from * (1.0 - t));
         let playing = pb.current.as_ref().map(|c| c.item.id.clone());
         let mut leaving = self.leaving.take();
+        // Under the finger the page moves aside and shows the one it came from.
+        let swipe = back::swipe(ui.ctx());
+        let mut under = swipe.and_then(|_| self.pages.pop());
         let cx = &mut self.cx(env, playing.as_deref());
-        match &mut page.view {
-            View::Home(v) => v.show(&mut body, cx),
-            View::Library(v) => v.show(&mut body, cx),
-            View::Detail(v) => v.show(&mut body, cx),
-            View::Search(v) => v.show(&mut body, cx, search),
-            View::Live(v) => v.show(&mut body, cx),
-            View::Settings(v) => v.show(&mut body, cx, pb.decoder.as_deref()),
-            View::Stats(v) => v.show(&mut body, cx),
-            View::NowPlaying(v) => v.show(&mut body, cx, pb),
-            View::Find(v) => v.show(&mut body, cx),
-            View::Explore(v) => v.show(&mut body, cx),
+        if let (Some(s), Some(previous)) = (swipe, under.as_mut()) {
+            let at = vec2(behind(s.progress, s.from_left) * full.width(), 0.0);
+            let id = UiBuilder::new().id_salt(("page", previous.id));
+            let mut below = ui.new_child(id.max_rect(full.translate(at)));
+            below.disable();
+            crate::ui::cover::peeking(below.ctx(), true);
+            show_view(&mut previous.view, &mut below, cx, pb, search);
+            crate::ui::cover::peeking(below.ctx(), false);
+            rect = full.translate(vec2(aside(s.progress, s.from_left) * full.width(), 0.0));
         }
-        // The closed search goes down over the page it came from.
-        if let Some((closed, since)) = &mut leaving {
-            let t = theme::ease_out((now - *since.get_or_insert(now)) as f32 / 0.24);
-            if t >= 1.0 || cx.cfg.reduce_motion {
+        // How far along a page that the gesture sent away still is.
+        let mut closing = None;
+        if let Some(Leaving {
+            since,
+            way: Way::Aside(s),
+            ..
+        }) = &mut leaving
+        {
+            let t = theme::ease_out((now - *since.get_or_insert(now)) as f32 / 0.2);
+            let gone = s.progress + (1.0 - s.progress) * t;
+            rect = full.translate(vec2(behind(gone, s.from_left) * full.width(), 0.0));
+            closing = Some((gone, s.from_left, t));
+        }
+        let mut body = ui.new_child(UiBuilder::new().id_salt(("page", page.id)).max_rect(rect));
+        body.set_opacity(t);
+        if swipe.is_some() {
+            // Opaque, so that the page below shows only beside it.
+            body.painter().rect_filled(rect, 0.0, theme::bg());
+        }
+        show_view(&mut page.view, &mut body, cx, pb, search);
+        // What was closed goes over the page it came from: the search down, the others aside.
+        if let Some(Leaving {
+            page: closed,
+            since,
+            way,
+        }) = &mut leaving
+        {
+            // The gesture's page goes on sideways and stays solid, the search goes down and fades.
+            let (at, faded, done) = match closing {
+                Some((gone, from_left, t)) => {
+                    let at = vec2(aside(gone, from_left) * full.width(), 0.0);
+                    (at, 1.0, t >= 1.0)
+                }
+                None => {
+                    let t = theme::ease_out((now - *since.get_or_insert(now)) as f32 / 0.24);
+                    (vec2(0.0, 72.0 * t), 1.0 - t, t >= 1.0)
+                }
+            };
+            if done || cx.cfg.reduce_motion {
                 leaving = None;
-            } else if let View::Search(v) = &mut closed.view {
-                let ground = theme::alpha(theme::bg(), 1.0 - t);
-                ui.painter().rect_filled(ui.max_rect(), 0.0, ground);
-                let rect = ui.max_rect().translate(vec2(0.0, 72.0 * t));
+            } else if *way != Way::Open {
+                let rect = full.translate(at);
+                let ground = if *way == Way::Down { full } else { rect };
+                ui.painter()
+                    .rect_filled(ground, 0.0, theme::alpha(theme::bg(), faded));
                 let id = UiBuilder::new().id_salt(("page", closed.id)).max_rect(rect);
                 let mut over = ui.new_child(id);
                 over.disable();
-                over.set_opacity(1.0 - t);
-                v.show(&mut over, cx, search);
+                over.set_opacity(faded);
+                show_view(&mut closed.view, &mut over, cx, pb, search);
                 ui.ctx().request_repaint();
             }
         }
         crate::ui::cover::draw(ui.ctx(), cx.images, cx.client);
         self.leaving = leaving;
+        self.pages.extend(under);
         self.pages.push(page);
     }
 

@@ -37,6 +37,13 @@ enum Mode {
     Panel(Panel),
 }
 
+impl Mode {
+    /// The two shapes of a phone's dock.
+    fn is_dock(self) -> bool {
+        matches!(self, Self::Nav | Self::Compact)
+    }
+}
+
 /// Contents of the expanded island.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Panel {
@@ -58,6 +65,10 @@ impl Panel {
 /// How long the old content takes to disappear while the shape is already changing.
 const LEAVE: f64 = 0.07;
 
+/// A place that moves less than this from one frame to the next is the same place settling, not a
+/// new one to fly to.
+const SETTLING: f32 = 24.0;
+
 /// A picture that is part of several modes and travels between its places.
 #[derive(Default)]
 pub(super) struct Flyer {
@@ -66,6 +77,8 @@ pub(super) struct Flyer {
     now: Option<[Spring; 3]>,
     /// Where the way began and where it leads.
     way: Option<(egui::Pos2, egui::Pos2)>,
+    /// Where it was wanted in the frame before.
+    goal: Option<egui::Pos2>,
     /// The ring of the button it sits in: how much the pointer is on it, and whether the keyboard
     /// is. It belongs to the picture and arrives with it.
     ring: Option<(f32, bool)>,
@@ -81,11 +94,18 @@ impl Flyer {
             self.ring = None;
             self.away = 0.0;
             self.now = None;
+            self.goal = None;
             return None;
         };
         let goal = [to.center().x, to.center().y, to.width()];
+        // A slot that is itself springing is followed, or the picture would lag behind the rest.
+        let settling = self.way.is_none()
+            && self
+                .goal
+                .is_some_and(|g| g.distance(to.center()) < SETTLING);
+        self.goal = Some(to.center());
         let moving = match &mut self.now {
-            Some(s) if !still => {
+            Some(s) if !still && !settling => {
                 let mut moving = false;
                 for (s, goal) in s.iter_mut().zip(goal) {
                     moving |= s.step(goal, dt);
@@ -419,9 +439,12 @@ impl Island {
             self.width.kick(420.0);
         }
         if mode != self.mode {
-            self.leaving = (!still).then_some(self.mode);
+            // The dock only changes its shape as a page scrolls: its content stays.
+            if !(phone && self.mode.is_dock() && mode.is_dock()) {
+                self.leaving = (!still).then_some(self.mode);
+                self.since = now;
+            }
             self.mode = mode;
-            self.since = now;
         }
         if toast {
             let end = self.toast_since + self.toasts.front().map_or(0.0, |t| toast_seconds(&t.0));
@@ -523,7 +546,13 @@ impl Island {
             screen.center().x - open.x / 2.0 + 29.0,
             rect.top() + open.y / 2.0,
         );
-        // On a phone it hangs from the bottom edge instead, which is the one that stays.
+        // On a phone it hangs from the bottom edge instead, which is the one that stays. The dock
+        // is laid out in the shape as it is now, so that what is on it moves with its ground.
+        let content_size = if phone && shown.is_dock() {
+            vec2(content_size.x, size.y)
+        } else {
+            content_size
+        };
         let inner = Rect::from_min_size(
             pos2(
                 rect.center().x - content_size.x / 2.0,
@@ -1032,5 +1061,44 @@ impl Island {
                 });
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOUNDS: Rect = Rect::from_min_max(pos2(-1000.0, -1000.0), pos2(1000.0, 1000.0));
+
+    fn at(x: f32) -> Rect {
+        Rect::from_center_size(pos2(x, 0.0), Vec2::splat(32.0))
+    }
+
+    fn step(f: &mut Flyer, x: f32) -> f32 {
+        f.slot = Some(at(x));
+        f.step(1.0 / 60.0, false, BOUNDS).unwrap().0.center().x
+    }
+
+    #[test]
+    fn a_picture_keeps_to_a_slot_that_is_settling_and_flies_to_a_new_one() {
+        let mut f = Flyer::default();
+        assert_eq!(step(&mut f, 0.0), 0.0);
+        for x in [6.0, 11.0, 14.0, 15.0] {
+            assert_eq!(step(&mut f, x), x);
+        }
+        let first = step(&mut f, 200.0);
+        assert!(first > 15.0 && first < 100.0, "jumped to {first}");
+        // Once on its way it flies on, however little the goal moves.
+        assert!(step(&mut f, 201.0) < 150.0);
+        for _ in 0..120 {
+            step(&mut f, 201.0);
+        }
+        assert_eq!(step(&mut f, 201.0), 201.0);
+    }
+
+    #[test]
+    fn only_the_dock_changes_shape_without_changing_content() {
+        assert!(Mode::Nav.is_dock() && Mode::Compact.is_dock());
+        assert!(!Mode::Search.is_dock() && !Mode::Panel(Panel::Profile).is_dock());
     }
 }
