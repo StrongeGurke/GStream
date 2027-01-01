@@ -1,5 +1,3 @@
-# Recipe for fdroiddata (metadata/io.github.strongegurke.gstream.yml), see ../F-DROID.md.
-# `commit: TODO` is the tag of the first release with the app.
 Categories:
   - Online Media Player
 License: MIT
@@ -36,14 +34,12 @@ Builds:
     prebuild:
       - rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
       - rustup run 1.100.1 cargo install cargo-ndk --version 4.1.2 --locked
-      # Before the scanner runs, so that it sees the submodules too.
       - git -C $$mbedtls$$ submodule update --init --recursive
       - git -C $$freetype$$ submodule update --init --recursive
       - git -C $$libplacebo$$ submodule update --init --recursive
     build:
       - export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=1.100.1
       - cd ../..
-      # scripts/build-mpv-android.sh takes sources that lie there and checks their commits.
       - sources=target/mpv-android/src
       - mkdir -p $sources
       - cp -r $$mbedtls$$ $sources/mbedtls
