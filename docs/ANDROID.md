@@ -190,9 +190,11 @@ Decoding order with "Automatic": `mediacodec` (zero copy), `mediacodec-copy`, so
 which one plays: `adb logcat -s GStream | grep decoder`.
 
 Resources: a player and its video output are freed when playback stops; one framebuffer of the last picture's
-size is kept until the app ends. Memory in the emulator (PSS, commit `0b9296d`): 52 MB on Home before anything
-was played, 92 MB after eight videos with nothing playing. One run can't tell what of that is a cache that
-stops growing; memory over hours of use has not been measured. The CI artifacts have it in `meminfo.txt`.
+size is kept until the app ends. Memory in the emulator (PSS, commit `a549f3e`, library with covers): 55 MB on
+Home before anything was played, 66 MB after scrolling it, 95 MB after eight videos with nothing playing. One
+run can't tell what of that is a cache that stops growing; memory over hours of use has not been measured on a
+device. The CI artifacts have it in `meminfo.txt`, and frame times in `perf.txt`. The emulator renders in
+software, so its frame times say nothing about a phone.
 
 ## Known limits
 
