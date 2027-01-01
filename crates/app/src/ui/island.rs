@@ -496,7 +496,7 @@ impl Island {
         let floor = if phone {
             let goal = screen.bottom() - GAP;
             let floor = self.floor.get_or_insert(Spring::at(goal));
-            if still || (goal - floor.pos).abs() < 24.0 {
+            if still || (goal - floor.pos).abs() < 64.0 {
                 *floor = Spring::at(goal);
             } else if floor.step(goal, dt) {
                 ctx.request_repaint();

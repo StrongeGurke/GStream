@@ -1,6 +1,6 @@
 //! Artwork: fetched off-thread, bounded in memory and on disk, blurhash while loading.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
@@ -18,16 +18,31 @@ use tokio::sync::Semaphore;
 use crate::task::Rt;
 use crate::theme;
 
-const MEMORY_BUDGET: usize = 160 << 20;
+/// A phone shares its memory with everything else and shows less at once.
+const PHONE: bool = cfg!(not(windows));
+const MEMORY_BUDGET: usize = if PHONE { 96 << 20 } else { 160 << 20 };
 /// What stays when artwork has not been on screen for a while.
-const MEMORY_REST: usize = 48 << 20;
+const MEMORY_REST: usize = if PHONE { 32 << 20 } else { 48 << 20 };
 const STALE: f64 = 30.0;
-const WIDTHS: [u32; 7] = [120, 240, 360, 540, 800, 1280, 1920];
+/// Bytes of pictures handed to the graphics chip per frame on a phone, where more makes it late.
+/// At least one goes in every frame.
+const UPLOAD: usize = if PHONE { 2 << 20 } else { usize::MAX };
+/// Pictures turned into pixels at the same time: each takes a core from the interface.
+const DECODERS: usize = if PHONE { 2 } else { 8 };
+/// The widths that are asked for. A phone's sizes in between keep its textures small.
+const WIDTHS: &[u32] = if PHONE {
+    &[
+        120, 240, 360, 420, 480, 540, 640, 800, 960, 1080, 1280, 1920,
+    ]
+} else {
+    &[120, 240, 360, 540, 800, 1280, 1920]
+};
 
 /// The size to ask for to fill this many pixels.
 fn width_for(pixels: f32) -> u32 {
     let want = pixels as u32;
-    WIDTHS.into_iter().find(|w| *w + 20 >= want).unwrap_or(1920)
+    let fits = WIDTHS.iter().copied().find(|w| *w + 20 >= want);
+    fits.unwrap_or(1920)
 }
 
 /// Where a cover comes from: the server, or a public database.
@@ -48,15 +63,18 @@ struct Entry {
     used: f64,
 }
 
-type Loaded = (String, Option<TextureHandle>);
+type Loaded = (String, Option<ColorImage>);
 
 pub struct Images {
     rt: Rt,
     entries: HashMap<String, Entry>,
     blurs: HashMap<String, Option<TextureHandle>>,
     limit: Arc<Semaphore>,
+    decoding: Arc<Semaphore>,
     tx: Sender<Loaded>,
     rx: Receiver<Loaded>,
+    /// Decoded and waiting for a frame with room for them.
+    waiting: VecDeque<Loaded>,
     dir: PathBuf,
     /// Allowed space on disk in MB; nothing is written at 0.
     disk: u32,
@@ -75,8 +93,10 @@ impl Images {
             entries: HashMap::new(),
             blurs: HashMap::new(),
             limit: Arc::new(Semaphore::new(8)),
+            decoding: Arc::new(Semaphore::new(DECODERS)),
             tx,
             rx,
+            waiting: VecDeque::new(),
             dir,
             disk,
             now: 0.0,
@@ -87,13 +107,27 @@ impl Images {
     pub fn begin_frame(&mut self, now: f64) {
         self.now = now;
         let mut added = false;
-        while let Ok((key, tex)) = self.rx.try_recv() {
-            let slot = tex.map_or(Slot::Failed { at: now }, |tex| Slot::Ready {
-                tex,
-                since: now,
-            });
+        self.waiting.extend(self.rx.try_iter());
+        let mut uploaded = 0;
+        let bytes = |image: &Option<ColorImage>| image.as_ref().map_or(0, |i| i.pixels().len() * 4);
+        while let Some((_, next)) = self.waiting.front()
+            && (uploaded == 0 || uploaded + bytes(next) <= UPLOAD)
+            && let Some((key, image)) = self.waiting.pop_front()
+        {
+            uploaded += bytes(&image);
+            let slot = match image {
+                Some(image) => {
+                    let options = TextureOptions::LINEAR;
+                    let tex = self.rt.ctx.load_texture("artwork", image, options);
+                    Slot::Ready { tex, since: now }
+                }
+                None => Slot::Failed { at: now },
+            };
             self.entries.insert(key, Entry { slot, used: now });
             added = true;
+        }
+        if !self.waiting.is_empty() {
+            self.rt.ctx.request_repaint();
         }
         if added {
             self.evict();
@@ -109,6 +143,10 @@ impl Images {
 
     /// Releases everything, for a window nobody sees.
     pub fn release(&mut self) {
+        // Asked again when they are wanted again.
+        for (key, _) in self.waiting.drain(..) {
+            self.entries.remove(&key);
+        }
         self.entries
             .retain(|_, e| matches!(e.slot, Slot::Loading | Slot::Failed { .. }));
         self.blurs.clear();
@@ -203,11 +241,13 @@ impl Images {
             },
         );
         let (limit, tx, ctx) = (self.limit.clone(), self.tx.clone(), self.rt.ctx.clone());
+        let decoding = self.decoding.clone();
         let file = self.dir.join(cache_name(&key));
         let keep = self.disk > 0;
         self.rt.spawn(async move {
             let _permit = limit.acquire().await;
             let from_disk = {
+                let _turn = decoding.acquire().await;
                 let file = file.clone();
                 tokio::task::spawn_blocking(move || decode(&std::fs::read(file).ok()?))
                     .await
@@ -217,21 +257,23 @@ impl Images {
             let image = match from_disk {
                 Some(i) => Some(i),
                 None => match fetch.await {
-                    Ok(bytes) => tokio::task::spawn_blocking(move || {
-                        let image = decode(&bytes)?;
-                        if keep {
-                            let _ = std::fs::write(file, &bytes);
-                        }
-                        Some(image)
-                    })
-                    .await
-                    .ok()
-                    .flatten(),
+                    Ok(bytes) => {
+                        let _turn = decoding.acquire().await;
+                        tokio::task::spawn_blocking(move || {
+                            let image = decode(&bytes)?;
+                            if keep {
+                                let _ = std::fs::write(file, &bytes);
+                            }
+                            Some(image)
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                    }
                     Err(_) => None,
                 },
             };
-            let tex = image.map(|i| ctx.load_texture("artwork", i, TextureOptions::LINEAR));
-            let _ = tx.send((key, tex));
+            let _ = tx.send((key, image));
             ctx.request_repaint();
         });
         None

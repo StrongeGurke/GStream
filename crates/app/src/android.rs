@@ -107,7 +107,12 @@ pub fn input(ctx: &egui::Context, raw: &mut egui::RawInput) {
 /// What egui asks of the system after a frame: the keyboard and the clipboard.
 pub fn output(ctx: &egui::Context) {
     let typing = ctx.egui_wants_keyboard_input();
-    if KEYBOARD.swap(typing, Ordering::Relaxed) != typing {
+    // Back closes the keyboard without telling anybody: a tap into the field brings it again.
+    let tapped = typing
+        && (ctx.memory(|m| m.focused()))
+            .and_then(|id| ctx.read_response(id))
+            .is_some_and(|r| r.clicked());
+    if KEYBOARD.swap(typing, Ordering::Relaxed) != typing || tapped {
         call_void(
             jni_str!("setKeyboard"),
             jni_sig!("(Z)V"),
@@ -458,7 +463,8 @@ pub extern "system" fn Java_app_gstream_android_MainActivity_onInsets(
     right: i32,
     bottom: i32,
 ) {
-    log::info!("insets: left {left}, top {top}, right {right}, bottom {bottom} px");
+    // Every frame of a moving keyboard reports, so not for the everyday log.
+    log::debug!("insets: left {left}, top {top}, right {right}, bottom {bottom} px");
     for (slot, value) in INSETS.iter().zip([left, top, right, bottom]) {
         slot.store(value, Ordering::Relaxed);
     }

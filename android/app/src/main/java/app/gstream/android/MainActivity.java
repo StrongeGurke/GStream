@@ -29,6 +29,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
@@ -87,9 +88,46 @@ public final class MainActivity extends NativeActivity {
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         input = new InputView(this);
         addContentView(input, new ViewGroup.LayoutParams(1, 1));
-        getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
-            report(insets);
+        View decor = getWindow().getDecorView();
+        decor.setOnApplyWindowInsetsListener((view, insets) -> {
+            // While the keyboard moves, its frames are reported below: this already has the end.
+            if (!keyboardMoves) {
+                report(insets);
+            }
             return view.onApplyWindowInsets(insets);
+        });
+        if (Build.VERSION.SDK_INT >= 30) {
+            followKeyboard(decor);
+        }
+    }
+
+    private boolean keyboardMoves;
+
+    /** Reports every frame of the keyboard's way, so that the search field rides on it. */
+    private void followKeyboard(View decor) {
+        decor.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            @Override
+            public void onPrepare(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                    keyboardMoves = true;
+                }
+            }
+
+            @Override
+            public WindowInsets onProgress(WindowInsets insets,
+                    java.util.List<WindowInsetsAnimation> running) {
+                report(insets);
+                return insets;
+            }
+
+            @Override
+            public void onEnd(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                    keyboardMoves = false;
+                    decor.requestApplyInsets();
+                }
+            }
         });
     }
 
