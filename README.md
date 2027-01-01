@@ -131,7 +131,7 @@ works, what was checked how, and how to build it: [docs/ANDROID.md](docs/ANDROID
 ## Privacy
 
 GStream talks to your Jellyfin server and, if update checks are on or you install an update, to GitHub. There is no
-telemetry. For rows of popular titles GStream loads lists and posters from Stremio's Cinemeta, which you can turn off under
+telemetry. For rows of popular titles GStream loads lists and posters from Stremio's Cinemeta (on Windows; on Android only once switched on), which you can turn off under
 **Settings → Discovery**. Your search terms only go there if you allow it in the same place. Suggestions are worked out on your PC. GStream looks for a Seerr beside your Jellyfin server, at a handful of addresses on your own domain and without sending anything of you, and connects it with your Jellyfin account through Quick Connect. **Disconnect** under **Settings → Requests** turns that off. In Tor mode both go through the Tor network, and check.torproject.org confirms that it works. The Discord status is
 handed to the Discord app on your PC, if you turn it on.
 The pet's assistant is off until you turn it on; then your questions go to the model you chose. **Report a problem**

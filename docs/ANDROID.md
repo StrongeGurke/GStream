@@ -183,8 +183,9 @@ Decoding order with "Automatic": `mediacodec` (zero copy), `mediacodec-copy`, so
 which one plays: `adb logcat -s GStream | grep decoder`.
 
 Resources: a player and its video output are freed when playback stops; one framebuffer of the last picture's
-size is kept until the app ends. Memory over hours of use has not been measured. `meminfo.txt` among the CI
-artifacts has the figures before and after eight videos.
+size is kept until the app ends. Memory in the emulator (PSS, commit `0b9296d`): 52 MB on Home before anything
+was played, 92 MB after eight videos with nothing playing. One run can't tell what of that is a cache that
+stops growing; memory over hours of use has not been measured. The CI artifacts have it in `meminfo.txt`.
 
 ## Known limits
 
@@ -203,8 +204,8 @@ artifacts has the figures before and after eight videos.
   now keeps them in the picture (`sub-use-margins=no`, `sub-scale-with-window=no`). ASS was not affected.
 - **Open:** in one earlier CI run (commit `3eb4d91`) the screenshot ten seconds after coming back showed the
   detail page instead of the paused player; the next Back press showed the mini player at the right position.
-  The test did not look at the picture then. Since it does, the paused picture has been there. The cause was not
-  found; item 9 of the list below covers it.
+  The test did not look at the picture then. It does now, and the paused picture was there in each of the three
+  runs since. The cause was not found; item 9 of the list below covers it.
 
 ## Checklist for a real device
 

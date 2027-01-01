@@ -104,6 +104,9 @@ The recipe takes the native sources from F-Droid's `srclibs`, all nine of which 
 scanner sees every source. Also checked: `fdroid lint` (clean), `fdroid rewritemeta` (no changes),
 `fdroid checkupdates` with a trial tag (reads 3.6.0 and 30600 from `android/version.properties`).
 
+The build of `0b9296d`, the last commit that changes code, succeeded too (SHA-256
+`b052852bc025636f917c00713c78c437b42c69e2d601e524008c46e957315866`).
+
 Only arm64-v8a is built for F-Droid: phones and tablets need nothing else. x86_64 is built and tested in this
 project's CI for the emulator.
 
