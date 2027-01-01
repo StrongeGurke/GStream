@@ -83,14 +83,24 @@ jobs:
           # "ready:" once users, libraries and test media are set up.
           timeout 900 sh -c 'until grep -q "^ready:" jellyfin.log; do sleep 5; done' || { cat jellyfin.log; exit 1; }
       - name: Emulator
+        timeout-minutes: 15
+        env:
+          # avdmanager and the emulator otherwise look in different folders on these runners.
+          ANDROID_AVD_HOME: /home/runner/.android/avd
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$sdk/sdkmanager" "emulator" "platform-tools" "system-images;android-35;default;x86_64" >/dev/null
           echo no | "$sdk/avdmanager" create avd -n test -k "system-images;android-35;default;x86_64" -d pixel_5
           nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          adb wait-for-device
-          timeout 600 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 5; done'
+          pid=$!
+          # Gives up with the emulator's own words if it dies or never boots.
+          for i in $(seq 120); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            if ! kill -0 "$pid" 2>/dev/null || [ "$i" = 120 ]; then cat emulator.log; exit 1; fi
+            sleep 5
+          done
           sleep 30
           adb shell 'for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done; settings put global hide_error_dialogs 1'
           adb install gstream-test.apk
@@ -103,6 +113,7 @@ jobs:
           path: |
             shots
             jellyfin.log
+            emulator.log
           retention-days: 14
       - if: always()
         run: adb emu kill || true
