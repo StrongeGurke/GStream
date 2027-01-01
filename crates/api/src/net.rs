@@ -346,6 +346,7 @@ impl Request {
     }
 
     pub async fn send(self) -> Result<Answer> {
+        SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let epoch = self.epoch;
         during(epoch, async {
             let (client, request) = self.inner.build_split();
@@ -366,6 +367,13 @@ impl Request {
         })
         .await
     }
+}
+
+static SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Requests sent since the start, for measuring how much the app asks.
+pub fn requests_sent() -> u64 {
+    SENT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Answer {

@@ -28,6 +28,7 @@ mod images;
 mod local;
 mod lock;
 mod people;
+mod perf;
 mod pet;
 mod pins;
 mod playback;

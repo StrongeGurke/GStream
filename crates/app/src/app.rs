@@ -126,6 +126,7 @@ pub struct App {
     pin: Option<(Instant, bool)>,
     toasts: Toasts,
     pads: Pads,
+    perf: crate::perf::Perf,
     #[cfg(debug_assertions)]
     driver: crate::drive::Driver,
 }
@@ -243,6 +244,7 @@ impl App {
             jump_for: None,
             pin: None,
             toasts: Default::default(),
+            perf: crate::perf::Perf::new(),
             pads: Default::default(),
             leaving: false,
             #[cfg(debug_assertions)]
@@ -1641,7 +1643,8 @@ impl eframe::App for App {
         self.housekeeping(ctx);
     }
 
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        let built = Instant::now();
         if crate::ui::TOUCH {
             crate::ui::touch::begin(ui.ctx());
         }
@@ -1658,6 +1661,7 @@ impl eframe::App for App {
         }
         #[cfg(target_os = "android")]
         crate::android::output(ui.ctx());
+        (self.perf).frame(ui.ctx(), built.elapsed(), frame.info().cpu_usage);
     }
     #[cfg(not(windows))]
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
