@@ -47,3 +47,24 @@ Everything is gated by `ui::TOUCH` (not Windows). The Windows interface doesn't 
 7. **Tests** — emulator test for gestures, dock, search, keyboard, rotation, background, second screen size.
 8. **Release** — version 1.0, store texts and pictures, privacy, licences, signing steps, release notes.
    Nothing is published and no key is made without the maintainer.
+
+## Measured
+
+The same walk through the app (scrolling Home up and down, rows sideways, titles, search), on the code
+before (`da0e6ae`) and after, both with the meter of `perf.rs`, in the Linux preview with software rendering
+at 393×852 points and 2.75× (a Pixel 5's size), against the test server with covers, empty cache, two runs
+each. Numbers from a desktop CPU say how the two compare, not what a phone does.
+
+| | before | after |
+| --- | --- | --- |
+| Textures held | 62 MB | 45 MB |
+| Largest upload in one frame, after the start | 3.7 MB | 2.6 MB |
+| Building a frame, median / 95th | 0.43 / 0.60 ms | 0.42 / 0.57 ms |
+| Resident memory | 235 MB | 232 MB |
+| Frames drawn in 10 s without input | 0 | 0 |
+
+Forty rounds through Home, titles, a library and search: textures stayed near 65 MB; resident memory went
+from 286 MB after eight rounds to 306 MB after forty, slower towards the end. Whether it stops there isn't
+shown; memory over hours of use on a phone is on the checklist in `ANDROID.md`.
+
+Smoothness on a real phone has not been measured.

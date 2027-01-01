@@ -1,7 +1,8 @@
 # GStream on Android
 
-The same app as on Windows, from the same code and with the same interface. Why it is built this way:
-`ANDROID-TECHNICAL-RESEARCH.md` and `decisions/0018-android.md`. State of F-Droid: `F-DROID.md`.
+The same app as on Windows, from the same code, with an interface of its own for the hand
+(`ANDROID-UX.md`). Why it is built this way: `ANDROID-TECHNICAL-RESEARCH.md` and
+`decisions/0018-android.md`. State of F-Droid: `F-DROID.md`. What the app sends and keeps: `PRIVACY.md`.
 
 **Nothing has run on a real device yet.** Everything below that says "emulator" was seen on an x86_64 emulator.
 
@@ -129,11 +130,16 @@ four are set, no password in the output, and a key inside of the repository refu
 | Feature | State |
 | --- | --- |
 | First start, setup, sign-in (ASCII) | CI |
-| Home, search with the soft keyboard open, detail page | CI (screenshots) |
+| Rows and pages: up and down, sideways, diagonal, fast; no taps by scrolling | CI, and headless tests of the gestures |
+| Dock and its sheets, switching quickly | CI |
+| Search: keyboard opens, back closes it first, a tap brings it again | CI |
+| Detail page, small phone, tablet, landscape | CI (screenshots) |
+| Small player on the dock: a sheet over it, opening it again, stopping | CI |
+| Update over an installation keeps the sign-in; uninstalling leaves nothing | CI (same version installed again) |
 | Direct play, pause, seek while paused, audio track, subtitles | CI |
 | Playback report to the server (direct play, position, pause) | CI |
 | Rotation during playback; leaving to the launcher and coming back | CI |
-| Back from the player to the small player | CI (screenshot) |
+| Back from the player to the small player | CI |
 | Remote control from the server (play, pause, seek, tracks, stop) | CI |
 | Cinemeta off on a fresh install | CI |
 | Access token kept over a restart; settings, themes, languages | by hand |
@@ -227,6 +233,14 @@ throwaway key, so it can't update an APK signed with another one).
    signed in.
 3. [ ] A password with umlauts, `ß`, `€` and an emoji, typed on the keyboard. Long press for accents. Try a
    second keyboard app. Backspace and Enter work.
+
+**Gestures and the dock**
+- [ ] Home: swipe up and down over covers, sideways over covers, diagonally, fast; at the start and end of a
+  row. Nothing opens by scrolling; a finger that stops a rolling list opens nothing.
+- [ ] A swipe from the screen's edge for Back, in the middle of scrolling: the next swipe behaves.
+- [ ] Dock: every place, the sheets, quickly one after another. Every entry reached with the thumb.
+- [ ] Search: the field stays on the keyboard while it moves; Back closes the keyboard, then the search.
+- [ ] Music and a small film: the bar above the dock, open, pause, stop.
 
 **Layout and navigation**
 4. [ ] Status bar and navigation bar (gestures and three buttons) cover nothing, upright and turned, on Home,
