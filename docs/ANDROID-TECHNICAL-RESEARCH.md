@@ -126,3 +126,14 @@ Two things only showed in the emulator, after both builds had succeeded:
 | winit 0.30 has no IME composition | the Java `InputConnection` delivers committed text only |
 | Background playback, notification, headset buttons | need a foreground service and `MediaSession`; later |
 | Emulator here has no KVM | real app tests run in GitHub Actions with KVM |
+
+## Found while finishing the port (2027-01-01)
+
+| Finding | Evidence | What was done |
+| --- | --- | --- |
+| GitHub runners set `ANDROID_NDK_HOME` to NDK 27.3, which the build scripts preferred: CI built everything with it while the documents said 28.2 | FFmpeg's configure line inside `libavutil.so` of the test APK named `ndk/27.3.13750724` | `scripts/android-ndk.sh` accepts 28.2.13676358 only |
+| FFmpeg keeps its configure line, and with it the build folder, in the library; C file names too | `strings` on the libraries | prefix maps for all C code, the line scrubbed in `config.h` |
+| mpv keeps meson's configuration line, its config folder and a leftover RUNPATH text | `strings libmpv.so` of the F-Droid build | left as it is: F-Droid always builds in the same folder, see `F-DROID.md` |
+| The render API has no display rate and reads no colour space hint (mpv 0.42.0, `video/out/vo_libmpv.c`) | source | "Smooth motion" and "HDR output" are hidden on Android |
+| The status bar looks cut off in portrait screenshots of the emulator | the same on the launcher before the app ran; SystemUI's window is 66 px high | nothing in the app; on the checklist for real devices |
+| F-Droid removes `signingConfigs` from `build.gradle` before building | `fdroid build` log and diff | the remaining file is valid and builds unsigned |
