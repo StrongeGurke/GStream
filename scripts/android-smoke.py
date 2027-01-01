@@ -4,15 +4,19 @@
     python3 scripts/android-smoke.py [screenshot folder]
 
 Expects the APK to be installed, one device in `adb devices` that allows `adb root` (the AOSP
-images of the emulator do), the Jellyfin test server on this computer, and a 1080x2340 screen at
-440 dpi (AVD profile `pixel_5`): the taps are positions.
-Signs in as `full`, plays a film and checks on the server that it arrives as direct play, then
-has the server seek, resume and switch tracks, and checks pause on leaving, rotation and the way
-back. Then has the server tell the app to play one
-file of each video codec. Also checks that the public catalogue starts switched off. Fails on any
-crash of the app.
+images of the emulator do), the Jellyfin test server started with `--art` on this computer, and a
+1080x2340 screen at 440 dpi (AVD profile `pixel_5`): the taps are positions.
+Signs in as `full` and checks the gestures on Home (up and down, sideways, diagonal, fast), the
+dock, the sheets and the search with its keyboard. Then plays a film and checks on the server that
+it arrives as direct play, has the server seek, resume and switch tracks, and checks pause on
+leaving, rotation, the way back and the small player on the dock. Then has the server tell the app
+to play one file of each video codec, and looks at Home lying down and on a small phone and a
+tablet. Also checks that the public catalogue starts switched off. Fails on any crash of the app.
+
+What was scrolled and opened the app says itself while a file `perf` lies beside its settings.
 """
 import json
+import re
 import subprocess
 import sys
 import time
@@ -28,6 +32,13 @@ CODECS = ["H264 10bit AC3 (2002)", "HEVC 10bit EAC3 ASS (2003)", "HEVC HDR10 Tru
           "AV1 10bit Opus (2005)", "VP9 Vorbis (2006)", "MPEG2 MP2 (2007)"]
 # What went wrong but doesn't stop the run, so that one run shows everything.
 FAILURES = []
+# Pixels per point of the Pixel 5, the safe area it leaves between the status and navigation bar,
+# and the dock's distance from its bottom. As in `ui/island/mobile.rs`.
+SCALE = 2.75
+TOP, BOTTOM = 136, 2208
+WIDTH = 1080 / SCALE
+# The five places of the dock and about how wide their names are in points.
+PLACES = {"Home": 38, "Discover": 60, "Search": 47, "Libraries": 62, "Account": 55}
 
 
 def adb(*args, **kw):
@@ -228,6 +239,262 @@ def codecs():
         time.sleep(6)
 
 
+def log(tag):
+    """What the app said about `tag` since the log was cleared."""
+    lines = adb("logcat", "-d", "-s", "GStream").decode(errors="replace").splitlines()
+    return [l.split(f"{tag}: ", 1)[1] for l in lines if f"{tag}: " in l]
+
+
+def place(x, y):
+    """Puts a finger down and takes it back, which presses nothing, and returns where the page
+    and the row under it stand, in points."""
+    before = len(log("touch"))
+    shell(f"input motionevent DOWN {x} {y}")
+    time.sleep(0.4)
+    shell(f"input motionevent CANCEL {x} {y}")
+    time.sleep(0.8)
+    said = log("touch")[before:]
+    if not said:
+        return None, None
+    page, row = re.match(r"page=(-?\d+) row=(-?\d+)", said[-1]).groups()
+    return int(page), int(row)
+
+
+def swipe(x0, y0, x1, y1, ms=300, wait=2.5):
+    shell(f"input swipe {x0} {y0} {x1} {y1} {ms}")
+    time.sleep(wait)
+
+
+def find_row():
+    """A height of the screen at which a row of covers lies."""
+    for y in range(700, 1800, 90):
+        if (place(900, y)[1] or -1) >= 0:
+            return y
+    return None
+
+
+def gestures():
+    """The rows of Home: a finger goes up and down or sideways, by how it moves."""
+    for _ in range(2):
+        swipe(540, 1700, 540, 700)
+    y = find_row()
+    check(y is not None, "a row of covers is on screen after scrolling Home")
+    if y is None:
+        return
+    shot("06b-rows")
+    pages = len(log("nav"))
+
+    # Sideways moves the row alone.
+    page0, row0 = place(900, y)
+    swipe(900, y, 300, y + 20)
+    page1, row1 = place(900, y)
+    check(row1 - row0 > 100 and abs(page1 - page0) <= 2,
+          f"sideways over a row moves the row only: row {row0} to {row1}, page {page0} to {page1}")
+    shot("06c-row-moved")
+
+    # And back past its start: it comes to rest there, and the page stays.
+    swipe(200, y, 900, y, 150, 3.5)
+    swipe(200, y, 900, y, 150, 3.5)
+    page2, row2 = place(900, y)
+    check(row2 == 0 and abs(page2 - page1) <= 2, f"at its start a row rests: row {row2}, page {page2}")
+
+    # Up and down over the row moves the page. The row moves with it, so it is found again.
+    swipe(540, y, 560, y - 300, 400)
+    low = find_row()
+    page3, _ = place(900, y)
+    check(page3 - page2 > 60, f"up and down over a row moves the page: {page2} to {page3}")
+    y = low if low is not None else y
+    page3, row3 = place(900, y)
+    check(row3 == 0, f"and leaves the rows where they are: {row3}")
+    swipe(560, y - 100, 540, y + 250, 400)
+    page4, _ = place(900, y)
+    check(page3 - page4 > 60, f"and back down again: {page3} to {page4}")
+
+    # Half and half is the page's, mostly sideways the row's.
+    y = find_row() or y
+    page5, row5 = place(900, y)
+    swipe(800, y, 500, y - 300, 400)
+    page6, _ = place(900, y)
+    check(page6 - page5 > 60, f"a diagonal moves the page: {page5} to {page6}")
+    y = find_row() or y
+    page6, row6 = place(900, y)
+    check(row6 == row5 or row6 == 0, f"and no row: {row6}")
+    swipe(900, y, 420, y - 180, 400)
+    page7, row7 = place(900, y)
+    check(row7 - row6 > 80 and abs(page7 - page6) <= 2,
+          f"a flat diagonal moves the row: row {row6} to {row7}, page {page6} to {page7}")
+
+    # A fast one carries on beyond the finger.
+    swipe(540, 900, 540, 1700, 300, 3)
+    swipe(540, 900, 540, 1700, 300, 3)
+    page8, _ = place(900, y)
+    swipe(540, 1500, 540, 1200, 60, 3)
+    page9, _ = place(900, y)
+    check(page9 - page8 > 300 / SCALE + 40, f"a fast swipe keeps rolling: {page8} to {page9}")
+
+    # One row after another, and nothing was opened by any of it.
+    for _ in range(3):
+        swipe(540, 1500, 540, 900, 250)
+        row = find_row()
+        if row is not None:
+            swipe(900, row, 300, row, 250)
+    check(log("nav")[pages:] == [], f"no swipe opened anything: {log('nav')[pages:]}")
+    shot("06d-further-down")
+    for _ in range(5):
+        swipe(540, 800, 540, 1900, 150, 1.5)
+
+
+def dock_x(target, active, names=True):
+    """Where the middle of a place of the dock is, in pixels, while `active` is the open one."""
+    widths = [56 + (PLACES[p] + 8 if p == active and names else 0) for p in PLACES]
+    x = WIDTH / 2 - sum(widths) / 2
+    for name, width in zip(PLACES, widths):
+        if name == target:
+            return round((x + 28 if not (name == active and names) else x + width / 2) * SCALE)
+        x += width
+    raise KeyError(target)
+
+
+DOCK_Y = round(BOTTOM - (8 + 32) * SCALE)
+
+
+def dock(target, active, wait=2.5):
+    tap(dock_x(target, active), DOCK_Y, wait)
+
+
+def opened(what, since):
+    said = log("nav")[since:]
+    check(any(what in line for line in said), f"{what} opened: {said}")
+
+
+def keyboard():
+    return "mInputShown=true" in shell("dumpsys input_method | grep -o 'mInputShown=[a-z]*'")
+
+
+def navigation():
+    since = len(log("nav"))
+    dock("Discover", "Home", 5)
+    opened("Discover", since)
+    shot("06e-discover")
+    since = len(log("nav"))
+    dock("Home", "Discover", 4)
+    opened("Home", since)
+
+    since = len(log("nav"))
+    dock("Libraries", "Home")
+    opened("panel Libraries", since)
+    shot("06f-libraries")
+    key("KEYCODE_BACK")
+
+    since = len(log("nav"))
+    dock("Account", "Home")
+    opened("panel Profile", since)
+    shot("06g-account")
+    key("KEYCODE_BACK")
+
+    # Quickly from place to place: whatever is on its way turns round.
+    for target, active in [("Discover", "Home"), ("Home", "Discover"), ("Libraries", "Home")]:
+        tap(dock_x(target, active), DOCK_Y, 0.3)
+    key("KEYCODE_BACK", 0.3)
+    for _ in range(3):
+        tap(dock_x("Search", "Home"), DOCK_Y, 0.5)
+        key("KEYCODE_BACK", 0.5)
+        key("KEYCODE_BACK", 0.5)
+    time.sleep(3)
+    assert running(), "the app is gone after switching quickly"
+    shot("06h-after-switching")
+
+
+def search():
+    since = len(log("nav"))
+    dock("Search", "Home", 3)
+    opened("Search", since)
+    check(keyboard(), "the keyboard opens with the search")
+    shot("07a-search-open")
+    text(FILM[:9], 8)
+    check(keyboard(), "the keyboard stays while results arrive")
+    shot("07-search")
+
+    since = len(log("nav"))
+    key("KEYCODE_BACK")                  # closes the keyboard only
+    check(not keyboard() and log("nav")[since:] == [], "back closes the keyboard first")
+    shot("07b-keyboard-closed")
+    tap(540, round(BOTTOM - (8 + 28) * SCALE), 3)    # into the field, which is at the bottom now
+    check(keyboard(), "a tap into the field brings the keyboard back")
+
+    key("KEYCODE_BACK")
+    key("KEYCODE_BACK", 4)
+    opened("Home", since)
+    shot("07c-search-closed")
+    dock("Search", "Home", 3)            # with what was typed still there
+    key("KEYCODE_ENTER", 8)              # opens the top result
+
+
+def find_play():
+    """The height of the wide white button of a title's page."""
+    at = screen()
+    band = []
+    for y in range(300, 2000, 6):
+        white = sum(min(at(x, y)) > 225 for x in range(70, 1011, 20))
+        if white > 38:
+            band.append(y)
+        elif band:
+            break
+    check(bool(band), "the Play button is there")
+    return (band[0] + band[-1]) // 2 if band else 1000
+
+
+def colourful(x, y):
+    rgb = screen()(x, y)
+    return max(rgb) - min(rgb) > 60
+
+
+def small_player():
+    """The film playing small: a bar on the dock, which stays usable."""
+    bar = round(BOTTOM - (8 + 64 + 8 + 32) * SCALE)
+    at = screen()
+    seen = sum(max(p) - min(p) > 60 for p in (at(x, bar) for x in range(40, 320, 35)))
+    check(seen >= 3, f"the picture is in the bar on the dock ({seen} spots of colour)")
+    shot("13-mini-player")
+    since = len(log("nav"))
+    dock("Libraries", "Home")
+    opened("panel Libraries", since)
+    shot("13b-mini-player-and-sheet")
+    key("KEYCODE_BACK")
+    check(bool(playing()), "the film is still loaded")
+    tap(700, bar, 6)                     # the bar opens the player again
+    check(picture(), "a tap on the bar brings the film back")
+    shot("13c-full-again")
+    key("KEYCODE_BACK", 5)
+    tap(round((WIDTH - 8 - 28) * SCALE), bar, 6)     # stops it
+    check(playing() is None, f"the bar's button stops the film: {playing()}")
+
+
+def shapes():
+    """Home lying down, after a rest in the background, on a small phone and on a tablet."""
+    shell("settings put system user_rotation 1")
+    time.sleep(8)
+    shot("30-home-landscape")
+    swipe(1100, 800, 1100, 300, 300, 3)
+    shot("30b-home-landscape-scrolled")
+    shell("settings put system user_rotation 0")
+    time.sleep(8)
+    key("KEYCODE_HOME", 10)
+    shell(f"am start -n {APP}/app.gstream.android.MainActivity")
+    time.sleep(8)
+    assert running(), "the app is gone after a rest"
+    shot("31-home-back-again")
+    for name, size, density in [("32-small-phone", "720x1440", 320), ("33-tablet", "1600x2400", 320)]:
+        shell(f"wm size {size}")
+        shell(f"wm density {density}")
+        time.sleep(10)
+        shot(f"{name}-home")
+        assert running(), f"the app is gone at {size}"
+    shell("wm size reset")
+    shell("wm density reset")
+    time.sleep(8)
+
+
 def defaults():
     """The public catalogue is not a free service: off until somebody switches it on."""
     config = json.loads(shell(f"cat /data/data/{APP}/files/settings/config.json"))
@@ -246,8 +513,13 @@ def main():
     shell("settings put system user_rotation 0")
     # The first full screen of a new device explains itself over the app.
     shell("settings put secure immersive_mode_confirmations confirmed")
+    adb("logcat", "-G", "16M")
     adb("logcat", "-c")
     shell(f"pm clear {APP}")
+    # Somebody is measuring: the app says in the log what it scrolls and opens.
+    data = f"/data/data/{APP}"
+    shell(f"mkdir -p {data}/files/settings && touch {data}/files/settings/perf && "
+          f"chown -R $(stat -c %u:%g {data}) {data}/files && restorecon -R {data}/files")
     shell(f"am start -W -n {APP}/app.gstream.android.MainActivity")
     time.sleep(10)
     shot("01-welcome")
@@ -271,12 +543,12 @@ def main():
     shot("06-home")
     memory("signed in, on Home, nothing played yet")
 
-    tap(520, 248)                       # search
-    text(FILM[:9], 8)
-    shot("07-search")
-    key("KEYCODE_ENTER", 8)             # opens the top result
+    gestures()
+    memory("after scrolling Home up, down and sideways")
+    navigation()
+    search()
     shot("08-film")
-    tap(250, 787)                       # Play
+    tap(540, find_play())               # Play
     position = until("playing", lambda: (p := playing()) and p[0] > 3 and not p[1] and p)
     assert position[2] == "DirectPlay", position
     shot("09-playing")
@@ -310,16 +582,20 @@ def main():
     check(bool((p := playing()) and p[1]), f"the film is still paused, not gone: {playing()}")
 
     key("KEYCODE_BACK", 6)              # out of the player, into the small one
-    shot("13-mini-player")
-    tell("Playing/Stop")
-    time.sleep(6)
+    key("KEYCODE_BACK", 4)              # from the film's page back to the search
+    if keyboard():
+        key("KEYCODE_BACK")
+    key("KEYCODE_BACK", 4)              # and to Home
+    small_player()
     codecs()
     memory("after eight videos, nothing playing")
+    shapes()
     defaults()
 
-    log = adb("logcat", "-d").decode(errors="replace")
-    (SHOTS / "logcat.txt").write_text(log)
-    bad = [l for l in log.splitlines() if ("panicked" in l and "GStream" in l) or f"Process: {APP}" in l
+    everything = adb("logcat", "-d").decode(errors="replace")
+    (SHOTS / "logcat.txt").write_text(everything)
+    (SHOTS / "perf.txt").write_text("\n".join(log("perf")))
+    bad = [l for l in everything.splitlines() if ("panicked" in l and "GStream" in l) or f"Process: {APP}" in l
            or ("Fatal signal" in l and "gstream" in l)]
     assert not bad, "\n".join(bad)
     assert running()

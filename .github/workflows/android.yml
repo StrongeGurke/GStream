@@ -72,7 +72,7 @@ jobs:
   emulator:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -92,7 +92,7 @@ jobs:
           for tool in ffmpeg ffprobe; do ln -sf "$(which $tool)" jellyfin/$tool.exe; ln -sf "$(which $tool)" jellyfin/$tool; done
           ln -sf jellyfin jellyfin/jellyfin.exe
           cd "$GITHUB_WORKSPACE"
-          nohup python3 scripts/test_server.py > jellyfin.log 2>&1 &
+          nohup python3 scripts/test_server.py --art > jellyfin.log 2>&1 &
           # "ready:" once users, libraries and test media are set up.
           timeout 900 sh -c 'until grep -q "^ready:" jellyfin.log; do sleep 5; done' || { cat jellyfin.log; exit 1; }
       - name: Emulator
@@ -115,7 +115,9 @@ jobs:
             sleep 5
           done
           sleep 30
-          adb shell 'for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done; settings put global hide_error_dialogs 1'
+          # The system's own animations off. The animator scale stays: at 0 GStream starts with reduced
+          # motion, and its animations are part of what is tested.
+          adb shell 'for s in window_animation_scale transition_animation_scale; do settings put global $s 0; done; settings put global animator_duration_scale 1; settings put global hide_error_dialogs 1'
           adb install gstream-test.apk
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: python3 scripts/android-smoke.py shots
