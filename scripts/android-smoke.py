@@ -7,7 +7,8 @@ Expects the APK to be installed, one device in `adb devices` that allows `adb ro
 images of the emulator do), the Jellyfin test server on this computer, and a 1080x2340 screen at
 440 dpi (AVD profile `pixel_5`): the taps are positions.
 Signs in as `full`, plays a film and checks on the server that it arrives as direct play, then
-checks pause on leaving, rotation and the way back. Then has the server tell the app to play one
+has the server seek, resume and switch tracks, and checks pause on leaving, rotation and the way
+back. Then has the server tell the app to play one
 file of each video codec. Also checks that the public catalogue starts switched off. Fails on any
 crash of the app.
 """
@@ -58,17 +59,31 @@ def shot(name):
     print("screenshot", name, flush=True)
 
 
-def picture():
-    """Whether the test picture is on screen: its colour bars, where a film sits in portrait."""
+def screen():
+    """The colour of any pixel of what is on screen now."""
     raw = adb("exec-out", "screencap")
     width, height = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
     pixels = raw[len(raw) - width * height * 4:]
-    colourful = 0
-    for x in (90, 270, 450, 630, 810, 990):
-        at = (1000 * width + x) * 4
-        rgb = pixels[at:at + 3]
-        colourful += max(rgb) - min(rgb) > 60
-    return colourful >= 4
+    return lambda x, y: pixels[(y * width + x) * 4:][:3]
+
+
+def picture():
+    """Whether the test picture is on screen: its colour bars, where a film sits in portrait."""
+    at = screen()
+    colours = [at(x, 1000) for x in (90, 270, 450, 630, 810, 990)]
+    return sum(max(rgb) - min(rgb) > 60 for rgb in colours) >= 4
+
+
+def subtitles():
+    """Whether white letters show near the lower edge of the picture. A line is on for 3.5 of
+    every 4 seconds, so a few looks are taken."""
+    for _ in range(3):
+        at = screen()
+        white = sum(min(at(x, y)) > 225 for x in range(420, 660, 3) for y in range(1420, 1456, 3))
+        if white > 20:
+            return True
+        time.sleep(1.3)
+    return False
 
 
 def check(ok, what):
@@ -103,12 +118,23 @@ def app_sessions():
     return [s for s in call("/Sessions?activeWithinSeconds=120", token=admin()) if s["Client"] == "GStream"]
 
 
-def tell(path):
+def tell(path, body=None):
     """A remote control command to the app, through the server."""
     session = app_sessions()[0]["Id"]
     auth = f'MediaBrowser Client="smoke", Device="smoke", DeviceId="smoke", Version="1", Token="{admin()}"'
-    request = urllib.request.Request(f"{SERVER}/Sessions/{session}/{path}", b"", {"Authorization": auth})
+    data = b"" if body is None else json.dumps(body).encode()
+    headers = {"Authorization": auth, "Content-Type": "application/json"}
+    request = urllib.request.Request(f"{SERVER}/Sessions/{session}/{path}", data, headers)
     urllib.request.urlopen(request, timeout=30).read()
+
+
+def state(name=FILM):
+    """The server's whole play state of the app, while it plays `name`."""
+    for session in app_sessions():
+        item = session.get("NowPlayingItem")
+        if item and item["Name"] == name:
+            return session["PlayState"]
+    return {}
 
 
 def playing(name=FILM):
@@ -131,6 +157,52 @@ def until(what, check, seconds=90):
         time.sleep(3)
     shot("failed")
     raise SystemExit(f"timed out: {what}")
+
+
+def controls():
+    """Seek while paused, play on, switch the audio track and the subtitles, pause again. The film
+    is paused when this starts and when it ends."""
+    films = call("/Items?recursive=true&includeItemTypes=Movie&fields=MediaStreams", token=admin())["Items"]
+    streams = next(f for f in films if f["Name"] == FILM)["MediaStreams"]
+    audio = [s["Index"] for s in streams if s["Type"] == "Audio"]
+    text_track = next(s["Index"] for s in streams if s["Type"] == "Subtitle")
+
+    tell("Playing/Seek?seekPositionTicks=200000000")
+    until("seeked while paused", lambda: (p := playing()) and 18 < p[0] < 23 and p[1] and p)
+    time.sleep(5)
+    check(picture(), "the picture is there after seeking while paused")
+    shot("10b-seeked")
+
+    tell("Playing/Unpause")
+    until("playing on", lambda: (p := playing()) and p[0] > 22 and not p[1] and p)
+
+    tell("Command", {"Name": "SetAudioStreamIndex", "Arguments": {"Index": str(audio[1])}})
+    time.sleep(8)
+    now = state()
+    check(now.get("AudioStreamIndex") == audio[1] and not now.get("IsPaused"),
+          f"the other audio track plays: {now.get('AudioStreamIndex')}, expected {audio[1]}")
+
+    tell("Command", {"Name": "SetSubtitleStreamIndex", "Arguments": {"Index": str(text_track)}})
+    time.sleep(6)
+    seen = subtitles()
+    shot("10c-subtitles")
+    check(state().get("SubtitleStreamIndex") == text_track and seen,
+          f"the subtitles show: server says {state().get('SubtitleStreamIndex')}, on screen: {seen}")
+
+    tell("Playing/Pause")
+    until("paused again", lambda: (p := playing()) and p[1] and p)
+    time.sleep(3)
+    check(picture(), "the picture is there when paused a second time")
+
+
+def memory(when):
+    """The app's memory as Android counts it, for the log and the artifacts. Nothing is asserted:
+    one run says how much, not whether it grows without end."""
+    summary = shell(f"dumpsys meminfo {APP}")
+    total = next((l.strip() for l in summary.splitlines() if "TOTAL PSS" in l or l.strip().startswith("TOTAL ")), "?")
+    print("memory", when, total, flush=True)
+    with (SHOTS / "meminfo.txt").open("a") as f:
+        f.write(f"==== {when}\n{summary}\n")
 
 
 def codecs():
@@ -193,6 +265,7 @@ def main():
     shot("05-all-set")
     tap(809, 2103, 12)                  # Start watching
     shot("06-home")
+    memory("signed in, on Home, nothing played yet")
 
     tap(520, 248)                       # search
     text(FILM[:9], 8)
@@ -207,6 +280,7 @@ def main():
     tap(540, 700)                       # pause, shows the controls
     until("paused", lambda: (p := playing()) and p[1] and p)
     shot("10-paused")
+    controls()
 
     shell("settings put system user_rotation 1")
     time.sleep(8)
@@ -236,6 +310,7 @@ def main():
     tell("Playing/Stop")
     time.sleep(6)
     codecs()
+    memory("after eight videos, nothing playing")
     defaults()
 
     log = adb("logcat", "-d").decode(errors="replace")
