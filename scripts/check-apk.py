@@ -17,6 +17,9 @@ PERMISSIONS = {"android.permission.INTERNET"}
 LICENCES = [
     "assets/LICENSE",
     "assets/THIRD_PARTY.md",
+    # The notices of the Rust libraries and of the font, which are inside of libgstream.so.
+    "assets/licenses/rust-crates.txt",
+    "assets/licenses/inter-ofl.txt",
     "assets/native-licenses/mpv-LICENSE.LGPL.txt",
     "assets/native-licenses/ffmpeg-COPYING.LGPLv3.txt",
     "assets/native-licenses/mbedtls-LICENSE.txt",

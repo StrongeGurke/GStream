@@ -49,6 +49,12 @@ export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 cargo ndk "${targets[@]}" -P 26 -o android/app/src/main/jniLibs \
     rustc -p gstream --lib --crate-type cdylib --locked "${profile[@]}"
 
+# The notices of the Rust libraries and of the font go into the APK, beside those of libmpv.
+notices=vendor/android/licenses/licenses
+mkdir -p "$notices"
+python3 scripts/licenses.py "$notices/rust-crates.txt" aarch64-linux-android
+cp assets/fonts/OFL.txt "$notices/inter-ofl.txt"
+
 [ -n "$task" ] || exit 0
 # APKs hold the ABIs that were built, not all that lie in vendor/.
 filters=$(IFS=,; echo "$*")
