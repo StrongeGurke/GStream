@@ -18,6 +18,7 @@ The first version for Android, as a pre-release: `android-v1.0.0`.
 - Music plays on with the app in the background, with controls in the notification, on the lock screen and on headsets
 - The back gesture shows the page it leads to while your finger is still on the screen
 - A cover stays the same picture on its way to the title page
+- A quick flick goes its whole way also while the app is busy
 
 ## 3.6.0
 

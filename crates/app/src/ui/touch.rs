@@ -156,6 +156,7 @@ pub fn prepare(ctx: &Context, raw: &mut RawInput) {
             force: None,
         });
     }
+    last_stretch(raw);
     spread(ctx, raw);
     let_go(ctx, raw);
     // A finger that stops what is still moving doesn't also press what is under it. egui has no
@@ -176,6 +177,32 @@ pub fn prepare(ctx: &Context, raw: &mut RawInput) {
             i + 1..i + 1,
             [Event::PointerMoved(away), Event::PointerMoved(pos)],
         );
+    }
+}
+
+/// Where a finger lifts can lie further on than where it last moved: Android puts the rest of the
+/// way into the lifting when the app is busy, and egui-winit lets go where the last move was. That
+/// rest is most of a quick flick, so it is moved first.
+fn last_stretch(raw: &mut RawInput) {
+    let mut i = 0;
+    while i + 1 < raw.events.len() {
+        if let Event::Touch {
+            phase: TouchPhase::End,
+            pos: lifted,
+            ..
+        } = raw.events[i]
+            && let Event::PointerButton {
+                pos,
+                pressed: false,
+                ..
+            } = &mut raw.events[i + 1]
+            && *pos != lifted
+        {
+            *pos = lifted;
+            raw.events.insert(i, Event::PointerMoved(lifted));
+            i += 2;
+        }
+        i += 1;
     }
 }
 
@@ -395,6 +422,8 @@ mod tests {
     struct Page {
         ctx: Context,
         time: f64,
+        /// How long a frame takes.
+        step: f64,
         page: Id,
         rows: Vec<Id>,
         clicks: usize,
@@ -405,6 +434,7 @@ mod tests {
             let mut p = Self {
                 ctx: Context::default(),
                 time: 0.0,
+                step: 1.0 / 60.0,
                 page: Id::NULL,
                 rows: Vec::new(),
                 clicks: 0,
@@ -415,7 +445,7 @@ mod tests {
         }
 
         fn frame(&mut self, events: Vec<egui::Event>) {
-            self.time += 1.0 / 60.0;
+            self.time += self.step;
             let mut input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
                 time: Some(self.time),
@@ -732,6 +762,33 @@ mod tests {
             frame(vec![]);
         }
         assert_eq!(clicks.get(), 0);
+    }
+
+    /// What egui-winit hands on when Android puts the rest of a flick into the lifting of the
+    /// finger: the release still where the last move was.
+    #[test]
+    fn the_way_that_comes_with_lifting_the_finger_counts() {
+        let from = pos2(200.0, 600.0);
+        for at in [from, ON_ROW] {
+            let mut p = Page::new();
+            p.step = 0.07;
+            p.frame(finger(TouchPhase::Start, at));
+            let moved = at - vec2(0.0, 16.0);
+            p.frame(finger(TouchPhase::Move, moved));
+            let mut lift = finger(TouchPhase::End, moved);
+            let Some(egui::Event::Touch { pos, .. }) = lift.first_mut() else {
+                unreachable!()
+            };
+            *pos = at - vec2(0.0, 110.0);
+            p.frame(lift);
+            p.rest();
+            assert!(
+                p.down() > 80.0 && p.clicks == 0,
+                "{} {}",
+                p.down(),
+                p.clicks
+            );
+        }
     }
 
     /// A busy frame can bring a whole flick at once, or all of it after the finger came down.
