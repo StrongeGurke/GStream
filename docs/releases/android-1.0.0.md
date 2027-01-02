@@ -18,8 +18,8 @@ Requires **Android 8.0 (API 26) or newer**. Package `io.github.strongegurke.gstr
 SHA-256:
 
 ```
-c618f9e789908f3d63b7102d7610d79d3c98b788a0e15ce9075880ff5cc3f290 GStream-android-1.0.0-arm64-v8a.apk
-ee934f613388eb9cf44cccda85887bfe06f5b24f7cb99e0d9dd1154ed7b549ea GStream-android-1.0.0-x86_64.apk
+cd980c64a0f0aefd9c949e64e1aa8bed4b497f26a935a7dc4ff92f09abdca827 GStream-android-1.0.0-arm64-v8a.apk
+0e426bfe30a43b666a75fc5948bf97fffb770204a1ff65d41df705d401c38e1a GStream-android-1.0.0-x86_64.apk
 ```
 
 ## Install
