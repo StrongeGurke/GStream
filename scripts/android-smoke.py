@@ -279,8 +279,9 @@ def find_row():
 
 def gestures():
     """The rows of Home: a finger goes up and down or sideways, by how it moves."""
+    # Slowly, so that the page stops where the finger leaves it and not at its end.
     for _ in range(2):
-        swipe(540, 1700, 540, 700)
+        swipe(540, 1700, 540, 700, 900)
     y = find_row()
     check(y is not None, "a row of covers is on screen after scrolling Home")
     if y is None:
