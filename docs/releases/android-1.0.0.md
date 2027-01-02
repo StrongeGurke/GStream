@@ -15,6 +15,13 @@ The first release of GStream for Android: a client for your own Jellyfin server 
 
 Requires **Android 8.0 (API 26) or newer**. Package `io.github.strongegurke.gstream`, version 1.0.0 (10000).
 
+SHA-256:
+
+```
+c618f9e789908f3d63b7102d7610d79d3c98b788a0e15ce9075880ff5cc3f290 GStream-android-1.0.0-arm64-v8a.apk
+ee934f613388eb9cf44cccda85887bfe06f5b24f7cb99e0d9dd1154ed7b549ea GStream-android-1.0.0-x86_64.apk
+```
+
 ## Install
 
 1. Download the `arm64-v8a` APK on your phone.
@@ -26,7 +33,7 @@ To verify the download: `sha256sum -c SHA256SUMS-android.txt --ignore-missing` (
 fingerprint is
 
 ```
-@CERTIFICATE@
+cace9269d04dbb8d75f6a4df250cb930ac49f49698d4a329d59273fc416f08e7
 ```
 
 Updates of GStream are signed with this key. Android refuses any other, so never uninstall the app just because
@@ -44,6 +51,7 @@ that one has another key and has to be uninstalled first (this removes its setti
 ## Known limitations
 
 - Early access: Bluetooth, audio focus, battery, heat and 120 Hz behaviour are not yet verified on real devices
+- A very fast flick right after another may now and then not move the page (seen in the emulator)
 - Android picture-in-picture over other apps is missing
 - HDR output is not implemented (HDR films are tone mapped)
 - No screen reader support; no paste from the system clipboard into fields
