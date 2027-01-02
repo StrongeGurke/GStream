@@ -19,7 +19,7 @@ the screen. True black for OLED displays, with a navigation island that grows, s
 | --- | --- | --- |
 | ![Search with the top result](docs/images/search.webp) | ![Details of a movie](docs/images/detail.webp) | ![Player with the list of episodes](docs/images/player.webp) |
 
-**Android:** version 1.0 is prepared but not released yet, see [docs/ANDROID.md](docs/ANDROID.md).
+**Android (early access):** [GStream for Android 1.0.0](https://github.com/StrongeGurke/GStream/releases/tag/android-v1.0.0), see [docs/ANDROID.md](docs/ANDROID.md).
 
 ## Install
 
@@ -110,8 +110,8 @@ not been tested yet, and neither have HDR displays and controllers ([what was te
 
 ## Android
 
-A first Android version is in the works: the same app, from the same code. It isn't released yet and hasn't
-run on a real device. It has no built-in pet, and popular titles from Cinemeta are off until switched on. What
+The same app from the same code, out as an **early-access** pre-release of its own (`android-v…`), apart from
+the Windows releases. It is not a stable version and has mostly been tried in emulators. It has no built-in pet, and popular titles from Cinemeta are off until switched on. What
 works, what was checked how, and how to build it: [docs/ANDROID.md](docs/ANDROID.md).
 
 ## Shortcuts

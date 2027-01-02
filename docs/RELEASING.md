@@ -42,7 +42,7 @@ a new one: publish a new key in a new release and ask users to run its installer
 
 ## A release
 
-Set the version in `Cargo.toml` and the same in `android/version.properties` (a test fails otherwise), add its
+Set the version in `Cargo.toml` (Android has its own, see below), add its
 section to `CHANGELOG.md`, merge into `main`, push the tag `vX.Y.Z`. The workflow builds without any secret, then waits for your approval (**Actions → the run → Review
 deployments**) before signing and publishing.
 
@@ -68,7 +68,26 @@ made after signing. Add that job once there is an account; it can't be tested be
 
 ## Android
 
-No APK is published yet. Signing it and keeping the key: [ANDROID.md](ANDROID.md#release-signing). For each
-version, set `android/version.properties` and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
-Its tag is `android-vX.Y.Z`, which `release.yml` (tags `v*`, Windows) leaves alone and which F-Droid builds from
-by itself once the app is accepted there: [F-DROID.md](F-DROID.md).
+Android releases are their own: own version (`android/version.properties`), tag `android-vX.Y.Z`, which
+`release.yml` (tags `v*`, Windows) leaves alone, own key and own GitHub release. The Windows updater only looks
+at releases tagged `v*` that are not pre-releases, so it never sees them. While Android is early access, every
+release of it is a GitHub **pre-release** and never "latest".
+
+1. Set `versionName` and `versionCode` (`major * 10000 + minor * 100 + patch`, only ever upwards; Gradle and a
+   test compare them). Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`, the section in
+   `CHANGELOG.md` and the notes in `docs/releases/android-X.Y.Z.md`. Commit and push.
+2. Wait for the workflow **Android** on that commit to pass (build, checks, emulator test). It runs for the
+   branches it names.
+3. On your PC, with a clean tree: `scripts/release-android.sh` ([ANDROID.md](ANDROID.md#release-signing)).
+4. Install the `x86_64` APK in an emulator, and over the APK of the previous release: the sign-in stays.
+5. Tag the commit the script names and publish its files:
+
+   ```sh
+   git tag -a android-vX.Y.Z -m "GStream Android X.Y.Z (early access)" <commit> && git push origin android-vX.Y.Z
+   gh release create android-vX.Y.Z --prerelease --latest=false --verify-tag \
+     --title "GStream Android X.Y.Z – EARLY ACCESS" --notes-file docs/releases/android-X.Y.Z.md \
+     dist/android/*.apk dist/android/SHA256SUMS-android.txt
+   ```
+
+A published release is never overwritten: a fix is the next version. A different signing certificate is never
+an update (see ANDROID.md). F-Droid builds from the tag once the app is accepted there: [F-DROID.md](F-DROID.md).

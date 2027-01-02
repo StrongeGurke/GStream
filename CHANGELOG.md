@@ -6,7 +6,10 @@
 - English is the language on a fresh installation, whatever the system speaks; what you choose or had stays
 - Scrolling is quicker, with a new **Scroll speed** setting (Settings → Interface). The finger moves a page exactly as before, only the roll after it and the wheel go further
 
-**Android 1.0.0**, the first version for Android (not released yet, see [docs/ANDROID.md](docs/ANDROID.md))
+## Android 1.0.0 (early access)
+
+The first version for Android, as a pre-release: `android-v1.0.0`.
+
 - GStream on Android 8 and newer, with the same video engine (libmpv) and its own interface for the hand
 - The island at the bottom: a dock that grows into search, libraries and account
 - A swipe over a row of covers goes sideways or up and down, by how the finger moves

@@ -51,50 +51,48 @@ Minimum: Android 8.0 (API 26). Target: API 36. 16 KiB page sizes are supported.
 
 ## Release signing
 
-**There is no release key yet, and nothing publishes an APK.** A release build is unsigned unless these four
-environment variables are set. A part of them, or a key inside of the repository, stops the build.
+Releases are early access so far and are signed on the maintainer's PC with the one permanent key. The public
+fingerprint of its certificate is in [`android/signing-certificate.sha256`](../android/signing-certificate.sha256).
+A debug or CI test APK has another key: Android refuses to install a release over it, or it over a release.
+
+Gradle signs a release when these four environment variables are set. A part of them, or a key inside of the
+repository, stops the build; without them the APK is unsigned.
 
 | Variable | What |
 | --- | --- |
 | `GSTREAM_KEYSTORE` | Path of the keystore file, outside of the repository |
 | `GSTREAM_KEYSTORE_PASSWORD` | Its password |
-| `GSTREAM_KEY_ALIAS` | Name of the key in it |
+| `GSTREAM_KEY_ALIAS` | Name of the key in it (`gstream`) |
 | `GSTREAM_KEY_PASSWORD` | Password of the key (with PKCS12 the same as the keystore's) |
 
-### Creating the key (once, by the maintainer)
-
-On your own computer, never in CI or a shared session. `keytool` asks for the password, so it stays out of the
-shell's history.
+`scripts/release-android.sh` sets them for one run. It asks for the password without echo (so it is in no
+command line, history or log), builds both ABIs, checks them and writes `dist/android/` with
+`SHA256SUMS-android.txt`. It stops when an APK isn't signed by the noted certificate.
 
 ```sh
-mkdir -p ~/keys && chmod 700 ~/keys
-keytool -genkeypair -v -storetype PKCS12 -keystore ~/keys/gstream-release.jks \
-  -alias gstream -keyalg RSA -keysize 4096 -validity 10000
-keytool -list -v -keystore ~/keys/gstream-release.jks -alias gstream    # note the SHA-256 fingerprint
+export GSTREAM_KEYSTORE=/c/Android/signing/gstream-release.p12   # wherever it is kept, never in the repository
+./scripts/release-android.sh                                    # --new-key once, before the first release
 ```
 
-Keeping it:
+The key is PKCS12, RSA 4096, valid for 10000 days, with `CN=GStream` only.
 
-- **Losing the key means no more updates.** Android only installs an update signed with the same key; without it
-  every user has to uninstall and set the app up again. Put the file and its password into a password manager
-  and keep a second copy offline.
+### Keeping the key
+
+- **Losing the key or its password means no more updates.** Every user would have to uninstall, and loses the
+  settings and the sign-in. There is no way to recover or replace it.
+- Put the keystore file **and** its password into a password manager, and keep a second copy of the file
+  offline (a USB stick that is not in the PC). Check once that the copy opens:
+  `keytool -list -keystore <copy>`.
 - Whoever has the file and the password can publish an update that installed copies accept. Never commit it
-  (`.gitignore` refuses `*.jks`, `*.keystore`, `*.p12`), send it or put it into a ticket or chat.
+  (`.gitignore` refuses `*.jks`, `*.keystore`, `*.p12`), send it or put it into a ticket or chat. Keep the folder
+  readable by your own account only.
+- `assets/update.pub` and its private half belong to the Windows updater and have nothing to do with it.
 - F-Droid signs its own builds with its own key. An APK from GitHub and one from F-Droid can't replace each
   other, unless the build is made reproducible and F-Droid publishes yours (see `F-DROID.md`).
 
-To sign on your computer, read the passwords without echo and build:
-
-```sh
-export GSTREAM_KEYSTORE=$HOME/keys/gstream-release.jks GSTREAM_KEY_ALIAS=gstream
-read -rs GSTREAM_KEYSTORE_PASSWORD && export GSTREAM_KEYSTORE_PASSWORD GSTREAM_KEY_PASSWORD=$GSTREAM_KEYSTORE_PASSWORD
-./scripts/build-android.sh release arm64-v8a
-"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
-```
-
 ### Signing on GitHub
 
-The job `sign` in `.github/workflows/android.yml` only runs when the workflow is started by hand with **sign**
+Not in use: the job `sign` in `.github/workflows/android.yml` only runs when the workflow is started by hand with **sign**
 ticked (possible once the workflow is on the default branch). It runs nothing of the repository, signs the APK
 that passed the emulator test and keeps it as an artifact of the run. It publishes nothing.
 
